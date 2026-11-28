@@ -32,6 +32,9 @@ function launch(
 ) {
 	return utils.launchOptions({
 		block_webgl: true,
+		// Looked up through the proxy otherwise, as in the Python twin; the geo
+		// lookup tests below pass geoip: true with a stubbed publicIp.
+		geoip: false,
 		headless: true,
 		i_know_what_im_doing: true,
 		proxy,
