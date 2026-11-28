@@ -98,6 +98,19 @@ export interface LauncherConstants {
 	baselineTaskbarHeight: Record<"win" | "mac" | "lin", number>;
 	baselineMultiTouchPoints: number;
 	recordedWindowChrome: Record<"win" | "mac" | "lin", [number, number]>;
+	windowFrame: Record<
+		string,
+		Record<
+			string,
+			{
+				left: number;
+				right: number;
+				bottom: number;
+				borderTop: number;
+				toolbars: number;
+			}
+		>
+	>;
 	windowsUiColors: Record<string, string>;
 	cachePrefs: Record<string, any>;
 	proxyDohPrefs: Record<string, any>;

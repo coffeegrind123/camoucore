@@ -121,15 +121,16 @@ describe.skipIf(!MODEL.ok)("fitContextScreen", () => {
 		expect(screen[1]).toBeGreaterThanOrEqual(806);
 	});
 
-	it("warns about a viewport larger than the window", async () => {
-		const messages = await warned(() =>
-			utils.fitContextScreen(LINUX_1366, {
+	it("leaves a viewport larger than the window to fitContextViewport", async () => {
+		// fitContextScreen only picks the screen; the clamp comes first.
+		let screen: [number, number] | null = null;
+		const messages = await warned(() => {
+			screen = utils.fitContextScreen(LINUX_1366, {
 				viewport: { width: 1300, height: 900 },
-			}),
-		);
-		expect(messages.join("\n")).toMatch(
-			/1300x900 viewport is larger than the 1366x768 browser window/,
-		);
+			});
+		});
+		expect(messages).toEqual([]);
+		expect((screen as unknown as number[])[1]).toBeGreaterThanOrEqual(986);
 	});
 
 	it("claims the caller's screen option, and warns when it cannot hold the viewport", async () => {
@@ -148,6 +149,59 @@ describe.skipIf(!MODEL.ok)("fitContextScreen", () => {
 		expect(messages.join("\n")).toMatch(
 			/1000x700 viewport does not fit the 1366x700 screen/,
 		);
+	});
+});
+
+describe("fitContextViewport", () => {
+	it("clamps a viewport larger than the window inside it", async () => {
+		// The launch window is process-wide: a 1300x900 page in a 1366x768
+		// window is inner > outer, which no real device shows.
+		const options = {
+			viewport: { width: 1300, height: 900 },
+			locale: "en-US",
+		};
+		let fitted: Record<string, any> = {};
+		const messages = await warned(() => {
+			fitted = utils.fitContextViewport(LINUX_1366, options);
+		});
+		expect(messages.join("\n")).toMatch(
+			/1300x900 viewport is larger than the 1366x768 browser window.*1300x768/s,
+		);
+		expect(fitted).toEqual({
+			viewport: { width: 1300, height: 768 },
+			locale: "en-US",
+		});
+		// The caller's object is not changed.
+		expect(options.viewport).toEqual({ width: 1300, height: 900 });
+	});
+
+	it("clamps Playwright's default viewport too", async () => {
+		const geometry = {
+			...LINUX_1366,
+			window: { x: 0, y: 0, width: 1024, height: 700 },
+		};
+		let fitted: Record<string, any> = {};
+		const messages = await warned(() => {
+			fitted = utils.fitContextViewport(geometry, {});
+		});
+		expect(messages.join("\n")).toMatch(/1280x720 viewport/);
+		expect(fitted).toEqual({ viewport: { width: 1024, height: 700 } });
+	});
+
+	it("keeps a viewport the window holds, no viewport, and no window", async () => {
+		const messages = await warned(() => {
+			for (const [geometry, options] of [
+				[LINUX_1366, { viewport: VIEWPORT }],
+				[LINUX_1366, { viewport: null }],
+				[
+					{ ...LINUX_1366, window: null },
+					{ viewport: { width: 20000, height: 700 } },
+				],
+			] as const) {
+				expect(utils.fitContextViewport(geometry, options)).toBe(options);
+			}
+		});
+		expect(messages).toEqual([]);
 	});
 });
 
@@ -182,6 +236,26 @@ describe.skipIf(!MODEL.ok)("attachViewportFit", () => {
 		expect(w).toBeGreaterThanOrEqual(1366);
 		expect(h).toBeGreaterThanOrEqual(786);
 		expect(calls).toEqual([{ viewport: VIEWPORT }]);
+	});
+
+	it("gives the context a viewport its window holds", async () => {
+		const { browser, calls } = fakeBrowser();
+		utils.attachViewportFit(browser, LINUX_1366);
+		let context: any;
+		const messages = await warned(async () => {
+			context = await browser.newContext({
+				viewport: { width: 1300, height: 900 },
+			});
+		});
+		expect(messages.join("\n")).toMatch(/1300x900 viewport is larger/);
+		expect(calls).toEqual([{ viewport: { width: 1300, height: 768 } }]);
+		// The screen holds the clamped viewport in its chrome.
+		const match = /setScreenDimensions\((\d+), (\d+)\)/.exec(
+			context.scripts[0],
+		) as RegExpExecArray;
+		expect(Number(match[2])).toBeGreaterThanOrEqual(
+			768 + fingerprints.RECORDED_WINDOW_CHROME.lin[1],
+		);
 	});
 
 	it("leaves a context that fits alone, and takes a handed-over identity", async () => {
@@ -270,6 +344,33 @@ describe("launchGeometry", () => {
 		});
 		expect(
 			utils.launchGeometry(options({ "window.outerWidth": 1 })),
+		).toBeNull();
+	});
+	it("takes a maximized window as the part on the screen", () => {
+		// A maximized Windows window hangs its borders off the screen
+		// (presentWindowFrame): 1936x1048 at -8,-8 on a 1920x1032 work area.
+		// The screen holds the available area, not the whole outer size, or
+		// every context of the browser would draw a larger screen for it.
+		const config: Record<string, any> = {
+			"navigator.userAgent":
+				"Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0",
+			"screen.width": 1920,
+			"screen.height": 1080,
+			"screen.availWidth": 1920,
+			"screen.availHeight": 1032,
+			"window.outerWidth": 1920,
+			"window.outerHeight": 1032,
+			"window.screenX": 0,
+			"window.screenY": 0,
+		};
+		fingerprints.presentWindowFrame(config, "win", true);
+		expect([config["window.outerWidth"], config["window.screenX"]]).toEqual([
+			1936, -8,
+		]);
+		const geometry = utils.launchGeometry(options(config));
+		expect(geometry?.window).toEqual({ x: 0, y: 0, width: 1920, height: 1032 });
+		expect(
+			utils.fitContextScreen(geometry as any, { viewport: null }),
 		).toBeNull();
 	});
 });

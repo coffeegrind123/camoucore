@@ -131,11 +131,12 @@ await browser.close();
 
 A context's pages are the browser's window unless you pass `viewport`, and its
 screen is drawn to hold that window. A `viewport` here, in `newContext()` or
-`newPage()`, or in a persistent launch, is kept as given, and the context
+`newPage()`, or in a persistent launch, is kept as given where the window holds it, and the context
 claims a recorded screen that holds it with a real Firefox window's toolbars
 around it. Only the browser's window cannot follow a context: a viewport larger
-than it, or a `page.setViewportSize()` the screen cannot hold, emits a
-`LeakWarning`.
+than it is a page larger than its own window, so a context's viewport is
+clamped inside it, and that, or a `page.setViewportSize()` the screen cannot hold,
+emits a `LeakWarning`.
 
 Canvas noise belongs to the browser, not the context (see
 [The canvas on another OS](#the-canvas-on-another-os)). By default it is off and
@@ -156,7 +157,10 @@ The browser's own OS also decides some things for all its contexts. A browser
 launched as Windows on a Linux or macOS host (`os: "windows"`, or drawn so)
 computes `Math` as the Windows CRT does and uses Windows' keyboard shortcuts
 (on a Linux host; on macOS only the editor caret style), middle-click and
-scrollbars ([docs/HOST-PARITY.md](../docs/HOST-PARITY.md)).
+scrollbars ([docs/HOST-PARITY.md](../docs/HOST-PARITY.md)). Its window reports
+Windows' frame at the identity's display scale, maximized as stock presents
+it when the window fills the available screen; a macOS launch on another
+host reports macOS's.
 Those are browser settings, so a macOS context on it has them too, and a
 Windows context on a browser launched as another OS has the host's. `NewContext`
 does not refuse the mix. Pass `os` at launch for the OS whose behaviour matters,

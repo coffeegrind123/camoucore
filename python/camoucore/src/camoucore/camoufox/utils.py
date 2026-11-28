@@ -35,7 +35,7 @@ from .exceptions import (
     NonFirefoxFingerprint,
     UnknownIPLocation,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, identity_salt, drop_audio_seed, identity_seed, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth
@@ -1250,18 +1250,23 @@ def launch_geometry(from_options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not (width and height):
         return None
     os_key = get_target_os(config)
-    size = []
-    for axis, chrome in zip(('Width', 'Height'), RECORDED_WINDOW_CHROME[os_key]):
+    size, place = [], []
+    sides = (('Width', 'X', 'Left', 'Right'), ('Height', 'Y', 'BorderTop', 'Bottom'))
+    for (axis, position, near, far), chrome in zip(sides, RECORDED_WINDOW_CHROME[os_key]):
         inner = config.get(f'window.inner{axis}')
-        size.append(inner + chrome if inner else config.get(f'window.outer{axis}'))
+        outer = config.get(f'window.outer{axis}')
+        at = config.get(f'window.screen{position}') or 0
+        if not inner and outer and config.get('window.maximized'):
+            # A maximized Windows window hangs its borders off the screen's
+            # edges, as stock's does (present_window_frame): the screen holds
+            # the rest of it, the available area, not the whole outer size.
+            hang = config.get(f'window.frame{near}') or 0
+            at, outer = at + hang, outer - hang - (config.get(f'window.frame{far}') or 0)
+        size.append(inner + chrome if inner else outer)
+        place.append(at)
     window = None
     if all(size):
-        window = {
-            'x': config.get('window.screenX') or 0,
-            'y': config.get('window.screenY') or 0,
-            'width': size[0],
-            'height': size[1],
-        }
+        window = {'x': place[0], 'y': place[1], 'width': size[0], 'height': size[1]}
     return {'os': os_key, 'screen': (width, height), 'window': window}
 
 
@@ -1280,6 +1285,29 @@ def _fmt(size: Any) -> str:
     return f'{size[0]}x{size[1]}'
 
 
+def fit_context_viewport(geometry: Dict[str, Any], options: Dict[str, Any]) -> Dict[str, Any]:
+    """`options` with a viewport the browser's window holds.
+
+    The launch window is process-wide: a context cannot resize it, and its
+    pages report it in outerWidth/outerHeight. A viewport larger than it is a
+    page larger than its own window, inner > outer, which no real device
+    shows, so the viewport (the caller's, or Playwright's default) is clamped
+    inside the window, with a warning naming both. `options` are Playwright's
+    new_context() options, camelCase as fit_context_screen() takes them.
+    """
+    window = geometry.get('window')
+    if not window or options.get('noViewport'):
+        return options
+    viewport = _size(options.get('viewport')) or _size(PLAYWRIGHT_DEFAULT_VIEWPORT)
+    fitted = (min(viewport[0], window['width']), min(viewport[1], window['height']))
+    if fitted == viewport:
+        return options
+    LeakWarning.warn(WARNINGS_DATA['viewport_window_clamped'].format(
+        viewport=_fmt(viewport), window=_fmt((window['width'], window['height'])), fitted=_fmt(fitted),
+    ))
+    return {**options, 'viewport': {'width': fitted[0], 'height': fitted[1]}}
+
+
 def fit_context_screen(geometry: Dict[str, Any], options: Dict[str, Any]) -> Optional[Tuple[int, int]]:
     """The screen a new context must claim so that its pages fit on it, or None
     when the identity's own already holds them.
@@ -1291,8 +1319,9 @@ def fit_context_screen(geometry: Dict[str, Any], options: Dict[str, Any]) -> Opt
     the browser's window as theirs, so the screen holds both; one that does not
     is replaced with a recorded screen that does (draw_screen). Playwright's
     own `screen` option, which Juggler does not apply, is the screen the caller
-    chose: it is claimed as given. The caller's viewport is never changed, so
-    where no screen or no window can hold it, this warns.
+    chose: it is claimed as given. The viewport is never changed here
+    (fit_context_viewport() keeps it inside the window first), so where no
+    screen can hold it, this warns.
     """
     os_key, screen, window = geometry['os'], geometry['screen'], geometry.get('window')
     viewport = None
@@ -1321,8 +1350,6 @@ def fit_context_screen(geometry: Dict[str, Any], options: Dict[str, Any]) -> Opt
         claimed = draw_screen(os_key, floor)
         if claimed is None:
             warn_screen(screen, f'no recorded {OS_NAMES[os_key]} screen is {_fmt(floor)} or larger')
-    if viewport and window and (viewport[0] > window['width'] or viewport[1] > window['height']):
-        LeakWarning.warn(WARNINGS_DATA['viewport_window'].format(viewport=_fmt(viewport), window=_fmt((window['width'], window['height']))))
     return claimed
 
 
@@ -1336,7 +1363,8 @@ def attach_viewport_fit(target: Any, geometry: Optional[Dict[str, Any]] = None) 
     """Make every new_context()/new_page() of `target` claim a screen its pages fit on.
 
     `geometry` is what the launch's identity claims (launch_geometry). A
-    context claims that, or the identity NewContext() hands over, with the
+    context claims that, or the identity NewContext() hands over, with its
+    viewport kept inside the browser's window (fit_context_viewport) and the
     screen fit_context_screen() decides set through the per-context screen
     setter. The context keeps what it claims, for set_viewport_size().
     """
@@ -1354,6 +1382,8 @@ def attach_viewport_fit(target: Any, geometry: Optional[Dict[str, Any]] = None) 
     async def new_context(*args: Any, **kwargs: Any) -> Any:
         # Read before the first await: NewContext() set it just before this call.
         claimed = vars(impl).pop(_NEXT_CONTEXT, None) or _geometry_of(impl)
+        if claimed:
+            kwargs = fit_context_viewport(claimed, kwargs)
         screen = fit_context_screen(claimed, kwargs) if claimed else None
         context = await original(*args, **kwargs)
         if screen:
@@ -2933,13 +2963,31 @@ def launch_options(
     # on a HiDPI host the host's own scale would otherwise reach (resolution).
     if config.get('window.devicePixelRatio'):
         firefox_user_prefs.setdefault('layout.css.devPixelsPerPx', f"{float(config['window.devicePixelRatio']):g}")
+
+    # The window frame a page measures (outer - inner size, where the content
+    # sits in the window) is the host's own chrome: GTK's 86x192 under
+    # XWayland, the content 43,149 into the window, where stock Firefox on
+    # Windows at 100% measures 16x93 and 8,85. A Windows or macOS identity on
+    # another host reports its OS's frame at its display scale (after the
+    # coherence pass, which can move that scale). A host of the claimed OS
+    # already has it.
+    if target_os in ('win', 'mac') and _host_os_key() != target_os:
+        present_window_frame(config, target_os, own_geometry=not _user_set_screen_window)
     if headless is False and not virtual_display and screen_cons:
         fit = _physical_scale(config, firefox_user_prefs)
+        # With the claimed OS's frame the real window holds the content area,
+        # the outer size less that frame: a maximized Windows window reports
+        # the borders that hang off the screen.
+        frame = {'Width': ('Left', 'Right'), 'Height': ('Top', 'Bottom')}
         for axis, cap in (('Width', screen_cons.max_width), ('Height', screen_cons.max_height)):
-            size = config.get(f'window.outer{axis}')
+            outer = config.get(f'window.outer{axis}')
+            size = outer
+            if size:
+                size -= sum(config.get(f'window.frame{side}') or 0 for side in frame[axis])
+            held = f' (a {size}px content area inside the claimed frame)' if size != outer else ''
             if cap and size and size * fit > cap:
                 raise ValueError(
-                    f'window.outer{axis} {size} at display scale {fit:g} needs {size * fit:g} pixels, '
+                    f'window.outer{axis} {outer}{held} at display scale {fit:g} needs {size * fit:g} pixels, '
                     f'but this monitor has {cap}. Pass a smaller screen and window, or run headless.'
                 )
 

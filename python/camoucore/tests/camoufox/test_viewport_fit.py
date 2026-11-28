@@ -10,8 +10,9 @@ never show a page taller than 683 px.
 
 The launchers give such a context a recorded screen that holds the viewport in
 the recorded chrome, through the per-context screen setter, draw a persistent
-launch around the viewport it is given, and warn where only the window could
-make it consistent (set_viewport_size(), a page larger than its window). The
+launch around the viewport it is given, clamp a context's viewport inside the
+browser's window, and warn where only the window could make it consistent
+(set_viewport_size()). The
 browser side is browser/tests/playwright/patches/viewport-fits-screen.py.
 """
 
@@ -158,9 +159,9 @@ class TestFitContextScreen:
         screen = _no_warnings(utils.fit_context_screen, geometry, {'viewport': None})
         assert screen[0] >= 1282 and screen[1] >= 806
 
-    def test_a_viewport_larger_than_the_window_warns(self):
-        with pytest.warns(LeakWarning, match=r'1300x900 viewport is larger than the 1366x768 browser window'):
-            screen = utils.fit_context_screen(LINUX_1366, {'viewport': {'width': 1300, 'height': 900}})
+    def test_a_viewport_larger_than_the_window_is_left_to_fit_context_viewport(self):
+        # fit_context_screen() only picks the screen; the clamp comes first.
+        screen = _no_warnings(utils.fit_context_screen, LINUX_1366, {'viewport': {'width': 1300, 'height': 900}})
         assert screen[1] >= 986
 
     def test_the_callers_screen_option_is_claimed(self):
@@ -176,6 +177,33 @@ class TestFitContextScreen:
         options = {'viewport': {'width': 20000, 'height': 700}}
         with pytest.warns(LeakWarning, match='no recorded linux screen'):
             assert utils.fit_context_screen({**LINUX_1366, 'window': None}, options) is None
+
+
+class TestFitContextViewport:
+    def test_a_viewport_larger_than_the_window_is_clamped_inside_it(self):
+        # The launch window is process-wide: a 1300x900 page in a 1366x768
+        # window is inner > outer, which no real device shows.
+        options = {'viewport': {'width': 1300, 'height': 900}, 'locale': 'en-US'}
+        with pytest.warns(LeakWarning, match=r'1300x900 viewport is larger than the 1366x768 browser window.*1300x768'):
+            fitted = utils.fit_context_viewport(LINUX_1366, options)
+        assert fitted == {'viewport': {'width': 1300, 'height': 768}, 'locale': 'en-US'}
+        assert options['viewport'] == {'width': 1300, 'height': 900}  # the caller's dict is not changed
+
+    def test_playwrights_default_viewport_is_clamped_too(self):
+        geometry = {**LINUX_1366, 'window': {'x': 0, 'y': 0, 'width': 1024, 'height': 700}}
+        with pytest.warns(LeakWarning, match=r'1280x720 viewport'):
+            fitted = utils.fit_context_viewport(geometry, {})
+        assert fitted == {'viewport': {'width': 1024, 'height': 700}}
+
+    def test_a_viewport_the_window_holds_is_kept(self):
+        options = {'viewport': VIEWPORT}
+        assert _no_warnings(utils.fit_context_viewport, LINUX_1366, options) is options
+
+    def test_no_viewport_or_no_window_is_kept(self):
+        options = {'noViewport': True}
+        assert _no_warnings(utils.fit_context_viewport, LINUX_1366, options) is options
+        options = {'viewport': {'width': 20000, 'height': 700}}
+        assert _no_warnings(utils.fit_context_viewport, {**LINUX_1366, 'window': None}, options) is options
 
 
 class _Context:
@@ -204,6 +232,15 @@ class TestAttachViewportFit:
         assert width >= 1366 and height >= 786
         assert vars(context)[utils._GEOMETRY]['screen'] == (width, height)
         assert browser.calls == [{'viewport': VIEWPORT}]  # the viewport is the caller's
+
+    def test_the_context_gets_a_viewport_its_window_holds(self):
+        browser = utils.attach_viewport_fit(_Browser(), LINUX_1366)
+        with pytest.warns(LeakWarning, match='1300x900 viewport is larger'):
+            context = asyncio.run(browser.new_context(viewport={'width': 1300, 'height': 900}))
+        assert browser.calls == [{'viewport': {'width': 1300, 'height': 768}}]
+        (script,) = context.scripts  # the screen holds the clamped viewport in its chrome
+        height = int(script.split('setScreenDimensions(')[1].rstrip(');').split(', ')[1])
+        assert height >= 768 + fp.RECORDED_WINDOW_CHROME['lin'][1]
 
     def test_a_context_that_fits_gets_no_script(self):
         browser = utils.attach_viewport_fit(_Browser(), LINUX_1366)
@@ -276,6 +313,20 @@ class TestLaunchGeometry:
         config = {'navigator.userAgent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0',
                   'screen.width': 1920, 'screen.height': 1080, 'window.innerWidth': 1200, 'window.innerHeight': 800}
         assert utils.launch_geometry(_options(config))['window'] == {'x': 0, 'y': 0, 'width': 1218, 'height': 930}
+
+    def test_a_maximized_window_is_the_part_on_the_screen(self):
+        # A maximized Windows window hangs its borders off the screen
+        # (present_window_frame): 1936x1048 at -8,-8 on a 1920x1032 work area.
+        # The screen holds the available area, not the whole outer size, or
+        # every context of the browser would draw a larger screen for it.
+        config = {'navigator.userAgent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:150.0) Gecko/20100101 Firefox/150.0',
+                  'screen.width': 1920, 'screen.height': 1080, 'screen.availWidth': 1920, 'screen.availHeight': 1032,
+                  'window.outerWidth': 1920, 'window.outerHeight': 1032, 'window.screenX': 0, 'window.screenY': 0}
+        fp.present_window_frame(config, 'win', own_geometry=True)
+        assert (config['window.outerWidth'], config['window.screenX']) == (1936, -8)
+        geometry = utils.launch_geometry(_options(config))
+        assert geometry['window'] == {'x': 0, 'y': 0, 'width': 1920, 'height': 1032}
+        assert _no_warnings(utils.fit_context_screen, geometry, {'noViewport': True}) is None
 
     def test_no_screen_claims_nothing(self):
         assert utils.launch_geometry(_options({'window.outerWidth': 1300})) is None

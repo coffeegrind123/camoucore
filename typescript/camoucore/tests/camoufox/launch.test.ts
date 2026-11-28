@@ -616,7 +616,9 @@ describe("test_launch_environment: prefs", () => {
 					headless: false,
 					screen: new fingerprints.Screen({ maxWidth: 1920, maxHeight: 1080 }),
 				}),
-			).rejects.toThrow("needs 3200 pixels, but this monitor has 1920");
+				// 1280 CSS px at 250%, less the 13px of Windows' frame at that scale
+				// that the real window does not hold (test_display_scale.py).
+			).rejects.toThrow("needs 3167.5 pixels, but this monitor has 1920");
 		});
 	});
 
@@ -723,7 +725,11 @@ describe("test_launch_environment: prefs", () => {
 	// test_windows_identity.py
 	describe("a Windows identity on another host behaves as Windows", () => {
 		const STYLE = "widget.non-native-theme.scrollbar.style";
-		const onHost = async (host: "lin" | "win", u: string, extra = {}) => {
+		const onHost = async (
+			host: "lin" | "win" | "mac",
+			u: string,
+			extra = {},
+		) => {
 			deps.hostOsKey = () => host;
 			let config: Record<string, any> = {};
 			deps.getEnvVars = ((c: Record<string, any>) => {
@@ -745,6 +751,48 @@ describe("test_launch_environment: prefs", () => {
 			}
 			expect(prefs["media.eme.enabled"]).toBe(true);
 			expect(prefs["middlemouse.paste"]).toBe(false);
+		});
+		it("measures stock Windows' window frame", async () => {
+			const { config } = await onHost("lin", WIN_UA);
+			expect([
+				config["window.frameLeft"],
+				config["window.frameRight"],
+				config["window.frameBottom"],
+			]).toEqual([8, 8, 8]);
+			// Normal, or maximized with the top border above the toolbars.
+			expect([85, 93]).toContain(config["window.frameTop"]);
+		});
+		it("measures stock macOS' window frame on another host", async () => {
+			const { config } = await onHost("lin", MAC_UA);
+			expect(config["window.frameLeft"]).toBe(0);
+			expect(config["window.frameBottom"]).toBe(0);
+			expect([84, 85]).toContain(config["window.frameTop"]);
+		});
+		it("keeps a caller's frame, and maximizes a caller's maximized geometry", async () => {
+			const kept = await onHost("lin", WIN_UA, {
+				config: { "navigator.userAgent": WIN_UA, "window.frameTop": 120 },
+			});
+			expect(kept.config["window.frameTop"]).toBe(120);
+			expect(kept.config["window.frameLeft"]).toBe(8);
+			const { config } = await onHost("lin", WIN_UA, {
+				config: {
+					"navigator.userAgent": WIN_UA,
+					"screen.width": 1920,
+					"screen.height": 1080,
+					"screen.availWidth": 1920,
+					"screen.availHeight": 1032,
+					"window.outerWidth": 1936,
+					"window.outerHeight": 1048,
+					"window.screenX": -8,
+					"window.screenY": -8,
+					"window.devicePixelRatio": 1,
+				},
+			});
+			expect([config["window.outerWidth"], config["window.screenX"]]).toEqual([
+				1936, -8,
+			]);
+			expect(config["window.frameTop"]).toBe(93);
+			expect(config["window.maximized"]).toBe(true);
 		});
 		it("doubles a wheel's lines as stock does on each OS", async () => {
 			for (const [u, enabled] of [
@@ -779,6 +827,16 @@ describe("test_launch_environment: prefs", () => {
 				expect("input:windowsKeyboard" in config).toBe(false);
 				expect("middlemouse.paste" in prefs).toBe(false);
 				expect(STYLE in prefs).toBe(false);
+			}
+			for (const [host, u] of [
+				["lin", LINUX_UA],
+				["win", WIN_UA],
+				["mac", MAC_UA],
+			] as const) {
+				const { config } = await onHost(host, u);
+				expect(
+					Object.keys(config).some((key) => key.startsWith("window.frame")),
+				).toBe(false);
 			}
 		});
 		it("caller values win", async () => {
@@ -1535,26 +1593,39 @@ describe.skipIf(!MODEL.ok)(
 			withDisplay({ maxWidth: 1280, maxHeight: 720 });
 			for (let attempt = 0; attempt < 15; attempt++) {
 				const config = await launchConfig({ headless: false });
-				for (const [key, bound] of [
-					["screen.width", 1280],
-					["screen.height", 720],
-					["window.outerWidth", 1280],
-					["window.outerHeight", 720],
-				] as const) {
-					expect(config[key], key).toBeLessThanOrEqual(bound);
-				}
+				// With the claimed OS's window frame, the real window holds the
+				// content area, the outer size less that frame: a maximized
+				// Windows window reports borders that hang off the screen, as
+				// stock's do (test_launch_geometry.py).
+				const frame = (side: string) =>
+					Number(config[`window.frame${side}`] ?? 0);
+				const contentWidth =
+					config["window.outerWidth"] - frame("Left") - frame("Right");
+				const contentHeight =
+					config["window.outerHeight"] - frame("Top") - frame("Bottom");
+				expect(config["screen.width"]).toBeLessThanOrEqual(1280);
+				expect(config["screen.height"]).toBeLessThanOrEqual(720);
+				expect(contentWidth).toBeLessThanOrEqual(1280);
+				expect(contentHeight).toBeLessThanOrEqual(720);
 				expect(config["screen.availWidth"]).toBeLessThanOrEqual(
 					config["screen.width"],
 				);
 				expect(config["screen.availHeight"]).toBeLessThan(
 					config["screen.height"],
 				);
-				expect(config["window.outerWidth"]).toBeLessThanOrEqual(
-					config["screen.availWidth"],
-				);
-				expect(config["window.outerHeight"]).toBeLessThanOrEqual(
-					config["screen.availHeight"],
-				);
+				expect(contentWidth).toBeLessThanOrEqual(config["screen.availWidth"]);
+				expect(contentHeight).toBeLessThanOrEqual(config["screen.availHeight"]);
+				if (
+					Number(config["window.screenX"] ?? 0) >= 0 &&
+					Number(config["window.screenY"] ?? 0) >= 0
+				) {
+					expect(config["window.outerWidth"]).toBeLessThanOrEqual(
+						config["screen.availWidth"],
+					);
+					expect(config["window.outerHeight"]).toBeLessThanOrEqual(
+						config["screen.availHeight"],
+					);
+				}
 			}
 		});
 

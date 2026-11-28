@@ -58,6 +58,7 @@ import {
 	identitySeed,
 	loadOsFonts,
 	placeWindow,
+	presentWindowFrame,
 	RECORDED_WINDOW_CHROME,
 	raiseScreenToModernFloor,
 	Screen,
@@ -1653,19 +1654,29 @@ export function launchGeometry(
 	const height = config["screen.height"];
 	if (!(width && height)) return null;
 	const osKey = getTargetOs(config);
-	const size = (["Width", "Height"] as const).map((axis, i) => {
+	const sides = [
+		["Width", "X", "Left", "Right"],
+		["Height", "Y", "BorderTop", "Bottom"],
+	] as const;
+	const size: number[] = [];
+	const place: number[] = [];
+	sides.forEach(([axis, position, near, far], i) => {
 		const inner = config[`window.inner${axis}`];
-		return inner
-			? inner + RECORDED_WINDOW_CHROME[osKey][i]
-			: config[`window.outer${axis}`];
+		let outer = config[`window.outer${axis}`];
+		let at = config[`window.screen${position}`] || 0;
+		if (!inner && outer && config["window.maximized"]) {
+			// A maximized Windows window hangs its borders off the screen's
+			// edges, as stock's does (presentWindowFrame): the screen holds the
+			// rest of it, the available area, not the whole outer size.
+			const hang = config[`window.frame${near}`] || 0;
+			at += hang;
+			outer -= hang + (config[`window.frame${far}`] || 0);
+		}
+		size.push(inner ? inner + RECORDED_WINDOW_CHROME[osKey][i] : outer);
+		place.push(at);
 	});
 	const window: Box | null = size.every(Boolean)
-		? {
-				x: config["window.screenX"] || 0,
-				y: config["window.screenY"] || 0,
-				width: size[0],
-				height: size[1],
-			}
+		? { x: place[0], y: place[1], width: size[0], height: size[1] }
 		: null;
 	return { os: osKey, screen: [width, height], window };
 }
@@ -1712,6 +1723,41 @@ function warnViewportWindow(
 }
 
 /**
+ * `options` with a viewport the browser's window holds
+ * (python/camoucore/src/camoucore/camoufox/utils.py fit_context_viewport).
+ *
+ * The launch window is process-wide: a context cannot resize it, and its
+ * pages report it in outerWidth/outerHeight. A viewport larger than it is a
+ * page larger than its own window, inner > outer, which no real device shows,
+ * so the viewport (the caller's, or Playwright's default) is clamped inside
+ * the window, with a warning naming both. The caller's object is not changed.
+ */
+export function fitContextViewport(
+	geometry: Geometry,
+	options: Record<string, any>,
+): Record<string, any> {
+	const { window } = geometry;
+	// `viewport: null` is the JS API's no viewport.
+	if (!window || options.viewport === null) return options;
+	const viewport =
+		boxSize(options.viewport) ??
+		(boxSize(PLAYWRIGHT_DEFAULT_VIEWPORT) as [number, number]);
+	const fitted: [number, number] = [
+		Math.min(viewport[0], window.width),
+		Math.min(viewport[1], window.height),
+	];
+	if (fitted[0] === viewport[0] && fitted[1] === viewport[1]) return options;
+	LeakWarning.warn(
+		warningText("viewport_window_clamped", {
+			viewport: fmtSize(viewport),
+			window: fmtSize([window.width, window.height]),
+			fitted: fmtSize(fitted),
+		}),
+	);
+	return { ...options, viewport: { width: fitted[0], height: fitted[1] } };
+}
+
+/**
  * The screen a new context must claim so that its pages fit on it, or null
  * when the identity's own already holds them
  * (python/camoucore/src/camoucore/camoufox/utils.py fit_context_screen).
@@ -1720,9 +1766,9 @@ function warnViewportWindow(
  * the pages report the browser's window as theirs, so the screen holds both;
  * one that does not is replaced with a recorded screen that does
  * (drawScreen). Playwright's own `screen` option, which Juggler does not
- * apply, is the screen the caller chose: it is claimed as given. The caller's
- * viewport is never changed, so where no screen or no window can hold it,
- * this warns.
+ * apply, is the screen the caller chose: it is claimed as given. The
+ * viewport is never changed here (fitContextViewport keeps it inside the
+ * window first), so where no screen can hold it, this warns.
  */
 export function fitContextScreen(
 	geometry: Geometry,
@@ -1767,7 +1813,6 @@ export function fitContextScreen(
 				`no recorded ${OS_NAMES[osKey]} screen is ${fmtSize(floor)} or larger`,
 			);
 	}
-	if (viewport) warnViewportWindow(viewport, window);
 	return claimed;
 }
 
@@ -1784,7 +1829,8 @@ export function screenInitScript(width: number, height: number): string {
  * on (python/camoucore/src/camoucore/camoufox/utils.py attach_viewport_fit).
  *
  * `geometry` is what the launch's identity claims (launchGeometry). A context
- * claims that, or the identity NewContext() hands over, with the screen
+ * claims that, or the identity NewContext() hands over, with its viewport kept
+ * inside the browser's window (fitContextViewport) and the screen
  * fitContextScreen() decides set through the per-context screen setter. The
  * context keeps what it claims, for setViewportSize().
  */
@@ -1802,8 +1848,11 @@ export function attachViewportFit<T>(target: T, geometry?: Geometry | null): T {
 		const claimed: Geometry | null =
 			owner[CAMOUFOX_NEXT_CONTEXT] ?? owner[CAMOUFOX_GEOMETRY] ?? null;
 		delete owner[CAMOUFOX_NEXT_CONTEXT];
-		const screen = claimed ? fitContextScreen(claimed, options ?? {}) : null;
-		const context = await original.call(target, options, ...rest);
+		const fitted = claimed
+			? fitContextViewport(claimed, options ?? {})
+			: options;
+		const screen = claimed ? fitContextScreen(claimed, fitted ?? {}) : null;
+		const context = await original.call(target, fitted, ...rest);
 		if (screen) await context.addInitScript(screenInitScript(...screen));
 		if (claimed)
 			context[CAMOUFOX_GEOMETRY] = {
@@ -3483,16 +3532,40 @@ async function buildLaunchOptions({
 	if (dpr && !("layout.css.devPixelsPerPx" in firefox_user_prefs)) {
 		firefox_user_prefs["layout.css.devPixelsPerPx"] = String(dpr);
 	}
+
+	// The window frame a page measures is the host's own chrome (GTK's 86x192
+	// under XWayland); a Windows or macOS identity on another host reports its
+	// OS's frame at its display scale, after the coherence pass
+	// (python/camoucore/src/camoucore/camoufox/utils.py launch_options).
+	if (
+		(targetOs === "win" || targetOs === "mac") &&
+		utilsDeps.hostOsKey() !== targetOs
+	) {
+		presentWindowFrame(config, targetOs, !userSetScreenWindow);
+	}
 	if (headless === false && !virtual_display && screenCons) {
 		const fit = physicalScale(config, firefox_user_prefs);
+		// With a claimed frame the real window holds the content area, the outer
+		// size less that frame.
+		const frameSides = { Width: ["Left", "Right"], Height: ["Top", "Bottom"] };
 		for (const [axis, cap] of [
 			["Width", screenCons.maxWidth],
 			["Height", screenCons.maxHeight],
 		] as const) {
-			const size = config[`window.outer${axis}`];
+			const outer = config[`window.outer${axis}`];
+			let size = outer;
+			if (size) {
+				for (const side of frameSides[axis]) {
+					size -= Number(config[`window.frame${side}`] ?? 0);
+				}
+			}
+			const held =
+				size !== outer
+					? ` (a ${size}px content area inside the claimed frame)`
+					: "";
 			if (cap && size && size * fit > cap) {
 				throw new Error(
-					`window.outer${axis} ${size} at display scale ${fit} needs ${size * fit} pixels, ` +
+					`window.outer${axis} ${outer}${held} at display scale ${fit} needs ${size * fit} pixels, ` +
 						`but this monitor has ${cap}. Pass a smaller screen and window, or run headless.`,
 				);
 			}

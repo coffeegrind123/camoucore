@@ -74,6 +74,13 @@ viewport_window: >-
     window at launch (window=, or the viewport with launch_persistent_context), or
     leave the context on no_viewport.
 
+viewport_window_clamped: >-
+    A {viewport} viewport is larger than the {window} browser window its page
+    reports in outerWidth/outerHeight: a page larger than its own window exists on
+    no real device, so this context gets a {fitted} viewport. A context cannot
+    resize the browser's window, so give it the window at launch (window=, or the
+    viewport with launch_persistent_context), or leave the context on no_viewport.
+
 block_webgl: >-
     Disabling WebGL is not recommended. Many WAFs will check if WebGL is enabled.
 

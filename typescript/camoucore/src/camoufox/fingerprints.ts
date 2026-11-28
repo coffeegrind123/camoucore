@@ -1083,6 +1083,86 @@ export function followBaselineProtection(
 	}
 }
 
+/**
+ * Stock Firefox's window frame on each OS, per display scale, in CSS pixels
+ * (python/camoucore/src/camoucore/camoufox/fingerprints.py WINDOW_FRAME has
+ * the sources).
+ */
+export const WINDOW_FRAME = LAUNCHER_CONSTANTS.windowFrame;
+
+/**
+ * Report the claimed OS's window frame (window.frameLeft/Top/Right/Bottom),
+ * and present a Windows window that fills the available area, or geometry
+ * already in that form, as stock presents a maximized one
+ * (python/camoucore/src/camoucore/camoufox/fingerprints.py
+ * present_window_frame).
+ */
+export function presentWindowFrame(
+	config: Config,
+	targetOs: string,
+	ownGeometry: boolean,
+): void {
+	const table = WINDOW_FRAME[targetOs];
+	if (!table) return;
+	const dpr = Number(config["window.devicePixelRatio"]) || 1;
+	const scale = Object.keys(table).reduce((best, key) =>
+		Math.abs(Number(key) - dpr) < Math.abs(Number(best) - dpr) ? key : best,
+	);
+	const frame = table[scale];
+	let top = frame.toolbars;
+	const left = num(config["screen.availLeft"] ?? 0);
+	const availTop = num(config["screen.availTop"] ?? 0);
+	const width = num(config["screen.availWidth"] ?? 0);
+	const height = num(config["screen.availHeight"] ?? 0);
+	const hangs = Boolean(frame.borderTop || frame.bottom) && width > 0;
+	const maximized =
+		ownGeometry &&
+		hangs &&
+		height > 0 &&
+		config["window.outerWidth"] === width &&
+		config["window.outerHeight"] === height &&
+		num(config["window.screenX"] ?? 0) === left &&
+		num(config["window.screenY"] ?? 0) === availTop;
+	const maximizedGeometry: Record<string, number> = {
+		"window.outerWidth": width + frame.left + frame.right,
+		"window.outerHeight": height + frame.borderTop + frame.bottom,
+		"window.screenX": left - frame.left,
+		"window.screenY": availTop - frame.borderTop,
+	};
+	// Geometry already in stock's maximized form, fpgen's record or a
+	// caller's, is maximized whoever set it. A caller pinning any screen.* or
+	// window.* key clears ownGeometry, and such a window went out as a normal
+	// one hanging off the screen, its content 8px above stock's.
+	const already =
+		hangs &&
+		height > 0 &&
+		Object.entries(maximizedGeometry).every(
+			([key, value]) => config[key] === value,
+		);
+	if (maximized || already) {
+		Object.assign(config, maximizedGeometry);
+		top += frame.borderTop;
+		config["window.maximized"] = true;
+	}
+	for (const [side, inset] of [
+		["Left", frame.left],
+		["Top", top],
+		["Right", frame.right],
+		["Bottom", frame.bottom],
+	] as const) {
+		if (!(`window.frame${side}` in config)) {
+			config[`window.frame${side}`] = inset;
+		}
+	}
+	// The browser presents the window from its current state, not this launch
+	// one (zz-window-presentation.patch): maximized, by the real window or by
+	// content filling the available area, it adds the top border and hangs the
+	// borders off the screen; otherwise it shows the normal frame.
+	if (frame.borderTop && !("window.frameBorderTop" in config)) {
+		config["window.frameBorderTop"] = frame.borderTop;
+	}
+}
+
 /** Enforce inner <= outer <= avail <= screen on both axes. */
 export function clampWindowDimensions(config: Config): void {
 	for (const axis of ["Width", "Height"]) {
