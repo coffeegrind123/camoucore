@@ -70,6 +70,8 @@ import {
 	setOutputLatencyDefault,
 	setWindowsAliasLoadDefault,
 	targetOsFromPlatform,
+	voicePool,
+	voicePoolSpeechd,
 	WINDOWS_11_MARKER_FONTS,
 } from "./fingerprints.js";
 import { GPU_PREFS, GpuDisplay, proveGpu, selectGpu } from "./gpudisplay.js";
@@ -83,12 +85,18 @@ import {
 	setWebgpu,
 	WINDOWS_WEBGPU_LIMITS,
 } from "./host_rendering.js";
-import { type HumanizeSetting, normalize } from "./humanize.js";
+import {
+	drivenChannels,
+	type HumanizeSetting,
+	inBrowser,
+	normalize,
+} from "./humanize.js";
 import {
 	proxyAuthEnv,
 	proxyAuthInitScript,
 	publicIPv6,
 	socks5Auth,
+	validatedProxy,
 } from "./ip.js";
 import {
 	INSTALL_DIR,
@@ -182,7 +190,86 @@ const OS_NAMES = { win: "windows", mac: "macos", lin: "linux" } as const;
 export type OsName = (typeof OS_NAMES)[TargetOS];
 
 // Camoufox preferences to cache previous pages and requests
+/** The cursor path generators the camoufox-free browser's Juggler has
+ * (browser/additions/juggler/input/CursorTrajectory.js there). */
+export const HUMANIZE_ENGINES = ["cursory", "mousecrack"] as const;
+
 export const CACHE_PREFS: Record<string, any> = LAUNCHER_CONSTANTS.cachePrefs;
+
+// low_bandwidth: prefs per level for a connection billed per byte, and the stock value of each
+// (StaticPrefList.yaml, all.js, HTMLMediaElement.cpp GetPreloadDefault/GetPreloadDefaultAuto).
+// No level intercepts requests: a Playwright route makes Juggler set INHIBIT_CACHING on the
+// context (TargetRegistry.js setCacheDisabled), so every revisit would be downloaded again.
+export const LOW_BANDWIDTH_PREFS = LAUNCHER_CONSTANTS.lowBandwidthPrefs;
+export const LOW_BANDWIDTH_MAX = LOW_BANDWIDTH_PREFS.levels.length + 1;
+
+/** 0 for off, else the level; refuses anything that is not undefined, null, false or an int level. */
+export function lowBandwidthLevel(value: unknown): number {
+	if (value === undefined || value === null || value === false) return 0;
+	if (
+		typeof value !== "number" ||
+		!Number.isInteger(value) ||
+		value < 0 ||
+		value > LOW_BANDWIDTH_MAX
+	) {
+		throw new ValueError(
+			`low_bandwidth must be 0 to ${LOW_BANDWIDTH_MAX}, got ${typeof value === "string" ? `'${value}'` : value === true ? "True" : String(value)}.`,
+		);
+	}
+	return value;
+}
+
+/** Every pref the mode owns, at stock when the level does not change it. The launch
+ * writes only the changed ones, and stock only to clear a persistent profile's old value. */
+export function lowBandwidthPrefs(level: number): Record<string, any> {
+	const prefs: Record<string, any> = { ...LOW_BANDWIDTH_PREFS.stock };
+	for (const step of LOW_BANDWIDTH_PREFS.levels.slice(0, level)) {
+		Object.assign(prefs, step);
+	}
+	return prefs;
+}
+
+/** Write low_bandwidth's prefs by the toggle rule (setTogglePref) and return
+ * block_images as the level leaves it: level 3 blocks images. */
+function applyLowBandwidth(
+	lowBandwidth: unknown,
+	enableCache: boolean | undefined,
+	blockImages: boolean | undefined,
+	firefoxUserPrefs: Record<string, any>,
+	profileDir: string | undefined,
+	iKnowWhatImDoing: boolean | undefined,
+): boolean | undefined {
+	const level = lowBandwidthLevel(lowBandwidth);
+	if (level && !enableCache) {
+		throw new ValueError(
+			"low_bandwidth needs enable_cache=True: revisited pages from the disk cache are most of what it saves.",
+		);
+	}
+	let blocked = blockImages;
+	if (level >= 3) {
+		if (blockImages === false) {
+			throw new ValueError(
+				"low_bandwidth=3 blocks images; it cannot be combined with block_images=False.",
+			);
+		}
+		blocked = true;
+	}
+	if (level >= 2) {
+		LeakWarning.warn(loadWarnings().low_bandwidth, iKnowWhatImDoing);
+	}
+	const prefs = lowBandwidthPrefs(level);
+	for (const [pref, stock] of Object.entries(LOW_BANDWIDTH_PREFS.stock)) {
+		setTogglePref(
+			firefoxUserPrefs,
+			pref,
+			prefs[pref] !== stock,
+			stock,
+			prefs[pref],
+			profileDir,
+		);
+	}
+	return blocked;
+}
 
 // target_os -> the webcompat add-on's platform names (appConstants.js getPlatform).
 export const WEBCOMPAT_PLATFORMS: Record<TargetOS, string> = {
@@ -751,7 +838,7 @@ export function validateConfig(
 			if (n < entry.min) configMap[key] = entry.min;
 		}
 
-		if (key === "voices:speechd") {
+		if (key === "voices:speechd" || key === "voices:pool:speechd") {
 			validateSpeechdVoices(value);
 		}
 		if (key === "voices") {
@@ -2422,8 +2509,12 @@ export interface LaunchOptions {
 	geoip?: string | boolean;
 	/** Name of the GeoIP database to use (e.g. "GeoIP AIO by daijro"). */
 	geoip_db?: string;
-	/** Driver-side humanization per channel, `{ mouse, keyboard, scroll, seed }` of myuri() or raw(); `true` is myuri() on every channel, and a channel the object omits is myuri(). The browser never humanizes input itself. */
+	/** Humanize input. `true`, or the MAX duration in seconds of a cursor move, runs the browser's own engine (recorded human paths, entry from the toolbar, presses and wheel notches paced as a person's). An object `{ mouse, keyboard, scroll, seed }` of myuri() or raw() runs engines in the driver instead, per channel (a channel the object omits is myuri()), and the browser then adds no pacing of its own. */
 	humanize?: HumanizeSetting;
+	/** The generator behind the browser's engine (`humanize: true`): "cursory" (the default) replays recorded
+	 * human movements; "mousecrack" synthesizes them with a network trained on
+	 * recordings. */
+	humanize_engine?: string;
 	/** Locale(s) to use. The first listed locale is used for the Intl API. */
 	locale?: string | string[];
 	/** List of Firefox addons to use (paths to extracted addons). */
@@ -2461,7 +2552,8 @@ export interface LaunchOptions {
 	browser?: string;
 	/** Firefox user preferences to set. */
 	firefox_user_prefs?: Record<string, any>;
-	/** Proxy to use for the browser. */
+	/** Proxy to use for the browser. SOCKS5 credentials go to Juggler through
+	 * CAMOU_PROXY_AUTH, not Playwright; a SOCKS5 server needs an explicit port. */
 	proxy?: ProxyConfig;
 	/**
 	 * Who resolves names behind a SOCKS5 proxy: "doh" (default), the browser,
@@ -2476,6 +2568,10 @@ export interface LaunchOptions {
 	proxy_optimistic_data?: boolean;
 	/** Cache previous pages, requests, etc (uses more memory). */
 	enable_cache?: boolean;
+	/** Spend fewer bytes on a metered connection. 1: a 2 GiB disk cache. 2: also cellular
+	 * media preload, no prefetch and no web fonts (warns: detectable). 3: also blocks images,
+	 * as block_images. Needs enable_cache. Default: off. */
+	low_bandwidth?: number | boolean;
 	/** Arguments to pass to the browser. */
 	args?: string[];
 	/** Environment variables to set. Defaults to a copy of process.env. */
@@ -2550,6 +2646,7 @@ async function buildLaunchOptions({
 	geoip,
 	geoip_db,
 	humanize,
+	humanize_engine,
 	locale,
 	addons,
 	fonts,
@@ -2570,6 +2667,7 @@ async function buildLaunchOptions({
 	proxy_dns,
 	proxy_optimistic_data,
 	enable_cache,
+	low_bandwidth,
 	args,
 	env,
 	i_know_what_im_doing,
@@ -2581,6 +2679,10 @@ async function buildLaunchOptions({
 	display_profile,
 	...passthrough
 }: LaunchOptions): Promise<Record<string, any>> {
+	// A malformed SOCKS5 proxy fails here, before any lookup goes through it;
+	// socks5h becomes socks5 and URL credentials become fields, which the
+	// lookups below use and socks5Auth hands to Juggler at the end.
+	proxy = validatedProxy(proxy);
 	utilsDeps.ensureBrowserProfileDir(env);
 
 	// The launch fills these in, so it works on copies: a caller's object
@@ -3349,10 +3451,42 @@ async function buildLaunchOptions({
 	// Pin the block explicitly instead of relying on a non-empty list to imply
 	// it. setInto leaves an explicit caller value alone.
 	setInto(config, "voices:blockIfNotDefined", true);
+	// A context draws its voices for its own OS and locale. The browser
+	// registers every voice such a draw can take, and shows each context only
+	// the ones it lists.
+	setInto(config, "voices:pool", voicePool());
+	// Linux's speech-dispatcher voices, as one grid of every release: a Linux
+	// context's list names them, and they are too many to list in voices:pool.
+	setInto(config, "voices:pool:speechd", voicePoolSpeechd());
 
-	// humanize runs in the driver (_humanize_playwright.ts): checked here, and
-	// nothing about it reaches the browser's config.
+	// Pass the humanize option. true or a number is the browser's engine; an
+	// object runs engines in the driver (_humanize_playwright.ts), and the
+	// browser is told only that something there plans the input, so it adds no
+	// pacing of its own.
 	normalize(humanize);
+	if (humanize_engine !== undefined && humanize_engine !== null) {
+		if (!(HUMANIZE_ENGINES as readonly string[]).includes(humanize_engine)) {
+			throw new ValueError(
+				`humanize_engine must be one of (${HUMANIZE_ENGINES.map((e) => `'${e}'`).join(", ")}), not '${humanize_engine}'`,
+			);
+		}
+		if (!inBrowser(humanize)) {
+			throw new ValueError(
+				"humanize_engine chooses how the browser's engine moves the cursor; set humanize=True too",
+			);
+		}
+		setInto(config, "humanize:engine", humanize_engine);
+	}
+	if (inBrowser(humanize)) {
+		setInto(config, "humanize", true);
+		// float(humanize): MaskConfig expects maxTime to be a JSON number with a
+		// floating-point representation.
+		if (typeof humanize === "number") {
+			setInto(config, "humanize:maxTime", new PyFloat(humanize));
+		}
+	} else if (drivenChannels(humanize).length) {
+		setInto(config, "humanize:driver", true);
+	}
 
 	// Enable the main world context creation
 	if (main_world_eval) {
@@ -3366,15 +3500,23 @@ async function buildLaunchOptions({
 
 	// Fresh profiles get a toggle's pref only when on. A persistent profile
 	// may need the stock value written once to clear an earlier toggled value.
+	const profileDir = (passthrough.user_data_dir ?? passthrough.userDataDir) as
+		| string
+		| undefined;
+	block_images = applyLowBandwidth(
+		low_bandwidth,
+		enable_cache,
+		block_images,
+		firefox_user_prefs,
+		profileDir,
+		i_know_what_im_doing,
+	);
 	if (block_images) {
 		LeakWarning.warn(loadWarnings().block_images, i_know_what_im_doing);
 	}
 	if (disable_coop) {
 		LeakWarning.warn(loadWarnings().disable_coop, i_know_what_im_doing);
 	}
-	const profileDir = (passthrough.user_data_dir ?? passthrough.userDataDir) as
-		| string
-		| undefined;
 	for (const [on, pref, stock, toggled] of [
 		[block_images, "permissions.default.image", 1, 2],
 		[block_webrtc, "media.peerconnection.enabled", true, false],

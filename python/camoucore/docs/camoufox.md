@@ -115,6 +115,10 @@ fonts, voices, timezone, WebRTC IP), applied through
 WebGL parameters, extensions and shader precisions, which the camoufox-free
 browser answers in that context alone. Every context reports the launch's
 core count: one process has one, and a page can count it with workers.
+A context's voices are drawn for its own OS and locale (the first entry of
+Playwright's language list), as a launch's are, and the launch registers
+every voice such a draw can take (`voices:pool`), so a de-DE Windows context
+in an en-US launch lists and speaks German Windows voices.
 
 ```python
 from camoufox.sync_api import Camoufox, NewContext
@@ -374,20 +378,21 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `headless` | `bool`, `"virtual"` or `"virtual-gpu"` | `False` | See [Headless modes](#headless-modes). |
 | `gpu` | `str` or `int` | `CAMOUFOX_GPU`, or the only GPU | The card for `headless="virtual-gpu"`. See [The GPU display](#the-gpu-display). Not taken by `launch_options`. |
 | `require_gpu` | `bool` | `True` | With `headless="virtual-gpu"`, fail the launch when the browser does not render on the card; `False` warns. Not taken by `launch_options`. |
-| `proxy` | `dict` | none | Playwright proxy: `server`, `username`, `password`, `bypass`. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `new_context()`. |
+| `proxy` | `dict` | none | Playwright proxy: `server`, `username`, `password`, `bypass`. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `new_context()`. The credentials may be in the URL (`socks5://user:pass@host:port`, percent-encoded; the fields win), `socks5h://` is read as `socks5://`, and a SOCKS5 server needs an explicit port: anything else raises `InvalidProxy`. A `CAMOU_PROXY_CREDENTIALS` map (`{"host:port": {"username", "password"}}`) in `env` passes through to the browser, which reads it once and clears it. |
 | `proxy_dns` | `'doh'` or `'exit'` | `'doh'` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `'doh'`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `'exit'`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `'doh'` with one raises `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md). |
 | `proxy_optimistic_data` | `bool` | `False` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `True` with a launch proxy that is not `socks5://` raises `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md#optimistic-data-the-clienthello-behind-the-connect-request). |
 | `geoip` | `bool` or `str` | none | `True` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. Needs the `geoip` extra. |
 | `geoip_db` | `str` | the `camoufox set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `str` or `list[str]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"` or `["fr-FR", "en-US"]`. The first is used for `Intl`. |
-| `humanize` | `bool \| dict` | off | Driver-side human input. The browser has none of its own: each Playwright input call is one event. `True` runs `myuri()` on every channel. A dict picks `myuri()`, `myuri(part=fn)` or `raw()` from `camoufox.humanize` per channel (`mouse`, `keyboard`, `scroll`; an omitted one is `myuri()`), plus an integer `seed` in [0, 2\*\*32) for its stream and myuri's `settings` (speeds, mistakes, pauses; [Human input](../README.md#human-input)). |
+| `humanize` | `bool \| float \| dict` | off | Human input. `True`, or the longest cursor move in seconds, is the camoufox-free browser's own engine: it plans each move from where the cursor is, enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's; nothing runs in the driver. A dict runs engines in the driver instead: `myuri()`, `myuri(part=fn)` or `raw()` from `camoufox.humanize` per channel (`mouse`, `keyboard`, `scroll`; an omitted one is `myuri()`), plus an integer `seed` in [0, 2\*\*32) for its stream and myuri's `settings` (speeds, mistakes, pauses; [Human input](../../../typescript/camoucore/docs/camoufox.md#human-input)); the browser then adds no pacing of its own. |
+| `humanize_engine` | `str` | browser's (`'cursory'`) | The generator behind the browser's engine (`humanize=True`): `'cursory'` replays recorded human movements; `'mousecrack'` synthesizes them with a network trained on recordings. Without the browser's engine it raises `ValueError`. |
 | `screen` | `camoufox.fingerprints.Screen` | the real display when headed | Bounds the generated screen: `Screen(max_width=1920, max_height=1080)`. |
 | `window` | `(int, int)` | generated | Fixed outer window size. |
 | `fonts` | `list[str]` | none | Extra font families on top of the OS's own. |
 | `custom_fonts_only` | `bool` | `False` | Use only `fonts`, not the OS fonts. Warns: the font set no longer matches the OS. |
 | `addons` | `list[str]` | none | Paths to extracted Firefox addons (folders with a `manifest.json`). |
 | `exclude_addons` | `list[DefaultAddons]` | none | Default addons to leave out, e.g. `[DefaultAddons.UBO]`. |
-| `block_images` | `bool` | `False` | Block image loading. Warns: some WAFs detect it. |
+| `block_images` | `bool` | `None` | Block image loading. Warns: some WAFs detect it. `None` and `False` load images; `False` also refuses `low_bandwidth=3`. |
 | `block_webrtc` | `bool` | `False` | Disable WebRTC entirely. |
 | `block_webgl` | `bool` | `False` | Disable WebGL. Warns: many WAFs check for it. |
 | `webgl_config` | `(vendor, renderer)` | drawn | Use one GPU fpgen has recorded for Firefox on `os` (see `camoufox.webgl.firefox_gpus`); any other pair raises `ValueError`. An explicit pair replaces a preset's GPU. Needs `os`. |
@@ -398,6 +403,7 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `main_world_eval` | `bool` | `False` | Allow `page.evaluate("mw:...")` and `mw:` init scripts to run in the page's own world. |
 | `allow_addon_new_tab` | `bool` | `False` | Let addons open tabs. |
 | `enable_cache` | `bool` | `False` | Keep Firefox's page and request caches. Uses more memory. |
+| `low_bandwidth` | `int` | off | Spend fewer bytes on a proxy billed per byte; each level includes the one before. `1`: a 2 GiB disk cache instead of the 1 GB smart-size ceiling, which a page cannot see. `2`: also Firefox's cellular media preload, no link prefetch and no web fonts, which a page can see (warns). `3`: also blocks images, as `block_images` (and refuses `block_images=False`). Needs `enable_cache=True`. It intercepts no request: a route would make the browser fetch every revisit again. |
 | `pin_cpu_cores` | `bool` | `False` | Linux and Windows: pin the browser to as many cores as `navigator.hardwareConcurrency` claims, so a page timing parallel workers measures the same number. Costs CPU and serializes concurrent launches. |
 | `fingerprint` | fpgen fingerprint `dict` | drawn | Use this fpgen fingerprint instead of drawing one. Warns. |
 | `fingerprint_preset` | `bool` or `dict` | `None` | Opt into a recorded real-device preset instead of fpgen: `True` picks a random bundled one, a dict uses that one. |

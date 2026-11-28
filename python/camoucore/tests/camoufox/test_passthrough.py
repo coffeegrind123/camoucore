@@ -80,3 +80,22 @@ def test_its_contexts_claim_nothing():
     browser.new_context.assert_called_once_with(locale='fr-FR', proxy={'server': 'http://proxy.example.com:8080'})
     with pytest.raises(ValueError, match='os'):
         sync_api.NewContext(browser, os='windows')
+
+
+def test_low_bandwidth_still_applies():
+    # A behaviour option like block_images: a passthrough launch on a proxy
+    # billed per byte saves the same bytes.
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        prefs = passthrough(enable_cache=True, low_bandwidth=3, i_know_what_im_doing=True)['firefox_user_prefs']
+    assert prefs['browser.cache.disk.capacity'] == 2 * 1024 * 1024
+    assert prefs['gfx.downloadable_fonts.enabled'] is False
+    assert prefs['permissions.default.image'] == 2
+    with pytest.raises(ValueError, match='enable_cache'):
+        passthrough(low_bandwidth=1, i_know_what_im_doing=True)
+
+
+def test_humanize_true_is_still_the_browsers_engine():
+    # A switch, not an identity: the browser's own engine plans the input.
+    options = passthrough(humanize=2, humanize_engine='mousecrack', i_know_what_im_doing=True)
+    assert config_of(options) == {'humanize': True, 'humanize:maxTime': 2.0, 'humanize:engine': 'mousecrack'}

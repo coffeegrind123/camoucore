@@ -39,6 +39,8 @@ import {
 	setMediaDevicesDefaults,
 	speechdVoices,
 	versionlessUa,
+	voicePool,
+	voicePoolSpeechd,
 	WINDOWS_11_MARKER_FONTS,
 } from "../../src/camoufox/fingerprints.js";
 import { LOCAL_DATA } from "../../src/camoufox/paths.js";
@@ -1028,6 +1030,18 @@ describe("identity salt and seed (test_identity_salt.py)", () => {
 });
 
 describe("buildInitScript", () => {
+	it("passes a context's voices one per line, as names hold commas", () => {
+		const names = [
+			"Microsoft Hanhan - Chinese (Traditional, Taiwan)",
+			"Microsoft David - English (United States)",
+		];
+		const script = buildInitScript({
+			speechVoices: names.map((name) => ({ name }) as any),
+		});
+		const arg = /w\.setSpeechVoices\(("[^\n]*?")\);/.exec(script)?.[1];
+		expect(JSON.parse(arg as string).split("\n")).toEqual(names);
+	});
+
 	it("guards every setter and always clears the WebRTC IP", () => {
 		const script = buildInitScript({
 			navigatorPlatform: "Win32",
@@ -1214,6 +1228,78 @@ describe.skipIf(!MODEL.ok)("fpgen generation (needs the model)", () => {
 		expect(fromP.context_options.timezoneId).toBe("Europe/Paris");
 		expect(fromP.config["navigator.platform"]).toBe("MacIntel");
 	});
+
+	it("a context's voices are drawn for its locale and registered", () => {
+		// A German Windows reports the German OneCore pack first, as a launch
+		// with locale "de-DE" does. A context's list only selects among the
+		// voices the browser registered: the launch's and voices:pool.
+		const pool = new Set(voicePool().map((v) => v.voiceUri));
+		const pooledSpeechd = new Set(
+			speechdVoices(voicePoolSpeechd()).map(([name]) => name),
+		);
+		const german = generateContextFingerprint({
+			os: "windows",
+			locale: "de-DE",
+		});
+		expect(german.config.voices[0].lang).toBe("de-DE");
+		for (const [os, locale] of [
+			["windows", "ja-JP"],
+			["macos", "fr-FR"],
+			["linux", "en-GB"],
+		]) {
+			const { config } = generateContextFingerprint({ os, locale });
+			if (os === "linux") {
+				// A Linux context names its release's speech-dispatcher grid,
+				// which the browser registers from voices:pool:speechd.
+				expect(config.voices).toBeUndefined();
+				for (const [name] of speechdVoices(config["voices:speechd"]))
+					expect(pooledSpeechd.has(name)).toBe(true);
+				continue;
+			}
+			for (const v of config.voices) expect(pool).toContain(v.voiceUri);
+		}
+	}, 30_000);
+
+	it("a Linux context with a locale keeps its release grid, sent as JSON", () => {
+		// The locale redraw is for Windows' language packs; a Linux grid does
+		// not depend on the locale, and a redraw could name another Ubuntu
+		// release than the context's fonts.
+		for (const locale of ["de-DE", "ja-JP"]) {
+			const fp = generateContextFingerprint({ os: "linux", locale });
+			expect(fp.config.voices).toBeUndefined();
+			const grid = fp.config["voices:speechd"];
+			const call = /w\.setSpeechVoices\(("[^\n]*")\);/.exec(fp.init_script);
+			const sent = JSON.parse((call as RegExpExecArray)[1]);
+			expect(sent.startsWith("{")).toBe(true);
+			expect(JSON.parse(sent)).toEqual({ speechd: grid });
+		}
+	}, 30_000);
+
+	it.each([
+		"de-DE",
+		"de",
+		"de, en-US, en",
+	])("NewContext draws a German Windows's voices for locale %j", async (locale) => {
+		// Playwright's locale is a tag or a language list whose first entry is
+		// the locale; Playwright gets it as given.
+		const { NewContext } = await import("../../src/camoufox/sync_api.js");
+		let options: Record<string, any> = {};
+		let script = "";
+		const browser = {
+			version: () => "158.0",
+			newContext: async (opts: Record<string, any>) => {
+				options = opts;
+				return {
+					addInitScript: async (s: string) => {
+						script = s;
+					},
+				};
+			},
+		};
+		await NewContext(browser as any, { os: "windows", locale });
+		expect(options.locale).toBe(locale);
+		expect(script).toContain("Microsoft Hedda - German (Germany)");
+	}, 30_000);
 
 	it("a context with a Linux UA is Linux throughout", () => {
 		// fpgen's Linux pool now and then pairs the Linux UA with platform Win32

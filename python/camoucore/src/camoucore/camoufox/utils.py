@@ -35,10 +35,10 @@ from .exceptions import (
     NonFirefoxFingerprint,
     UnknownIPLocation,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
-from .humanize import HumanizeSetting, normalize as normalize_humanize
-from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth
+from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
+from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
 import warnings
 
 from .product import PRODUCT
@@ -84,6 +84,87 @@ PASSTHROUGH_SCREEN = '1920x1080x24'
 
 # Camoufox preferences to cache previous pages and requests
 CACHE_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['cachePrefs']
+
+# low_bandwidth: prefs per level for a connection billed per byte, and the stock value of each
+# (StaticPrefList.yaml, all.js, HTMLMediaElement.cpp GetPreloadDefault/GetPreloadDefaultAuto).
+# Level 1 changes nothing a page can see: a 2 GiB disk cache instead of the 1 GB smart-size
+# ceiling. Level 2 takes the media preload Firefox itself uses on a cellular connection and
+# drops prefetch and web fonts; level 3 also blocks images. No level intercepts requests: a Playwright
+# route makes Juggler set INHIBIT_CACHING on the context (TargetRegistry.js setCacheDisabled),
+# so every revisit would be downloaded again through the metered connection.
+LOW_BANDWIDTH_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['lowBandwidthPrefs']
+LOW_BANDWIDTH_MAX = len(LOW_BANDWIDTH_PREFS['levels']) + 1
+
+
+def low_bandwidth_level(value: Any) -> int:
+    """0 for off, else the level; refuses anything that is not None, False or an int level."""
+    if value is None or value is False:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= LOW_BANDWIDTH_MAX:
+        raise ValueError(f'low_bandwidth must be 0 to {LOW_BANDWIDTH_MAX}, got {value!r}.')
+    return value
+
+
+def low_bandwidth_prefs(level: int) -> Dict[str, Any]:
+    """Every pref the mode owns, at stock when the level does not change it. The launch
+    writes only the changed ones, and stock only to clear a persistent profile's old value."""
+    prefs = dict(LOW_BANDWIDTH_PREFS['stock'])
+    for step in LOW_BANDWIDTH_PREFS['levels'][:level]:
+        prefs.update(step)
+    return prefs
+
+
+def apply_low_bandwidth(
+    low_bandwidth: Any,
+    enable_cache: Optional[bool],
+    block_images: Optional[bool],
+    firefox_user_prefs: Dict[str, Any],
+    profile_dir: Optional[str],
+    i_know_what_im_doing: Optional[bool],
+) -> Optional[bool]:
+    """Write low_bandwidth's prefs by the toggle rule (set_toggle_pref) and return
+    block_images as the level leaves it: level 3 blocks images."""
+    level = low_bandwidth_level(low_bandwidth)
+    if level and not enable_cache:
+        raise ValueError('low_bandwidth needs enable_cache=True: revisited pages from the disk cache are most of what it saves.')
+    if level >= 3:
+        if block_images is False:
+            raise ValueError('low_bandwidth=3 blocks images; it cannot be combined with block_images=False.')
+        block_images = True
+    if level >= 2:
+        LeakWarning.warn(WARNINGS_DATA['low_bandwidth'], i_know_what_im_doing)
+    prefs = low_bandwidth_prefs(level)
+    for pref, stock in LOW_BANDWIDTH_PREFS['stock'].items():
+        set_toggle_pref(firefox_user_prefs, pref, prefs[pref] != stock, stock, prefs[pref], profile_dir)
+    return block_images
+
+
+# The cursor path generators the camoufox-free browser's Juggler has
+# (browser/additions/juggler/input/CursorTrajectory.js there).
+HUMANIZE_ENGINES = ('cursory', 'mousecrack')
+
+
+def apply_humanize(config: Dict[str, Any], humanize: HumanizeSetting, humanize_engine: Optional[str]) -> None:
+    """Check `humanize` and tell the browser what it needs of it. True or a number
+    is the browser's own engine (humanize, humanize:maxTime, humanize:engine); a
+    dict runs engines in the driver (camoufox._humanize_playwright), and the
+    browser is told only that something there plans the input (humanize:driver),
+    so it adds no pacing of its own."""
+    normalize_humanize(humanize)
+    if humanize_engine is not None:
+        if humanize_engine not in HUMANIZE_ENGINES:
+            raise ValueError(f'humanize_engine must be one of {HUMANIZE_ENGINES}, not {humanize_engine!r}')
+        if not in_browser(humanize):
+            raise ValueError('humanize_engine chooses how the browser\'s engine moves the cursor; set humanize=True too')
+        set_into(config, 'humanize:engine', humanize_engine)
+    if in_browser(humanize):
+        set_into(config, 'humanize', True)
+        # bool is a subclass of int, but MaskConfig expects maxTime to be a
+        # JSON number with a floating-point representation.
+        if not isinstance(humanize, bool):
+            set_into(config, 'humanize:maxTime', float(humanize))
+    elif driven_channels(humanize):
+        set_into(config, 'humanize:driver', True)
 
 # target_os -> the webcompat add-on's platform names (appConstants.js getPlatform).
 WEBCOMPAT_PLATFORMS: Dict[str, str] = {'win': 'windows', 'mac': 'mac', 'lin': 'linux'}
@@ -460,7 +541,7 @@ def validate_config(config_map: Dict[str, Any], path: Optional[Path] = None) -> 
 
         if key == 'voices':
             validate_voices(value)
-        if key == 'voices:speechd':
+        if key in ('voices:speechd', 'voices:pool:speechd'):
             validate_speechd_voices(value)
 
 
@@ -1832,6 +1913,7 @@ def _passthrough_options(
     args: List[str],
     headless: Any,
     humanize: HumanizeSetting,
+    humanize_engine: Optional[str],
     main_world_eval: Optional[bool],
     allow_addon_new_tab: Optional[bool],
     block_images: Optional[bool],
@@ -1839,6 +1921,7 @@ def _passthrough_options(
     block_webgl: Optional[bool],
     disable_coop: Optional[bool],
     enable_cache: Optional[bool],
+    low_bandwidth: Optional[int],
     i_know_what_im_doing: bool,
     debug: Optional[bool],
     launch_options: Dict[str, Any],
@@ -1857,12 +1940,14 @@ def _passthrough_options(
     if addons:
         confirm_paths(addons)
         config['addons'] = addons
-    normalize_humanize(humanize)
+    apply_humanize(config, humanize, humanize_engine)
     if main_world_eval:
         config['allowMainWorld'] = True
     if allow_addon_new_tab:
         config['allowAddonNewtab'] = True
 
+    block_images = apply_low_bandwidth(low_bandwidth, enable_cache, block_images, firefox_user_prefs,
+                                       launch_options.get('user_data_dir'), i_know_what_im_doing)
     if block_images:
         LeakWarning.warn(WARNINGS_DATA['block_images'], i_know_what_im_doing)
     if disable_coop:
@@ -1924,6 +2009,7 @@ def launch_options(
     geoip: Optional[Union[str, bool]] = None,
     geoip_db: Optional[str] = None,
     humanize: HumanizeSetting = None,
+    humanize_engine: Optional[str] = None,
     locale: Optional[Union[str, List[str]]] = None,
     addons: Optional[List[str]] = None,
     fonts: Optional[List[str]] = None,
@@ -1944,6 +2030,7 @@ def launch_options(
     proxy_dns: Optional[Literal["doh", "exit"]] = None,
     proxy_optimistic_data: Optional[bool] = None,
     enable_cache: Optional[bool] = None,
+    low_bandwidth: Optional[int] = None,
     args: Optional[List[str]] = None,
     env: Optional[Dict[str, Union[str, float, bool]]] = None,
     i_know_what_im_doing: Optional[bool] = None,
@@ -1982,12 +2069,20 @@ def launch_options(
         geoip_db (Optional[str]):
             Name of the GeoIP database to use (e.g., "GeoIP AIO by daijro").
             If not specified, uses the one chosen with `camoufox set --geoip`, or the default.
-        humanize (Optional[Union[bool, dict]]):
-            Driver-side humanization. True is `myuri()` on every channel; a dict takes
-            `myuri()` or `raw()` from `camoufox.humanize` per channel (an omitted channel is
-            `myuri()`), e.g. `{"mouse": myuri(move=my_move), "scroll": raw(), "seed": 1234}`;
-            `myuri(**parts)` replaces parts of myuri's with your functions.
-            The browser never humanizes input itself; each Playwright call is one event.
+        humanize (Optional[Union[bool, float, dict]]):
+            Humanize input. `True`, or the MAX duration in seconds of a cursor move, runs
+            the browser's own engine: the cursor follows recorded human paths (typically
+            up to 1.5 seconds across the window), enters a page from the toolbar, and
+            presses and wheel notches are paced as a person's.
+            A dict runs engines in the driver instead, per channel: `myuri()` or `raw()`
+            from `camoufox.humanize` (an omitted channel is `myuri()`), e.g.
+            `{"mouse": myuri(move=my_move), "scroll": raw(), "seed": 1234}`;
+            `myuri(**parts)` replaces parts of myuri's with your functions. The browser
+            then adds no pacing of its own; each Playwright call is one event.
+        humanize_engine (Optional[str]):
+            The generator behind the browser's engine (`humanize=True`): "cursory" (the
+            default) replays recorded human movements; "mousecrack" synthesizes them with a
+            network trained on recordings.
         locale (Optional[Union[str, List[str]]]):
             Locale(s) to use in Camoufox. The first listed locale will be used for the Intl API.
         addons (Optional[List[str]]):
@@ -2039,6 +2134,8 @@ def launch_options(
             Firefox user preferences to set.
         proxy (Optional[Dict[str, str]]):
             Proxy to use for the browser.
+            SOCKS5 credentials go to Juggler through CAMOU_PROXY_AUTH, not Playwright; a
+            SOCKS5 server needs an explicit port.
             Note: If geoip is True, a request will be sent through this proxy to find the target IP.
         proxy_dns (Optional[Literal["doh", "exit"]]):
             Who resolves names behind a SOCKS5 proxy: 'doh' (default), the browser, by DoH
@@ -2049,6 +2146,10 @@ def launch_options(
             them every HTTPS connection hangs. See docs/proxy-dns.md.
         enable_cache (Optional[bool]):
             Cache previous pages, requests, etc (uses more memory).
+        low_bandwidth (Optional[int]):
+            Spend fewer bytes on a metered connection. 1: a 2 GiB disk cache. 2: also cellular
+            media preload, no prefetch and no web fonts (warns: detectable). 3: also blocks
+            images, as block_images. Needs enable_cache=True. Default: off.
         args (Optional[List[str]]):
             Arguments to pass to the browser.
         env (Optional[Dict[str, Union[str, float, bool]]]):
@@ -2122,6 +2223,10 @@ def launch_options(
         **launch_options (Dict[str, Any]):
             Additional Firefox launch options.
     """
+    # A malformed SOCKS5 proxy fails here, before any lookup goes through it;
+    # socks5h becomes socks5 and URL credentials become fields, which the
+    # lookups below use and socks5_auth hands to Juggler at the end.
+    proxy = validated_proxy(proxy)
     if passthrough:
         # Before anything is downloaded: the caller asked for two launches at once.
         check_passthrough(PRODUCT, {
@@ -2196,9 +2301,11 @@ def launch_options(
             browser_binary=browser_binary, executable_path=executable_path, proxy=proxy, proxy_dns=proxy_dns, proxy_optimistic_data=proxy_optimistic_data,
             addons=addons, exclude_addons=exclude_addons, config=config, firefox_user_prefs=firefox_user_prefs,
             user_pref_keys=_user_pref_keys, env=env, args=args, headless=headless, humanize=humanize,
+            humanize_engine=humanize_engine,
             main_world_eval=main_world_eval, allow_addon_new_tab=allow_addon_new_tab,
             block_images=block_images, block_webrtc=block_webrtc, block_webgl=block_webgl,
-            disable_coop=disable_coop, enable_cache=enable_cache, i_know_what_im_doing=i_know_what_im_doing,
+            disable_coop=disable_coop, enable_cache=enable_cache, low_bandwidth=low_bandwidth,
+            i_know_what_im_doing=i_know_what_im_doing,
             debug=debug, launch_options=launch_options,
         )
 
@@ -2832,10 +2939,15 @@ def launch_options(
     # malformed -- cannot fall through to the host's native voices. set_into
     # leaves an explicit caller value alone.
     set_into(config, 'voices:blockIfNotDefined', True)
+    # A context draws its voices for its own OS and locale. The browser
+    # registers every voice such a draw can take, and shows each context only
+    # the ones it lists.
+    set_into(config, 'voices:pool', voice_pool())
+    # Linux's speech-dispatcher voices, as one grid of every release: a Linux
+    # context's list names them, and they are too many to list in voices:pool.
+    set_into(config, 'voices:pool:speechd', voice_pool_speechd())
 
-    # humanize runs in the driver (camoufox._humanize_playwright): checked here,
-    # and nothing of it reaches the browser's config.
-    normalize_humanize(humanize)
+    apply_humanize(config, humanize, humanize_engine)
 
     # Enable the main world context creation
     if main_world_eval:
@@ -2847,6 +2959,8 @@ def launch_options(
 
     # Fresh profiles get a toggle's pref only when on. A persistent profile
     # may need the stock value written once to clear an earlier toggled value.
+    block_images = apply_low_bandwidth(low_bandwidth, enable_cache, block_images, firefox_user_prefs,
+                                       launch_options.get('user_data_dir'), i_know_what_im_doing)
     if block_images:
         LeakWarning.warn(WARNINGS_DATA['block_images'], i_know_what_im_doing)
     if disable_coop:

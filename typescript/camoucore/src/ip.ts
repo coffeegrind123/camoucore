@@ -53,7 +53,9 @@ export class ProxyHelper {
 			}
 			result += "@";
 		}
-		result += url;
+		// An explicit username replaces URL userinfo rather than adding a second
+		// credential pair, which would produce an invalid URL with two `@`s.
+		result += proxy.username ? url.slice(url.lastIndexOf("@") + 1) : url;
 		if (port) {
 			result += `:${port}`;
 		}

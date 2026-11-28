@@ -104,6 +104,10 @@ fonts, voices, timezone, WebRTC IP), applied through
 WebGL parameters, extensions and shader precisions, which the camoufox-free
 browser answers in that context alone. Every context reports the launch's
 core count: one process has one, and a page can count it with workers.
+A context's voices are drawn for its own OS and locale (the first entry of
+Playwright's language list), as a launch's are, and the launch registers
+every voice such a draw can take (`voices:pool`), so a de-DE Windows context
+in an en-US launch lists and speaks German Windows voices.
 
 ```javascript
 import { Camoufox, NewContext } from "camoufox";
@@ -269,12 +273,14 @@ window size is spoofed, and to the host's own color scheme and motion settings.
 
 ### Human input
 
-The browser does not humanize input: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](../docs/humanize.md)). Humanization belongs to the driver. The `humanize` option picks an engine per channel, run in your own process:
+`humanize: true` (or a number, the longest cursor move in seconds) is the camoufox-free browser's own engine: Juggler plans each move from where the cursor is (Cursory, or mousecrack with `humanize_engine`), enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's. Nothing runs in the driver.
+
+An object runs engines in the driver instead, per channel, in your own process. The browser then adds no pacing of its own: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](../docs/humanize.md)).
 
 ```ts
 import { Camoufox, myuri, raw } from "camoufox";
 
-// `humanize: true` is myuri() on every channel
+// `humanize: true` is the browser's engine; an object is the driver's
 const browser = await Camoufox({
 	humanize: {
 		scroll: raw(),
@@ -288,7 +294,7 @@ await browser.close();
 - `myuri()` is [myuri](https://github.com/JWriter20/Myuri)'s smart actions, fitted to recordings of people on each OS and drawn for the launch identity's OS: the path, the press, the typing and the wheel turns, and the decisions around a click (scroll the element into view, choose the point, check that the press lands, try again when it does not). The package depends on it (`@jwriter20/myuri`), pinned to the release it was tested with.
 - `cursory()` is another name for `myuri()`: myuri runs cursory's paths.
 - `raw()` is Playwright as it is.
-- A channel an object leaves out is `myuri()`. `humanize: null` or `false`, the default, is `raw()` everywhere.
+- A channel an object leaves out is `myuri()`. `humanize: null` or `false`, the default, humanizes nothing.
 - `settings` are [myuri's settings](https://github.com/JWriter20/Myuri#settings): mouse, scroll and typing speed, overshoot, typing mistakes and pauses. Pass any subset; the rest keep myuri's defaults, and an unknown key throws before launch. The `seed` draws one person around them, each speed within ±`variation` (0.2) of the value set; `{ variation: 0 }` plays them exactly.
 
 ### Replacing a part
@@ -365,13 +371,14 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `headless` | `boolean \| "virtual" \| "virtual-gpu"` | `false` | See [Headless modes](#headless-modes). |
 | `gpu` | `string \| number` | `CAMOUFOX_GPU`, or the only GPU | The card for `headless: "virtual-gpu"`. Not taken by `launchOptions()`. |
 | `require_gpu` | `boolean` | `true` | With `headless: "virtual-gpu"`, fail the launch when the browser does not render on the card; `false` warns. Not taken by `launchOptions()`. |
-| `proxy` | `{ server, username?, password?, bypass? }` | none | Playwright proxy. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `newContext()`. |
+| `proxy` | `{ server, username?, password?, bypass? }` | none | Playwright proxy. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `newContext()`. The credentials may be in the URL (`socks5://user:pass@host:port`, percent-encoded; the fields win), `socks5h://` is read as `socks5://`, and a SOCKS5 server needs an explicit port: anything else throws `InvalidProxy`. A `CAMOU_PROXY_CREDENTIALS` map (`{"host:port": {"username", "password"}}`) in `env` passes through to the browser, which reads it once and clears it. |
 | `proxy_dns` | `"doh"` or `"exit"` | `"doh"` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `"doh"`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `"exit"`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `"doh"` with one throws `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md). |
 | `proxy_optimistic_data` | `boolean` | `false` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `true` with a launch proxy that is not `socks5://` throws `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md#optimistic-data-the-clienthello-behind-the-connect-request). |
 | `geoip` | `boolean \| string` | none | `true` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. |
 | `geoip_db` | `string` | the `camoufox set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `string \| string[]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"`. The first is used for `Intl`. |
-| `humanize` | `boolean \| object` | every channel raw | Driver-side input. `true` is [`myuri()`](#human-input) on every channel; an object picks per channel (`mouse`, `keyboard`, `scroll`) `myuri()`, `myuri({ part: fn })` or `raw()`, an omitted channel being `myuri()`, plus an integer `seed` in [0, 2\*\*32) and myuri's `settings`. The browser never humanizes input; a number is refused. |
+| `humanize` | `boolean \| number \| object` | off | Human input. `true`, or the longest cursor move in seconds, is the camoufox-free browser's own engine; nothing runs in the driver. An object picks per channel (`mouse`, `keyboard`, `scroll`) [`myuri()`](#human-input), `myuri({ part: fn })` or `raw()`, an omitted channel being `myuri()`, plus an integer `seed` in [0, 2\*\*32) and myuri's `settings`, run in the driver; the browser then adds no pacing of its own. |
+| `humanize_engine` | `string` | browser's (`"cursory"`) | The generator behind the browser's engine (`humanize: true`): `"cursory"` replays recorded human movements; `"mousecrack"` synthesizes them with a network trained on recordings. Without the browser's engine it throws `ValueError`. |
 | `screen` | `Screen \| { max_width?, max_height?, min_width?, min_height? }` | the real display when headed | Bounds the generated screen. |
 | `window` | `[number, number]` | generated | Fixed outer window size. |
 | `fonts` | `string[]` | none | Extra font families on top of the OS's own. |
@@ -389,6 +396,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `main_world_eval` | `boolean` | `false` | Allow `page.evaluate("mw:...")` and `mw:` init scripts to run in the page's own world. |
 | `allow_addon_new_tab` | `boolean` | `false` | Let addons open tabs. |
 | `enable_cache` | `boolean` | `false` | Keep Firefox's page and request caches. Uses more memory. |
+| `low_bandwidth` | `number` | off | Spend fewer bytes on a proxy billed per byte; each level includes the one before. `1`: a 2 GiB disk cache instead of the 1 GB smart-size ceiling, which a page cannot see. `2`: also Firefox's cellular media preload, no link prefetch and no web fonts, which a page can see (warns). `3`: also blocks images, as `block_images` (and refuses `block_images: false`). Needs `enable_cache: true`. It intercepts no request: a route would make the browser fetch every revisit again. |
 | `pin_cpu_cores` | `boolean` | `false` | Linux and Windows: pin the browser to as many cores as `navigator.hardwareConcurrency` claims. Costs CPU and serializes concurrent launches. |
 | `fingerprint` | fpgen fingerprint object | drawn | Use this fpgen fingerprint instead of drawing one. Warns. |
 | `fingerprint_preset` | `boolean \| object` | `undefined` | Opt into a recorded real-device preset instead of fpgen: `true` picks a random bundled one, an object uses that one. |
