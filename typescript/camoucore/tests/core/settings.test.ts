@@ -87,7 +87,10 @@ it("refuses a typo and a wrong type in the user's file", () => {
 });
 
 it("refuses an undocumented packaged option", () => {
-	fs.writeFileSync(packaged, JSON.stringify({ block_images: { default: true } }));
+	fs.writeFileSync(
+		packaged,
+		JSON.stringify({ block_images: { default: true } }),
+	);
 	expect(() => loadDefaults(FOX, packaged)).toThrow("about");
 });
 

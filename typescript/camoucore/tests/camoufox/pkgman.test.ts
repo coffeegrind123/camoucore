@@ -193,7 +193,7 @@ describe("repos.yml", () => {
 		);
 		const ours = fs.readFileSync(path.join(LOCAL_DATA, "repos.yml"), "utf-8");
 		expect(ours).toBe(shipped);
-		expect(loadDataFile("repos.yml").default.browser).toBe("Official");
+		expect(loadDataFile("repos.yml").default.browser).toBe("CamoufoxFree");
 	});
 });
 
