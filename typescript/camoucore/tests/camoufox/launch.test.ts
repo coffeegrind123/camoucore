@@ -1174,10 +1174,11 @@ describe("test_executable_path_bundle", () => {
 		const env = utils.getEnvVars({}, "lin", BUNDLE_EXE);
 		const generated = String(env.FONTCONFIG_FILE);
 		expect(fs.existsSync(generated)).toBe(true);
-		// The bundled conf's cwd-relative <dir> is rewritten to this bundle's fonts.
-		expect(fs.readFileSync(generated, "utf-8")).toContain(
-			path.join(BUNDLE, "fonts"),
-		);
+		// The bundled conf's cwd-relative <dir> is rewritten to this bundle's
+		// group directories, and the fonts/ parent is never named.
+		const conf = fs.readFileSync(generated, "utf-8");
+		expect(conf).toContain(`<dir>${path.join(BUNDLE, "fonts", "L")}</dir>`);
+		expect(conf).not.toContain(`<dir>${path.join(BUNDLE, "fonts")}</dir>`);
 	});
 
 	it("uses the managed install when no path is given", () => {

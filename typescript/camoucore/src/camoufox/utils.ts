@@ -497,22 +497,26 @@ function generateFontconfig(
 		{ linux: "lin", macos: "mac", windows: "win" } as Record<string, string>
 	)[osDir ?? ""];
 	if (osKey && fs.existsSync(groupsPath)) {
-		try {
-			const parsed = JSON.parse(fs.readFileSync(groupsPath, "utf-8"));
-			const readBy: string[] = parsed?.readBy?.[osKey] ?? [];
-			scanDirs = readBy
-				.map((g) => path.join(fontsDir, g))
-				.filter((d) => isDir(d));
-		} catch {
-			scanDirs = [];
-		}
+		// A damaged groups.json throws: falling back would widen the scan to
+		// every OS's fonts. Only an absent one means a legacy bundle.
+		const parsed = JSON.parse(fs.readFileSync(groupsPath, "utf-8"));
+		const readBy: string[] = parsed?.readBy?.[osKey] ?? [];
+		scanDirs = readBy
+			.map((g) => path.join(fontsDir, g))
+			.filter((d) => isDir(d));
 	}
 	if (!scanDirs.length) {
 		// Older bundles ship fonts/<os>/ with each OS's set duplicated in full.
 		if (osDir && isDir(path.join(fontsDir, osDir))) {
 			scanDirs = [path.join(fontsDir, osDir)];
 		} else {
-			scanDirs = [fontsDir];
+			// Naming the fonts/ parent instead would put every OS's faces on
+			// the search path, since fontconfig scans a <dir> recursively.
+			const err = new Error(
+				`No font directory for os '${osDir}' in ${fontsDir}: groups.json is absent or none of its readBy directories exist, and there is no ${osDir}/ directory. The browser bundle is incomplete.`,
+			);
+			err.name = "FileNotFoundError";
+			throw err;
 		}
 	}
 
