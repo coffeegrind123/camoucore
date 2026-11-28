@@ -126,6 +126,31 @@ with its commits; anything not listed is upstream's.
   [f47173c](https://github.com/coffeegrind123/camoufox-free/commit/f47173c5d2c79a0172a1e23586805c815cbb2eed),
   [9105041](https://github.com/coffeegrind123/camoufox-free/commit/910504119347980a668293db79a2c1b7c181f849),
   [1fcfad6](https://github.com/coffeegrind123/camoufox-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315 and Introvert)
+- **The claimed OS's window frame.** The browser reports `outerWidth` /
+  `outerHeight` as the content area plus a frame; the launcher now sends the
+  claimed OS's frame per scale factor (`window.frame*`), so a Windows identity
+  on Linux measures Windows' borders and toolbars, and a window filling the
+  available area is presented maximized, as stock presents one. A context's
+  viewport never exceeds the launch window: a larger one was an impossible
+  inner-larger-than-outer geometry, and is now clamped with a warning.
+  ([04df3bc](https://github.com/coffeegrind123/camoucore/commit/04df3bc0bee24a25051300505ca8c6a3604c94b6); from [0e59d09](https://github.com/coffeegrind123/camoufox-free/commit/0e59d094513c2783899f5914c682e4c927d7e4b3), [ce6e927](https://github.com/coffeegrind123/camoufox-free/commit/ce6e9272eb505cb66163e60bbcabfeec4ec19c80), [3924094](https://github.com/coffeegrind123/camoufox-free/commit/39240942ecd1e20088209001414b64a1d621d4b5),
+  [eb36bf5](https://github.com/coffeegrind123/camoufox-free/commit/eb36bf55c82d38c92dcaace610085c724e12796b), [1fcfad6](https://github.com/coffeegrind123/camoufox-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315)
+- **Rendering follows the claimed OS on any other host.** camoucore applied
+  claimed-OS rendering only on a Linux host. Font prefs diffed against the
+  host's own build, DirectWrite metrics and Windows' colours, codec answers
+  (macOS too, plus hardware codecs) and subpixel glyph positioning now apply
+  whenever the host's OS is not the claimed one. camoucore's newer measured
+  Windows colours are kept.
+  ([3714f1b](https://github.com/coffeegrind123/camoucore/commit/3714f1bdf04b2dca982b7d37d4a3d2ab8002d2b5); from [51dfed2](https://github.com/coffeegrind123/camoufox-free/commit/51dfed22ff39a1bca9e1ab982b97b8c44292c534), [806329a](https://github.com/coffeegrind123/camoufox-free/commit/806329ab64dcf271802b672b57cae1ca7ac34ec6), [8fa6bd8](https://github.com/coffeegrind123/camoufox-free/commit/8fa6bd86d751734ce2bd209aab4e01392aa7580e),
+  [c8cd204](https://github.com/coffeegrind123/camoufox-free/commit/c8cd20423c9640bbb381fc33a293c33ccbbddadf), [7c8e6a9](https://github.com/coffeegrind123/camoufox-free/commit/7c8e6a9d8b3312846c26fe8e31984c10a1d3d6c6))
+- **Font lists match what the camoufox-free bundle renders.** Windows' font
+  unit rates are recomputed from the pinned model, and the macOS essential
+  floor keeps only aliases every base carries. camoucore's lists came from
+  font-bundle-v4 while camoufox-free ships v1; measured on cg.19,
+  `SimSun-ExtG` renders on no Windows identity and is no longer claimed, the
+  localized names of macOS's system font render and are claimed, and Linux's
+  fontconfig aliases render through their targets and stay claimed.
+  ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoufox-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoufox-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
 
 ### Build, releases and defaults
 
