@@ -105,6 +105,27 @@ with its commits; anything not listed is upstream's.
   ([7129a5e](https://github.com/coffeegrind123/camoucore/commit/7129a5ed01a3d1b16feead9f7ce90e2967f27c37); from
   [6932314](https://github.com/coffeegrind123/camoufox-free/commit/6932314b3b76380af9ab4c714d069c02f9e7f2be),
   [36b27d7](https://github.com/coffeegrind123/camoufox-free/commit/36b27d7e6d6fe5afe9cc651fffc65b675eb6dfd5), with Aljaz Kundi and Introvert)
+- **`gpu_passthrough`: render on the host's real GPU.** A Linux container on
+  Windows can render canvas and WebGL on the host GPU through WSL's d3d12
+  driver while claiming Windows Firefox on that GPU. With `gpu_passthrough`
+  the launch reads the host's unsanitised renderer, refuses unless it is
+  hardware from the claimed GPU's vendor, leaves the canvas uncovered, gives
+  WebGPU the host's adapter and, for a Windows identity off Windows, reports
+  Windows' D3D12 adapter limits (`webGpu:limits`). `passthrough=True` refuses
+  it, and Camouwolf refuses it as Camoufox's option.
+  ([e22e98d](https://github.com/coffeegrind123/camoucore/commit/e22e98d611bd2eb565e55ef9a57c405421669bc4),
+  [9764207](https://github.com/coffeegrind123/camoucore/commit/9764207cdc9a90b8bf719865ed72a262e633f64b); from
+  [aaf96d7](https://github.com/coffeegrind123/camoufox-free/commit/aaf96d7a94641757d88fff876dcd8b17d13b689a),
+  [f7c27c8](https://github.com/coffeegrind123/camoufox-free/commit/f7c27c8681e55480b6f3f434b7a2e0e3a535598d))
+- **Contexts report the launch's cores.** Each context drew its own
+  `navigator.hardwareConcurrency` while workers saturate at the launch's
+  count, so a context could claim 16 cores in a browser that measures 6.
+  Contexts now report the launch's count. An explicit `no_viewport` also drops
+  a preset's viewport and scale factor.
+  ([d9c24c0](https://github.com/coffeegrind123/camoucore/commit/d9c24c0f06f0d38aa4b63fd06e2e2ed1314501f4); from
+  [f47173c](https://github.com/coffeegrind123/camoufox-free/commit/f47173c5d2c79a0172a1e23586805c815cbb2eed),
+  [9105041](https://github.com/coffeegrind123/camoufox-free/commit/910504119347980a668293db79a2c1b7c181f849),
+  [1fcfad6](https://github.com/coffeegrind123/camoufox-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315 and Introvert)
 
 ### Build, releases and defaults
 
