@@ -769,6 +769,23 @@ describe("font distribution (test_font_distribution.py)", () => {
 	const BASES = data("font-bases.json");
 	const GROUPS = data("font-groups.json");
 	const REPORTABLE = data("fonts.json");
+	const ESSENTIAL = data("essential-fonts.json");
+	// Alias names only some OS versions list (macOS TTC weights), or whose
+	// target no Linux base has (Carlito and Caladea): never in the essential
+	// floor, and in a draw only with a base that has them.
+	const BASE_ONLY_ALIASES: Record<string, readonly string[]> = {
+		mac: [
+			"American Typewriter Semibold",
+			"Apple SD Gothic Neo ExtraBold",
+			"Futura Bold",
+			"InaiMathi Bold",
+			"Kohinoor Devanagari Medium",
+			"Noto Sans Canadian Aboriginal Regular",
+			"STIX Two Math Regular",
+			"STIX Two Text Regular",
+		],
+		lin: ["Calibri", "Cambria"],
+	};
 	const samples: Record<string, Set<string>[]> = {};
 	for (const os of Object.keys(OS_KEYS)) {
 		samples[os] = Array.from(
@@ -794,6 +811,48 @@ describe("font distribution (test_font_distribution.py)", () => {
 			unit.fonts.filter((f: string) => !others.has(f) && !inBase.has(f)),
 		);
 	};
+
+	// test_essential_fonts_are_in_every_base: macOS lists each TTC weight and
+	// Windows each GDI substitute as a family of its own, so a name only some
+	// OS versions have would erase the versions identified by its absence.
+	for (const os of ["windows", "macos"]) {
+		const key = OS_KEYS[os];
+		it(`${os}: the essential floor is in every base`, () => {
+			for (const base of BASES[key]) {
+				const fonts = new Set<string>(base.fonts);
+				expect(
+					ESSENTIAL[key].filter((font: string) => !fonts.has(font)),
+					`base ${base.id}`,
+				).toEqual([]);
+			}
+		});
+	}
+
+	for (const os of ["macos", "linux"]) {
+		const key = OS_KEYS[os];
+		it(`${os}: aliases outside the essential floor come only from their base`, () => {
+			const aliases = BASE_ONLY_ALIASES[key];
+			expect(
+				ESSENTIAL[key].filter((font: string) => aliases.includes(font)),
+			).toEqual([]);
+
+			const bases = BASES[key].map((base: any) => new Set<string>(base.fonts));
+			for (let seed = 0; seed < 300; seed++) {
+				const fonts = new Set(generateRandomFontSubset(os, seed));
+				for (const alias of aliases) {
+					if (!fonts.has(alias)) continue;
+					const completeBaseHasIt = bases.some(
+						(base: Set<string>) =>
+							base.has(alias) && [...base].every((font) => fonts.has(font)),
+					);
+					expect(
+						completeBaseHasIt,
+						`${os} draw #${seed} reports ${alias} without a base that has it`,
+					).toBe(true);
+				}
+			}
+		});
+	}
 
 	for (const os of Object.keys(OS_KEYS)) {
 		const key = OS_KEYS[os];

@@ -275,3 +275,110 @@ def test_no_duplicate_families_in_a_draw(os_name, samples):
     for i in range(min(N, 200)):
         lst = draw(os_name, seed=i)
         assert len(lst) == len(set(lst)), f'{os_name} draw #{i} repeats a family'
+
+
+# ---------------------------------------------------------------------------
+# the essential floor holds only what every OS version has
+# ---------------------------------------------------------------------------
+
+def _linux_aliases():
+    """{alias: {families}} for the binding="same" aliases of the browser's Linux
+    fonts.conf (tests/data snapshot), which fontconfig never lists as families.
+    A family may itself be an alias ("Courier Std" -> "Courier" -> ...)."""
+    import xml.etree.ElementTree as ET
+
+    conf = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'fontconfig-linux-fonts.conf')
+    aliases = {}
+    for alias in ET.parse(conf).getroot().iter('alias'):
+        if alias.get('binding') != 'same':
+            continue
+        targets = aliases.setdefault(alias.findtext('family', '').strip(), set())
+        for tag in ('prefer', 'accept', 'default'):
+            targets.update(f.text.strip() for f in alias.findall(f'{tag}/family') if f.text)
+    return aliases
+
+
+def _resolves(name, fonts, aliases, seen=()):
+    """Whether a base with `fonts` renders `name`: it has it, or `name` is an
+    alias one of whose families it renders."""
+    if name in fonts:
+        return True
+    return any(
+        _resolves(target, fonts, aliases, seen + (name,))
+        for target in aliases.get(name, ()) if target not in seen
+    )
+
+
+@pytest.mark.parametrize('os_name', sorted(OS_KEYS))
+def test_essential_fonts_are_in_every_base(os_name):
+    """The essential floor is reported by every identity, so every base has it.
+
+    A name only some OS versions have would erase the versions identified by
+    its absence ("Kohinoor Devanagari Medium" separates macOS 26 from 27).
+    macOS lists each TTC weight and Windows each GDI substitute as a family of
+    its own, so a base records whether its version has the name. The one
+    exception is a Linux metric alias ("Arial" -> Liberation Sans): fontconfig
+    never lists it, and a stock install resolves it wherever its target is.
+    """
+    os_key = OS_KEYS[os_name]
+    aliases = _linux_aliases() if os_key == 'lin' else {}
+    for base in BASES[os_key]:
+        missing = sorted(
+            name for name in fingerprints._ESSENTIAL[os_key]
+            if not _resolves(name, set(base['fonts']), aliases)
+        )
+        assert not missing, f'{os_name}: essential names base {base["id"]} lacks: {missing}'
+
+
+# ---------------------------------------------------------------------------
+# the Windows unit rates are the pinned model's
+# ---------------------------------------------------------------------------
+
+def test_windows_unit_rates_are_the_pinned_models():
+    """Each Windows unit's rate is what the pinned fpgen model's Windows
+    fingerprints show (measure-font-units.py in the browser repository, 8,000
+    draws). The rates used to be marked measured with nothing behind them:
+    hololens read 0.592 where the model gives 0.289, web 0.088 for 0.158.
+
+    A unit is seen in a sample through its exclusive fonts the model probes:
+    a bundle installs whole, so half of those show; an a-la-carte unit
+    installs a few, so one shows and the rate is corrected for the chance
+    that the few were all unprobed.
+    """
+    import random
+    import re
+
+    from camoucore.fpgen_model import load_fpgen
+
+    n = 500
+    style = re.compile(r' (Bold|Italic|Regular|Oblique)( Italic)?$')
+    fpgen = load_fpgen()
+    random.seed(0)
+    samples = []
+    for _ in range(n):
+        fonts = set(fpgen.generate(os='Windows').get('allFonts') or [])
+        samples.append(fonts | {style.sub('', font) for font in fonts})
+    universe = set().union(*samples)
+    base = set(BASES['win'][0]['fonts'])
+    units = GROUPS['win']
+    checked = []
+    for unit in units:
+        others = base.union(*(set(other['fonts']) for other in units if other is not unit))
+        probed = (set(unit['fonts']) - others) & universe
+        if unit.get('requiresLocale') or not probed:
+            continue
+        total = len(unit['fonts'])
+        if unit['kind'] == 'bundle':
+            need, reveal = max(1, math.ceil(len(probed) / 2)), 1.0
+        else:
+            need = 1
+            reveal = sum(
+                size['w'] * (1 - math.comb(total - len(probed), size['n']) / math.comb(total, size['n']))
+                for size in unit['sizes']
+            )
+        rate = min(1.0, sum(len(probed & s) >= need for s in samples) / n / reveal)
+        assert abs(rate - unit['prob']) <= tolerance(unit['prob'], n), (
+            f"{unit['id']}: the model gives {rate:.3f}, font-groups.json {unit['prob']}"
+        )
+        checked.append(unit['id'])
+    assert {'office', 'hololens', 'web'} <= set(checked)
