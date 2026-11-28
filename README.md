@@ -80,6 +80,14 @@ with its commits; anything not listed is upstream's.
   caller's pref still wins.
   ([34beb93](https://github.com/coffeegrind123/camoucore/commit/34beb93a2ac171da59032ad9d2e2e2f134132ffc); from
   [09b5fc6](https://github.com/coffeegrind123/camoufox-free/commit/09b5fc6bf897143eedd57d73b8b8e0a936d2ad1d))
+- **No canvas noise by default.** The camoufox-free browser has never covered
+  the canvas with random readback, and a privacy-hardened canvas reads as
+  LibreWolf or Tor Browser rather than stock Firefox, so `canvas_noise`
+  defaults to off in both launchers. An explicit `None` still asks for the
+  automatic cover for another OS or GPU.
+  ([77a9acb](https://github.com/coffeegrind123/camoucore/commit/77a9acb8250014afcd0d17b0de5fb261afb3beb5); from
+  [38ef536](https://github.com/coffeegrind123/camoufox-free/commit/38ef536579a3b1284929dfaf544dfb6e124a217e),
+  [0e466ea](https://github.com/coffeegrind123/camoufox-free/commit/0e466ead395d6ea05d31d077060ac83c095de393))
 
 ### Build, releases and defaults
 
