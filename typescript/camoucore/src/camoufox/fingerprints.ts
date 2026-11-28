@@ -1862,6 +1862,7 @@ export interface InitValues {
 	fontList?: string[];
 	speechVoices?: Array<string | VoiceObject> | { speechd: SpeechdGrid };
 	webrtcIP?: string;
+	webglConfig?: Config;
 }
 
 /**
@@ -1888,6 +1889,17 @@ export function buildInitScript(values: InitValues): string {
 				`  if (typeof w.${fnName} === "function") w.${fnName}(${pyJsonDumps(val)});`,
 			);
 		}
+	}
+
+	// The GPU's parameters, extensions and shader precisions, as one JSON
+	// string: the context answers from these instead of the launch GPU's. {}
+	// leaves the real context's values. Only the camoufox-free browser has
+	// setWebGLConfig (webgl-spoofing.patch); another build skips the call.
+	const webglTables = values.webglConfig;
+	if (!isNone(webglTables)) {
+		lines.push(
+			`  if (typeof w.setWebGLConfig === "function") w.setWebGLConfig(${pyJsonDumps(orjsonDumps(webglTables))});`,
+		);
 	}
 
 	// Screen dimensions (requires width + height together). The available rect
@@ -2014,8 +2026,8 @@ export function targetOsFromPlatform(plat: string): SupportedOS {
  * @param locale BCP-47 locale; also sets context_options.locale.
  * @param config_overrides CAMOU_CONFIG keys applied after the config is built
  *   and before the init script is rendered.
- * @param webgl_config The [vendor, renderer] a drawn identity claims, instead
- *   of drawing one.
+ * @param webgl_config The [vendor, renderer] the identity claims. It outranks
+ *   a preset's GPU; otherwise the GPU is drawn.
  * @param screen_bound A bound on the drawn screen (screenFloor: one that holds
  *   the window the context's pages report). A preset keeps its own.
  */
@@ -2045,6 +2057,11 @@ export function generateContextFingerprint({
 	let screen: Record<string, any>;
 	let webgl: Record<string, any>;
 	let resolvedPreset: Preset;
+	const targetOsFor = (current: Config): TargetOS =>
+		OS_TO_KEY[os ?? ""] ??
+		OS_TO_KEY[
+			targetOsFromPlatform(pyStr(get(current, "navigator.platform", "")))
+		];
 
 	if (!isNone(preset)) {
 		const p = preset as Preset;
@@ -2053,6 +2070,24 @@ export function generateContextFingerprint({
 		screen = p.screen ?? {};
 		webgl = p.webgl ?? {};
 		resolvedPreset = p;
+		// The preset names its GPU; the context also needs that GPU's recorded
+		// tables, or it reports the launch GPU's limits beside it. An explicit
+		// webgl_config replaces both below.
+		if (
+			!webgl_config &&
+			pyTruthy(config["webGl:vendor"]) &&
+			pyTruthy(config["webGl:renderer"])
+		) {
+			const webglFp = webglForGpu(
+				OS_TO_KEY[
+					targetOsFromPlatform(pyStr(get(config, "navigator.platform", "")))
+				],
+				config["webGl:vendor"],
+				config["webGl:renderer"],
+			);
+			delete webglFp.webGl2Enabled;
+			Object.assign(config, webglFp);
+		}
 	} else {
 		const fp = generateFingerprint({
 			os: os ?? undefined,
@@ -2116,35 +2151,20 @@ export function generateContextFingerprint({
 			!pyTruthy(config["webGl:vendor"]) ||
 			!pyTruthy(config["webGl:renderer"])
 		) {
-			const osMap: Record<string, TargetOS> = {
-				macos: "mac",
-				linux: "lin",
-				windows: "win",
-			};
-			let targetOs: TargetOS | undefined = osMap[os ?? ""];
-			if (!targetOs) {
-				const plat = pyStr(get(config, "navigator.platform", ""));
-				targetOs =
-					plat === "Win32"
-						? "win"
-						: plat.includes("Linux") || plat.includes("linux")
-							? "lin"
-							: "mac";
-			}
 			// Same coherence treatment launchOptions applies (#729): lift netbook
 			// geometry, then keep the GPU consistent with the resulting screen.
 			raiseScreenToModernFloor(config);
-			const webglFp = webgl_config
-				? webglForGpu(targetOs, ...webgl_config)
-				: sampleWebglForScreen(
-						targetOs,
-						config["screen.width"],
-						config["screen.height"],
-						undefined,
-						config["navigator.hardwareConcurrency"],
-					);
-			delete webglFp.webGl2Enabled;
-			Object.assign(config, webglFp);
+			if (!webgl_config) {
+				const webglFp = sampleWebglForScreen(
+					targetOsFor(config),
+					config["screen.width"],
+					config["screen.height"],
+					undefined,
+					config["navigator.hardwareConcurrency"],
+				);
+				delete webglFp.webGl2Enabled;
+				Object.assign(config, webglFp);
+			}
 		}
 
 		nav = {
@@ -2162,6 +2182,23 @@ export function generateContextFingerprint({
 			unmaskedRenderer: config["webGl:renderer"],
 		};
 		resolvedPreset = { navigator: nav, screen, webgl };
+	}
+
+	// An explicit pair outranks the preset's pair, just as it does in
+	// launchOptions(). Replace the whole WebGL record so the init script and
+	// config cannot name different devices.
+	if (webgl_config) {
+		const webglFp = webglForGpu(targetOsFor(config), ...webgl_config);
+		delete webglFp.webGl2Enabled;
+		Object.assign(config, webglFp);
+		webgl = {
+			unmaskedVendor: config["webGl:vendor"],
+			unmaskedRenderer: config["webGl:renderer"],
+		};
+		resolvedPreset = {
+			...resolvedPreset,
+			webgl: { ...resolvedPreset.webgl, ...webgl },
+		};
 	}
 
 	if (timezone) config.timezone = timezone;
@@ -2204,6 +2241,16 @@ export function generateContextFingerprint({
 				? { speechd: config["voices:speechd"] }
 				: config.voices,
 		webrtcIP: webrtc_ip || "",
+		// Every webGl:* / webGl2:* table; the GPU's names go through their own
+		// setters above.
+		webglConfig: Object.fromEntries(
+			Object.entries(config).filter(
+				([key]) =>
+					(key.startsWith("webGl:") || key.startsWith("webGl2:")) &&
+					key !== "webGl:vendor" &&
+					key !== "webGl:renderer",
+			),
+		),
 	};
 	const initScript = buildInitScript(initValues);
 

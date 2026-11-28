@@ -10,9 +10,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { gpuFitsOs } from "../../src/camoufox/coherence.js";
 import {
+	buildInitScript,
 	generateContextFingerprint,
+	getRandomPreset,
 	gpuScreenIsPlausible,
 	isSoftwareRenderer,
+	loadPresets,
 	MODERN_SCREEN_FLOOR,
 	raiseScreenToModernFloor,
 	rendererBucket,
@@ -20,6 +23,7 @@ import {
 import { orjsonDumps } from "../../src/camoufox/pycompat.js";
 import {
 	firefoxGpus,
+	recordedDevices,
 	sampleWebglForScreen,
 	toConfig,
 	webglForGpu,
@@ -626,6 +630,36 @@ describe("WebGL <-> screen coherence (test_webgl_screen_consistency.py)", () => 
 		expect(empty).toEqual({});
 	});
 
+	it.skipIf(!MODEL.ok)(
+		"an explicit GPU replaces a context preset's GPU",
+		() => {
+			const preset = loadPresets("152")?.presets.linux[0];
+			expect([
+				preset.webgl.unmaskedVendor,
+				preset.webgl.unmaskedRenderer,
+			]).not.toEqual(GTX_980_LINUX);
+
+			const context = generateContextFingerprint({
+				preset,
+				os: "linux",
+				ff_version: "152",
+				webgl_config: [...GTX_980_LINUX],
+			});
+
+			expect([
+				context.config["webGl:vendor"],
+				context.config["webGl:renderer"],
+			]).toEqual(GTX_980_LINUX);
+			expect(context.init_script).toContain(
+				`setWebGLRenderer(${JSON.stringify(GTX_980_LINUX[1])})`,
+			);
+			expect([
+				context.preset.webgl.unmaskedVendor,
+				context.preset.webgl.unmaskedRenderer,
+			]).toEqual(GTX_980_LINUX);
+		},
+	);
+
 	it.skipIf(!MODEL.ok)("context fingerprints get the same treatment", () => {
 		for (const os of ["windows", "macos", "linux"]) {
 			for (let i = 0; i < 5; i++) {
@@ -638,5 +672,83 @@ describe("WebGL <-> screen coherence (test_webgl_screen_consistency.py)", () => 
 				expect(w * h).toBeGreaterThan(1024 * 600);
 			}
 		}
+	});
+});
+
+/** The tables a context's init script hands window.setWebGLConfig(). */
+function contextWebglConfig(script: string): Record<string, any> {
+	const literal = /w\.setWebGLConfig\(("(?:[^"\\]|\\.)*")\);/.exec(script);
+	expect(
+		literal,
+		"the init script does not call setWebGLConfig",
+	).not.toBeNull();
+	return JSON.parse(JSON.parse((literal as RegExpExecArray)[1]));
+}
+
+function withoutNames(device: Record<string, any>): Record<string, any> {
+	const {
+		"webGl:vendor": _vendor,
+		"webGl:renderer": _renderer,
+		webGl2Enabled: _webgl2,
+		...tables
+	} = device;
+	return tables;
+}
+
+describe.skipIf(!MODEL.ok)(
+	"a context's own WebGL tables (test_webgl.py)",
+	() => {
+		// Only a context's vendor and renderer used to reach the browser, so it
+		// reported the launch GPU's limits, extensions and precisions beside them.
+		it("a drawn context carries its GPU's tables", () => {
+			for (const os of ["windows", "macos", "linux"]) {
+				const { config, init_script } = generateContextFingerprint({ os });
+				const tables = contextWebglConfig(init_script);
+				for (const key of [
+					"webGl:parameters",
+					"webGl:supportedExtensions",
+					"webGl:shaderPrecisionFormats",
+				]) {
+					expect(tables[key], `${os} ${key}`).toEqual(config[key]);
+				}
+				expect(tables).not.toHaveProperty(["webGl:vendor"]);
+				expect(tables).not.toHaveProperty(["webGl:renderer"]);
+			}
+		});
+
+		it("a preset context carries its GPU's recorded tables", () => {
+			const preset = getRandomPreset("windows") as Record<string, any>;
+			const tables = contextWebglConfig(
+				generateContextFingerprint({ preset }).init_script,
+			);
+			const recorded = recordedDevices(
+				"win",
+				preset.webgl.unmaskedVendor,
+				preset.webgl.unmaskedRenderer,
+			).map(withoutNames);
+			expect(recorded).toContainEqual(tables);
+		});
+
+		it("a pinned GPU's context carries that GPU's tables", () => {
+			const preset = getRandomPreset("windows") as Record<string, any>;
+			const pair = firefoxGpus("win").sort()[0];
+			const tables = contextWebglConfig(
+				generateContextFingerprint({ preset, webgl_config: pair }).init_script,
+			);
+			expect(recordedDevices("win", ...pair).map(withoutNames)).toContainEqual(
+				tables,
+			);
+		});
+	},
+);
+
+describe("setWebGLConfig in the init script", () => {
+	// {} is a value (the real context's answers), so it is sent; only a missing
+	// one is left out.
+	it("sends an empty table set and leaves out a missing one", () => {
+		expect(buildInitScript({ webglConfig: {} })).toContain(
+			'setWebGLConfig("{}")',
+		);
+		expect(buildInitScript({})).not.toContain("setWebGLConfig");
 	});
 });

@@ -1,6 +1,7 @@
 """WebGL identities drawn from fpgen's recorded Firefox devices (camoufox.webgl)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -157,10 +158,13 @@ def test_unknown_webgl_config_raises():
         launch(os="windows", webgl_config=("Apple", "Apple M1, or similar"))
 
 
-def test_preset_keeps_its_own_gpu():
+def test_preset_gpu_precedes_the_default_sampler(monkeypatch):
     preset = fp.load_presets("152")["presets"]["linux"][0]
     gpu = (preset["webgl"]["unmaskedVendor"], preset["webgl"]["unmaskedRenderer"])
+    monkeypatch.setattr(utils, "sample_webgl_for_screen", lambda *args, **kwargs: pytest.fail("sampled over preset"))
+
     config = launch(os="linux", fingerprint_preset=preset)
+
     assert (config["webGl:vendor"], config["webGl:renderer"]) == gpu
     pinned = (webgl._pin("gpu", {"vendor": gpu[0], "renderer": gpu[1]}),)
     recorded = [
@@ -169,6 +173,52 @@ def test_preset_keeps_its_own_gpu():
         for w2 in webgl._trace("webgl2", "lin", (*pinned, webgl._pin("webgl", w1.value)))
     ]
     assert config["webGl:parameters"] in recorded
+
+
+def test_explicit_webgl_config_replaces_preset_gpu_as_a_pair():
+    """merge_into() keeps existing keys, so the preset's names used to stay
+    beside the pinned GPU's parameters: one device's name over another's
+    measurements."""
+    preset = fp.load_presets("152")["presets"]["linux"][0]
+    preset_gpu = (preset["webgl"]["unmaskedVendor"], preset["webgl"]["unmaskedRenderer"])
+    assert preset_gpu != _GTX_980_LINUX
+
+    config = launch(os="linux", fingerprint_preset=preset, webgl_config=_GTX_980_LINUX)
+
+    assert (config["webGl:vendor"], config["webGl:renderer"]) == _GTX_980_LINUX
+    recorded = {
+        json.dumps(device["webGl:parameters"], sort_keys=True)
+        for device in webgl.recorded_devices("lin", *_GTX_980_LINUX)
+    }
+    assert json.dumps(config["webGl:parameters"], sort_keys=True) in recorded
+
+
+def test_default_sampler_supplies_a_gpu_when_nothing_names_one(monkeypatch):
+    sampled = webgl_for_gpu("lin", *_GTX_980_LINUX, seed=0)
+    monkeypatch.setattr(utils, "sample_webgl_for_screen", lambda *args, **kwargs: dict(sampled))
+
+    config = launch(os="linux")
+
+    assert (config["webGl:vendor"], config["webGl:renderer"]) == _GTX_980_LINUX
+    assert config["webGl:parameters"] == sampled["webGl:parameters"]
+
+
+def test_context_explicit_webgl_config_replaces_preset_gpu():
+    preset = fp.load_presets("152")["presets"]["linux"][0]
+    preset_gpu = (preset["webgl"]["unmaskedVendor"], preset["webgl"]["unmaskedRenderer"])
+    assert preset_gpu != _GTX_980_LINUX
+
+    context = fp.generate_context_fingerprint(
+        preset=preset, os="linux", ff_version="152", webgl_config=_GTX_980_LINUX
+    )
+
+    config = context["config"]
+    assert (config["webGl:vendor"], config["webGl:renderer"]) == _GTX_980_LINUX
+    assert f"setWebGLRenderer({json.dumps(_GTX_980_LINUX[1])})" in context["init_script"]
+    assert (
+        context["preset"]["webgl"]["unmaskedVendor"],
+        context["preset"]["webgl"]["unmaskedRenderer"],
+    ) == _GTX_980_LINUX
 
 
 def test_preset_gpu_fpgen_has_never_seen_raises():
@@ -336,3 +386,62 @@ def test_webgl1_reports_webgl2s_values_for_every_shared_parameter(target_os):
             mismatch = {k: (p1[k], p2[k]) for k in p2
                         if k in p1 and not isinstance(p1[k], str) and p1[k] != p2[k]}
             assert not mismatch, (renderer, mismatch)
+
+
+_CONTEXT_TABLE_KEYS = ("webGl:parameters", "webGl:supportedExtensions", "webGl:shaderPrecisionFormats")
+
+
+def _context_webgl_config(fingerprint):
+    """The tables a context's init script hands window.setWebGLConfig()."""
+    literal = re.search(r'w\.setWebGLConfig\(("(?:[^"\\]|\\.)*")\);', fingerprint["init_script"])
+    assert literal, "the init script does not call setWebGLConfig"
+    return json.loads(json.loads(literal.group(1)))
+
+
+def _without_names(device):
+    return {k: v for k, v in device.items() if k not in ("webGl:vendor", "webGl:renderer", "webGl2Enabled")}
+
+
+@pytest.mark.parametrize("target_os", ["windows", "macos", "linux"])
+def test_a_drawn_context_carries_its_own_gpus_tables(target_os):
+    """Only a context's vendor and renderer used to reach the browser, so it
+    reported the launch GPU's limits, extensions and precisions beside them."""
+    context = fp.generate_context_fingerprint(os=target_os)
+    tables = _context_webgl_config(context)
+    for key in _CONTEXT_TABLE_KEYS:
+        assert tables[key] == context["config"][key], key
+    assert "webGl:vendor" not in tables and "webGl:renderer" not in tables
+
+
+def test_a_preset_context_carries_its_gpus_recorded_tables():
+    preset = fp.get_random_preset("windows")
+    tables = _context_webgl_config(fp.generate_context_fingerprint(preset=preset))
+    vendor, renderer = preset["webgl"]["unmaskedVendor"], preset["webgl"]["unmaskedRenderer"]
+    recorded = [_without_names(device) for device in webgl.recorded_devices("win", vendor, renderer)]
+    assert tables in recorded
+
+
+def test_every_presets_gpu_has_recorded_tables():
+    """A preset context looks its GPU's tables up with webgl_for_gpu(), which
+    raises for a GPU fpgen never saw on the preset's OS. Both bundles: the
+    older one and the one for Firefox 150 and later."""
+    for version in (None, "152"):
+        for os_name, presets in fp.load_presets(version)["presets"].items():
+            for preset in presets:
+                pair = (preset["webgl"]["unmaskedVendor"], preset["webgl"]["unmaskedRenderer"])
+                target = fp.OS_KEYS[fp.platform_to_os(preset["navigator"]["platform"])]
+                assert pair in webgl.firefox_gpus(target), (version, os_name, pair)
+
+
+def test_a_pinned_gpu_context_carries_that_gpus_tables():
+    preset = fp.get_random_preset("windows")
+    pair = sorted(webgl.firefox_gpus("win"))[0]
+    tables = _context_webgl_config(fp.generate_context_fingerprint(preset=preset, webgl_config=pair))
+    assert tables in [_without_names(device) for device in webgl.recorded_devices("win", *pair)]
+
+
+def test_an_empty_table_set_still_reaches_the_browser():
+    """{} is a value (the real context's answers), so it is sent; only a missing
+    one is left out."""
+    assert "setWebGLConfig(\"{}\")" in fp._build_init_script({"webglConfig": {}})
+    assert "setWebGLConfig" not in fp._build_init_script({})
