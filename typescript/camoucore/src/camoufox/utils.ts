@@ -180,6 +180,13 @@ export type OsName = (typeof OS_NAMES)[TargetOS];
 // Camoufox preferences to cache previous pages and requests
 export const CACHE_PREFS: Record<string, any> = LAUNCHER_CONSTANTS.cachePrefs;
 
+// target_os -> the webcompat add-on's platform names (appConstants.js getPlatform).
+export const WEBCOMPAT_PLATFORMS: Record<TargetOS, string> = {
+	win: "windows",
+	mac: "mac",
+	lin: "linux",
+};
+
 // Behind a SOCKS5 proxy with proxy_dns "doh": names are resolved by DoH alone,
 // at the resolver Firefox's own DoH rollout uses (docs/proxy-dns.md).
 export const PROXY_DOH_PREFS: Record<string, any> =
@@ -3101,6 +3108,16 @@ async function buildLaunchOptions({
 			config["locale:region"],
 		);
 	}
+
+	// The webcompat add-on picks its per-site interventions by the host's OS
+	// (intervention_helpers.js getOS); its override makes it match the claimed
+	// one. It reads the pref once at startup, so a context claiming another OS
+	// keeps the launch's interventions.
+	setInto(
+		firefox_user_prefs,
+		"extensions.webcompat.platform_override",
+		WEBCOMPAT_PLATFORMS[targetOs],
+	);
 
 	// Spoof the speech-synthesis voice list. This has to fail CLOSED: leaving
 	// `voices` unset exposes every native voice on the box (#731). Drawn after

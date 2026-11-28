@@ -70,6 +70,9 @@ PASSTHROUGH_SCREEN = '1920x1080x24'
 # Camoufox preferences to cache previous pages and requests
 CACHE_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['cachePrefs']
 
+# target_os -> the webcompat add-on's platform names (appConstants.js getPlatform).
+WEBCOMPAT_PLATFORMS: Dict[str, str] = {'win': 'windows', 'mac': 'mac', 'lin': 'linux'}
+
 # Behind a SOCKS5 proxy with proxy_dns='doh': names are resolved by DoH alone,
 # at the resolver Firefox's own DoH rollout uses (docs/proxy-dns.md).
 PROXY_DOH_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['proxyDohPrefs']
@@ -2636,6 +2639,14 @@ def launch_options(
     # rollout, which decides by region, never decides at all.
     if config.get('locale:region'):
         firefox_user_prefs.setdefault('browser.search.region', config['locale:region'])
+
+    # The webcompat add-on picks its per-site interventions by the host's OS
+    # (intervention_helpers.js getOS), so a Windows identity on Linux sent one
+    # site a macOS UA, another sec-ch-ua-platform "Linux", and missed Windows'
+    # own fixes. Its override pref makes the claimed OS the one it matches. The
+    # add-on reads it once at startup, so a context claiming another OS keeps
+    # the launch's interventions.
+    firefox_user_prefs.setdefault('extensions.webcompat.platform_override', WEBCOMPAT_PLATFORMS[target_os])
 
     # Spoof the speech-synthesis voice list.
     #

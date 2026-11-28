@@ -505,6 +505,26 @@ describe("test_launch_environment: prefs", () => {
 		});
 	});
 
+	describe("webcompat interventions follow the claimed OS", () => {
+		// The add-on's own platform names (intervention_helpers.js getOS,
+		// appConstants.js getPlatform): what its interventions' "platforms" match.
+		const PREF = "extensions.webcompat.platform_override";
+		it.each([
+			["windows", "windows", WIN_UA],
+			["macos", "mac", MAC_UA],
+			["linux", "linux", LINUX_UA],
+		])("a %s identity matches %s", async (_os, platform, userAgent) => {
+			expect((await prefsFor(ua(userAgent)))[PREF]).toBe(platform);
+		});
+		it("the caller's pref wins", async () => {
+			const prefs = await prefsFor({
+				...ua(WIN_UA),
+				firefox_user_prefs: { [PREF]: "linux" },
+			});
+			expect(prefs[PREF]).toBe("linux");
+		});
+	});
+
 	describe("prefs reach startup (CAMOU_PREFS_<n>)", () => {
 		it("passes the prefs as env", async () => {
 			const opts = await launch({
