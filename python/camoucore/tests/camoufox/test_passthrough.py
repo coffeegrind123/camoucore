@@ -60,7 +60,8 @@ def test_an_identity_option_raises(option, value):
 def test_every_identity_option_camoufox_takes_is_checked():
     # Those camoucore names that are another launcher's (chrome_version) aside.
     checked = {'config', 'os', 'fingerprint', 'fingerprint_preset', 'webgl_config', 'cpu', 'screen', 'window',
-               'fonts', 'custom_fonts_only', 'locale', 'geoip', 'canvas_noise', 'pin_cpu_cores', 'ff_version'}
+               'fonts', 'custom_fonts_only', 'locale', 'geoip', 'canvas_noise', 'gpu_passthrough', 'pin_cpu_cores',
+               'ff_version'}
     assert checked == set(IDENTITY_OPTIONS) - {'allow_os_mismatch', 'chrome_version'}
 
 

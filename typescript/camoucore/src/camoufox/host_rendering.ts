@@ -15,6 +15,7 @@
 import { firefox } from "playwright-core";
 import { isSoftwareRenderer } from "./fingerprints.js";
 import { GPU_PREFS } from "./gpudisplay.js";
+import { LAUNCHER_CONSTANTS } from "./paths.js";
 
 export const BASELINE_OVERRIDES_PREF =
 	"privacy.baselineFingerprintingProtection.overrides";
@@ -33,6 +34,31 @@ export const CANVAS_PLACEHOLDER_TARGETS = [
 export const WEBGPU_BLOCKLIST_PREF = "gfx.blacklist.webgpu";
 export const FEATURE_STATUS_OK = 1;
 export const FEATURE_BLOCKED_DEVICE = 4;
+
+// GPUAdapter.limits of stock Firefox 152.0.4 on Windows (wgpu's D3D12 backend),
+// measured 2026-09-24 on an RTX 4090. The same GPU driven from a Linux host
+// reports 14 of them differently (maxBindingsPerBindGroup 1000000,
+// minUniformBufferOffsetAlignment 32, ...), each one property read away;
+// webgpu-limits-spoofing.patch reports these instead (webGpu:limits).
+export const WINDOWS_WEBGPU_LIMITS: Readonly<Record<string, number>> =
+	LAUNCHER_CONSTANTS.windowsWebGpuLimits;
+
+// Firefox reports the renderer through SanitizeRenderer.cpp, which keeps a
+// vendor only for strings it recognises: Mesa's d3d12 driver under WSL says
+// "D3D12 (NVIDIA GeForce RTX 4090)", and Firefox reports "Generic Renderer"
+// for it. With the pref off it reports the driver's own string.
+export const SANITIZE_RENDERER_PREF = "webgl.sanitize-unmasked-renderer";
+
+// The GPU vendors a renderer or vendor string can name, as Firefox reports them
+// on each OS ("ANGLE (NVIDIA, ...)", "GeForce GTX 980, or similar", "Intel
+// Inc.", "ATI Technologies Inc.") and as drivers do ("D3D12 (AMD Radeon RX
+// 6800)", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)").
+const GPU_FAMILIES: Array<[string, RegExp]> = [
+	["NVIDIA", /NVIDIA|GeForce|Quadro|nouveau/],
+	["AMD", /\bAMD\b|\bATI\b|Radeon|FirePro|Advanced Micro Devices/],
+	["Intel", /Intel/],
+	["Apple", /\bApple\b/],
+];
 
 // What the launcher itself adds to the browser's environment; none of it
 // changes which device Firefox renders on.
@@ -60,7 +86,8 @@ export function hasCanvasPlaceholder(prefs: Record<string, any>): boolean {
 
 /**
  * Expose navigator.gpu where Firefox on the claimed device has it, with the
- * host's adapter only when `gpu` is the host's hardware GPU.
+ * host's adapter only when `gpu` is the host's hardware GPU, or when the
+ * launch passes the host's GPU through (gpu_passthrough).
  *
  * Firefox enables WebGPU on Windows and on Apple Silicon Macs only
  * (dom.webgpu.enabled in StaticPrefList.yaml). Any other adapter would
@@ -74,6 +101,7 @@ export function setWebgpu(
 	targetOs: string,
 	gpu: [string | undefined, string | undefined],
 	host: Gpu | null,
+	gpuPassthrough = false,
 ): void {
 	// A key the caller set is kept even when its value is null, as Python's
 	// setdefault keeps it.
@@ -83,7 +111,8 @@ export function setWebgpu(
 	}
 	if (prefs["dom.webgpu.enabled"] && !(WEBGPU_BLOCKLIST_PREF in prefs)) {
 		const ownAdapter =
-			rendersOnHardware(host) && gpu[0] === host[0] && gpu[1] === host[1];
+			gpuPassthrough ||
+			(rendersOnHardware(host) && gpu[0] === host[0] && gpu[1] === host[1]);
 		prefs[WEBGPU_BLOCKLIST_PREF] = ownAdapter
 			? FEATURE_STATUS_OK
 			: FEATURE_BLOCKED_DEVICE;
@@ -122,13 +151,15 @@ function within<T>(
  * Read from the binary about to launch, with no identity applied, under the
  * same display and the same rendering prefs: headless, Xvfb, a GPU display and
  * a real display can each render on a different device. The strings are the
- * ones Firefox sanitizes itself.
+ * ones Firefox sanitizes itself, or with `raw` the driver's own renderer string
+ * (SANITIZE_RENDERER_PREF).
  */
 export function hostGpu(
 	executablePath: string,
 	headless: boolean,
 	env: Record<string, string | number | boolean>,
 	prefs: Record<string, any>,
+	raw = false,
 ): Promise<Gpu | null> {
 	const hostEnv = Object.entries(env)
 		.filter(([key]) => !LAUNCHER_ENV.some((prefix) => key.startsWith(prefix)))
@@ -137,6 +168,9 @@ export function hostGpu(
 	const hostPrefs = Object.keys(GPU_PREFS)
 		.filter((key) => key in prefs)
 		.map((key) => [key, prefs[key]]);
+	// The pref travels with the others: to the probe launch, and into the
+	// cache key, so a raw and a sanitized reading never answer for each other.
+	if (raw) hostPrefs.push([SANITIZE_RENDERER_PREF, false]);
 	const key = JSON.stringify([executablePath, headless, hostEnv, hostPrefs]);
 	let gpu = probes.get(key);
 	if (!gpu) {
@@ -228,4 +262,28 @@ async function readGpu(
  */
 export function rendersOnHardware(gpu: Gpu | null): gpu is Gpu {
 	return gpu !== null && !isSoftwareRenderer(gpu[1]);
+}
+
+/**
+ * The vendor that made `gpu` (NVIDIA, AMD, Intel or Apple), or null.
+ *
+ * The renderer names the device and is read first: Linux Firefox can report an
+ * NVIDIA or AMD GPU under the "Mesa" vendor, and Mesa's d3d12 driver reports
+ * every GPU under "Microsoft Corporation". The first vendor the renderer names
+ * wins, as in "ANGLE (Intel, Intel(R) HD Graphics ...)".
+ */
+export function gpuFamily(
+	gpu: [string | null | undefined, string | null | undefined],
+): string | null {
+	for (const text of [gpu[1], gpu[0]]) {
+		let first: [number, string] | null = null;
+		for (const [family, pattern] of GPU_FAMILIES) {
+			const match = pattern.exec(text ?? "");
+			if (match && (!first || match.index < first[0])) {
+				first = [match.index, family];
+			}
+		}
+		if (first) return first[1];
+	}
+	return null;
 }

@@ -145,6 +145,11 @@
     "about": "Random canvas and WebGL readback, as in LibreWolf. Warns. Left unset (null here) it is false: never covered. Passing null to the launch turns it on only for an identity of another OS or GPU than this machine's.",
     "examples": [true, false]
   },
+  "gpu_passthrough": {
+    "default": false,
+    "about": "The host renders on the claimed GPU's vendor under another OS (a Linux container on a Windows host's GPU through WSL's d3d12). Checks the host's GPU and raises unless it is hardware from that vendor; leaves the canvas uncovered and WebGPU on. Not with canvas_noise true, block_webgl or passthrough.",
+    "examples": [true]
+  },
   "pin_cpu_cores": {
     "default": false,
     "about": "Linux and Windows: pin the browser to as many cores as navigator.hardwareConcurrency claims. Costs CPU and serializes concurrent launches.",

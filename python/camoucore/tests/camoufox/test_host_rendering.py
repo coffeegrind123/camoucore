@@ -24,7 +24,11 @@ from camoucore.camoufox.host_rendering import (  # noqa: E402
     BASELINE_OVERRIDES_PREF,
     CANVAS_PLACEHOLDER_TARGETS,
     FEATURE_BLOCKED_DEVICE,
+    FEATURE_STATUS_OK,
+    SANITIZE_RENDERER_PREF,
     WEBGPU_BLOCKLIST_PREF,
+    WINDOWS_WEBGPU_LIMITS,
+    gpu_family,
     has_canvas_placeholder,
     host_gpu,
     set_webgpu,
@@ -178,7 +182,7 @@ class TestForkDefault:
         omitted, so its contexts are not bound to the host's OS and GPU."""
         seen = []
 
-        def stop(options, canvas_noise):
+        def stop(options, canvas_noise, gpu_passthrough=False):
             seen.append(canvas_noise)
             raise RuntimeError("stop")
 
@@ -424,3 +428,197 @@ def test_the_probe_does_not_key_on_the_identity(monkeypatch):
 
     # Read once; the identity's CAMOU_ values stay out.
     assert reads == [("/x/camoufox", False, (("DISPLAY", ":5"),), ())]
+
+
+def test_a_raw_probe_reads_unsanitized_and_is_cached_apart(monkeypatch):
+    """The probe runs in a child process that takes its prefs from the request,
+    and its readings are cached by those prefs: a raw reading carries the
+    sanitize pref, so it never answers for a sanitized one or the reverse."""
+    from camoucore.camoufox import host_rendering
+
+    reads = []
+    monkeypatch.setattr(host_rendering, "_PROBED", {})
+    monkeypatch.setattr(host_rendering, "_probe_host_gpu", lambda *args: reads.append(args) or HOST_GPU)
+    env = {"DISPLAY": ":5"}
+    for raw in (False, True, False, True):
+        assert host_gpu("/x/camoufox", False, env, {}, raw) == HOST_GPU
+
+    assert reads == [
+        ("/x/camoufox", False, (("DISPLAY", ":5"),), ()),
+        ("/x/camoufox", False, (("DISPLAY", ":5"),), ((SANITIZE_RENDERER_PREF, False),)),
+    ]
+
+
+# Mesa's d3d12 driver under WSL, as Firefox reports it with
+# webgl.sanitize-unmasked-renderer off; sanitized, the renderer is
+# "Generic Renderer" and names no vendor.
+WSL_NVIDIA = ("Microsoft Corporation", "D3D12 (NVIDIA GeForce RTX 4090)")
+WSL_WARP = ("Microsoft Corporation", "D3D12 (Microsoft Basic Render Driver)")
+WINDOWS_AMD_GPU = ("Google Inc. (AMD)", "ANGLE (AMD, Radeon R9 200 Series Direct3D11 vs_5_0 ps_5_0), or similar")
+
+
+@contextmanager
+def on_passthrough_host(gpu, os_key="lin"):
+    """A host whose Firefox renders on `gpu`, read with the renderer unsanitized."""
+    probes = []
+
+    def probe(executable_path, headless, env, prefs, raw=False):
+        probes.append(raw)
+        return gpu
+
+    with on_host(gpu, os_key):
+        with mock.patch.object(utils, "host_gpu", probe):
+            yield probes
+
+
+class TestGpuPassthrough:
+    """The host renders on the claimed GPU's vendor under another OS (a Linux
+    container on a Windows host's GPU): the canvas stays uncovered and WebGPU
+    keeps its adapter."""
+
+    def test_the_claimed_gpu_renders_uncovered_without_a_warning(self):
+        with on_passthrough_host(WSL_NVIDIA) as probes, warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            options, config = launch(
+                os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True, i_know_what_im_doing=False
+            )
+
+        assert (config["webGl:vendor"], config["webGl:renderer"]) == WINDOWS_GPU
+        assert not placeholder(options)
+        assert not any("canvas_noise" in str(w.message) for w in caught)
+        assert probes == [True]
+
+    def test_webgpu_keeps_the_adapter(self):
+        with on_passthrough_host(WSL_NVIDIA):
+            options, _ = launch(os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True)
+
+        assert options["firefox_user_prefs"][WEBGPU_BLOCKLIST_PREF] == FEATURE_STATUS_OK
+        assert webgpu(options) == (True, False)
+
+    def test_off_the_same_launch_is_covered_and_blocked(self):
+        with on_passthrough_host(WSL_NVIDIA) as probes:
+            options, config = launch(os="windows", webgl_config=WINDOWS_GPU)
+
+        assert placeholder(options)
+        assert webgpu(options) == (True, True)
+        assert "webGpu:limits" not in config
+        assert "dom.webgpu.external-texture.enabled" not in options["firefox_user_prefs"]
+        assert probes == []
+
+    def test_a_windows_identity_off_windows_reports_d3d12_adapter_limits(self):
+        with on_passthrough_host(WSL_NVIDIA):
+            options, config = launch(os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True)
+
+        assert config["webGpu:limits"] == WINDOWS_WEBGPU_LIMITS
+        assert len(WINDOWS_WEBGPU_LIMITS) == 35
+        prefs = options["firefox_user_prefs"]
+        assert prefs["dom.webgpu.external-texture.enabled"] is True
+        assert prefs["dom.webgpu.service-workers.enabled"] is True
+
+    def test_a_windows_host_keeps_its_own_adapter_limits(self):
+        windows_host = ("Google Inc. (NVIDIA)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)")
+        with on_passthrough_host(windows_host, "win"):
+            _, config = launch(os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True)
+
+        assert "webGpu:limits" not in config
+
+    def test_caller_adapter_limits_are_kept(self):
+        with on_passthrough_host(WSL_NVIDIA):
+            _, config = launch(
+                os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True,
+                config={"webGpu:limits": {"maxBindGroups": 4}},
+            )
+
+        assert config["webGpu:limits"] == {"maxBindGroups": 4}
+
+    def test_without_a_named_gpu_one_of_the_hosts_vendor_is_drawn(self):
+        for _ in range(5):
+            with on_passthrough_host(WSL_NVIDIA):
+                _, config = launch(os="windows", gpu_passthrough=True)
+
+            assert gpu_family((config["webGl:vendor"], config["webGl:renderer"])) == "NVIDIA"
+
+    def test_another_vendors_gpu_raises(self):
+        with on_passthrough_host(WSL_NVIDIA), pytest.raises(ValueError, match="NVIDIA"):
+            launch(os="windows", webgl_config=WINDOWS_AMD_GPU, gpu_passthrough=True)
+
+    @pytest.mark.parametrize("gpu", [WSL_WARP, SOFTWARE_GPU, None])
+    def test_a_software_renderer_or_no_webgl_raises(self, gpu):
+        with on_passthrough_host(gpu), pytest.raises(ValueError, match="not a hardware GPU"):
+            launch(os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True)
+
+    def test_canvas_noise_conflicts_before_any_probe(self):
+        with on_passthrough_host(WSL_NVIDIA) as probes, pytest.raises(ValueError, match="canvas_noise"):
+            launch(os="windows", gpu_passthrough=True, canvas_noise=True)
+
+        assert probes == []
+
+    def test_block_webgl_conflicts(self):
+        with on_passthrough_host(WSL_NVIDIA), pytest.raises(ValueError, match="block_webgl"):
+            launch(os="windows", gpu_passthrough=True, block_webgl=True)
+
+    def test_passthrough_conflicts(self):
+        """passthrough launches with no identity; gpu_passthrough claims one on
+        the host's GPU. Both at once is a contradiction."""
+        with on_passthrough_host(WSL_NVIDIA) as probes, pytest.raises(ValueError, match="gpu_passthrough"):
+            utils.launch_options(passthrough=True, gpu_passthrough=True, headless=True)
+
+        assert probes == []
+
+    def test_contexts_claim_the_launchs_os_and_gpu(self):
+        with on_passthrough_host(WSL_NVIDIA):
+            options, _ = launch(os="windows", webgl_config=WINDOWS_GPU, gpu_passthrough=True)
+
+        assert utils.host_identity(options, None, True) == ("win", WINDOWS_GPU)
+
+    def test_a_launch_hands_its_identity_to_its_contexts(self):
+        seen = []
+
+        def stop(options, canvas_noise, gpu_passthrough=False):
+            seen.append(gpu_passthrough)
+            raise RuntimeError("stop")
+
+        with mock.patch.object(sync_api, "launch_options", lambda **kwargs: {}), mock.patch.object(
+            sync_api, "spoofs_window_dimensions", lambda options: False
+        ), mock.patch.object(sync_api, "host_identity", stop), mock.patch.object(
+            utils, "pinned_core_count", lambda options: 0
+        ), pytest.raises(RuntimeError, match="stop"):
+            sync_api._launch(mock.Mock(), None, True, None, False, None, {"gpu_passthrough": True})
+
+        assert seen == [True]
+
+    def test_a_context_of_a_passthrough_browser_claims_the_launch(self):
+        browser = browser_on_host(WINDOWS_GPU)
+        browser._camoufox_host_identity = ("win", WINDOWS_GPU)
+        sync_api.NewContext(browser)
+
+        script = browser.new_context.return_value.add_init_script.call_args.args[0]
+        assert 'setNavigatorPlatform("Win32")' in script
+        assert renderer_of(browser.new_context.return_value) == WINDOWS_GPU[1]
+
+
+@pytest.mark.parametrize(
+    "gpu, family",
+    [
+        (WSL_NVIDIA, "NVIDIA"),
+        (("Microsoft", "D3D12 (AMD Radeon RX 6800 XT)"), "AMD"),
+        (("Microsoft Corporation", "D3D12 (Intel(R) UHD Graphics 630)"), "Intel"),
+        (WSL_WARP, None),
+        (WINDOWS_GPU, "NVIDIA"),
+        (WINDOWS_AMD_GPU, "AMD"),
+        (("Google Inc. (Intel)", "ANGLE (Intel, Intel(R) HD Graphics 400 Direct3D11 vs_5_0 ps_5_0), or similar"), "Intel"),
+        (("ATI Technologies Inc.", "Radeon HD 3200 Graphics, or similar"), "AMD"),
+        (("Apple", "Apple M1, or similar"), "Apple"),
+        (("Intel Inc.", "Intel(R) HD Graphics, or similar"), "Intel"),
+        (("Mesa", "GeForce GTX 480, or similar"), "NVIDIA"),
+        (("Mesa", "Radeon HD 3200 Graphics, or similar"), "AMD"),
+        (("nouveau", "GeForce GTX 980, or similar"), "NVIDIA"),
+        (("NVIDIA Corporation", "NVIDIA GeForce RTX 3080/PCIe/SSE2"), "NVIDIA"),
+        (("Intel", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)"), "Intel"),
+        (("Broadcom", "Generic Renderer"), None),
+        (("Mozilla", "Mozilla"), None),
+    ],
+)
+def test_gpu_family(gpu, family):
+    """Strings fpgen recorded from Firefox, and drivers' own (unsanitized) ones."""
+    assert gpu_family(gpu) == family

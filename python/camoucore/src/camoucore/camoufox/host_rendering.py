@@ -13,6 +13,7 @@ claims the host's GPU.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from .fingerprints import is_software_renderer
 from .gpudisplay import GPU_PREFS
+from .pkgman import LAUNCHER_CONSTANTS
 
 BASELINE_OVERRIDES_PREF = 'privacy.baselineFingerprintingProtection.overrides'
 
@@ -37,6 +39,30 @@ CANVAS_PLACEHOLDER_TARGETS = (
 WEBGPU_BLOCKLIST_PREF = 'gfx.blacklist.webgpu'
 FEATURE_STATUS_OK = 1
 FEATURE_BLOCKED_DEVICE = 4
+
+# GPUAdapter.limits of stock Firefox 152.0.4 on Windows (wgpu's D3D12 backend),
+# measured 2026-09-24 on an RTX 4090. The same GPU driven from a Linux host
+# reports 14 of them differently (maxBindingsPerBindGroup 1000000,
+# minUniformBufferOffsetAlignment 32, ...), each one property read away;
+# webgpu-limits-spoofing.patch reports these instead (webGpu:limits).
+WINDOWS_WEBGPU_LIMITS: Dict[str, int] = LAUNCHER_CONSTANTS['windowsWebGpuLimits']
+
+# Firefox reports the renderer through SanitizeRenderer.cpp, which keeps a
+# vendor only for strings it recognises: Mesa's d3d12 driver under WSL says
+# "D3D12 (NVIDIA GeForce RTX 4090)", and Firefox reports "Generic Renderer"
+# for it. With the pref off it reports the driver's own string.
+SANITIZE_RENDERER_PREF = 'webgl.sanitize-unmasked-renderer'
+
+# The GPU vendors a renderer or vendor string can name, as Firefox reports them
+# on each OS ("ANGLE (NVIDIA, ...)", "GeForce GTX 980, or similar", "Intel
+# Inc.", "ATI Technologies Inc.") and as drivers do ("D3D12 (AMD Radeon RX
+# 6800)", "Mesa Intel(R) UHD Graphics 620 (KBL GT2)").
+_GPU_FAMILIES = (
+    ('NVIDIA', re.compile(r'NVIDIA|GeForce|Quadro|nouveau')),
+    ('AMD', re.compile(r'\bAMD\b|\bATI\b|Radeon|FirePro|Advanced Micro Devices')),
+    ('Intel', re.compile(r'Intel')),
+    ('Apple', re.compile(r'\bApple\b')),
+)
 
 # What the launcher itself adds to the browser's environment; none of it
 # changes which device Firefox renders on.
@@ -67,9 +93,12 @@ def has_canvas_placeholder(prefs: Mapping[str, Any]) -> bool:
     return CANVAS_PLACEHOLDER_TARGETS[0] in str(prefs.get(BASELINE_OVERRIDES_PREF) or '')
 
 
-def set_webgpu(prefs: Dict[str, Any], target_os: str, gpu: Gpu, host: Optional[Gpu]) -> None:
+def set_webgpu(
+    prefs: Dict[str, Any], target_os: str, gpu: Gpu, host: Optional[Gpu], gpu_passthrough: bool = False
+) -> None:
     """Expose navigator.gpu where Firefox on the claimed device has it, with the
-    host's adapter only when `gpu` is the host's hardware GPU.
+    host's adapter only when `gpu` is the host's hardware GPU, or when the
+    launch passes the host's GPU through (gpu_passthrough).
 
     Firefox enables WebGPU on Windows and on Apple Silicon Macs only
     (dom.webgpu.enabled in StaticPrefList.yaml). Any other adapter would
@@ -80,25 +109,31 @@ def set_webgpu(prefs: Dict[str, Any], target_os: str, gpu: Gpu, host: Optional[G
     """
     enabled = prefs.setdefault('dom.webgpu.enabled', target_os == 'win' or (target_os == 'mac' and gpu[0] == 'Apple'))
     if enabled:
-        own_adapter = renders_on_hardware(host) and gpu == host
+        own_adapter = gpu_passthrough or (renders_on_hardware(host) and gpu == host)
         prefs.setdefault(WEBGPU_BLOCKLIST_PREF, FEATURE_STATUS_OK if own_adapter else FEATURE_BLOCKED_DEVICE)
 
 
 def host_gpu(
-    executable_path: str, headless: bool, env: Mapping[str, Any], prefs: Mapping[str, Any]
+    executable_path: str, headless: bool, env: Mapping[str, Any], prefs: Mapping[str, Any], raw: bool = False
 ) -> Optional[Gpu]:
     """The (vendor, renderer) this machine's Firefox reports, or None without WebGL.
 
     Read from the binary about to launch, with no identity applied, under the
     same display and the same rendering prefs: headless, Xvfb, a GPU display
     and a real display can each render on a different device. The strings are
-    the ones Firefox sanitizes itself.
+    the ones Firefox sanitizes itself, or with `raw` the driver's own renderer
+    string (SANITIZE_RENDERER_PREF).
     """
+    probe_prefs = {k: prefs[k] for k in GPU_PREFS if k in prefs}
+    # The pref travels with the others: to the child that probes, and into the
+    # cache key, so a raw and a sanitized reading never answer for each other.
+    if raw:
+        probe_prefs[SANITIZE_RENDERER_PREF] = False
     return _host_gpu(
         str(executable_path),
         bool(headless),
         tuple(sorted((k, str(v)) for k, v in env.items() if not k.startswith(_LAUNCHER_ENV))),
-        tuple(sorted((k, prefs[k]) for k in GPU_PREFS if k in prefs)),
+        tuple(sorted(probe_prefs.items())),
     )
 
 
@@ -191,6 +226,21 @@ def _read_host_gpu(
 def renders_on_hardware(gpu: Optional[Gpu]) -> bool:
     """Whether the host's canvas and WebGL come from a GPU, not a software rasterizer."""
     return gpu is not None and not is_software_renderer(gpu[1])
+
+
+def gpu_family(gpu: Gpu) -> Optional[str]:
+    """The vendor that made `gpu` (NVIDIA, AMD, Intel or Apple), or None.
+
+    The renderer names the device and is read first: Linux Firefox can report
+    an NVIDIA or AMD GPU under the "Mesa" vendor, and Mesa's d3d12 driver
+    reports every GPU under "Microsoft Corporation". The first vendor the
+    renderer names wins, as in "ANGLE (Intel, Intel(R) HD Graphics ...)".
+    """
+    for text in (gpu[1], gpu[0]):
+        named = [(match.start(), family) for family, pattern in _GPU_FAMILIES if (match := pattern.search(text or ''))]
+        if named:
+            return min(named)[1]
+    return None
 
 
 if __name__ == '__main__':

@@ -16,6 +16,7 @@ import {
 	gpuScreenIsPlausible,
 	isSoftwareRenderer,
 } from "./fingerprints.js";
+import { gpuFamily } from "./host_rendering.js";
 import {
 	comparePyStr,
 	KeyError,
@@ -343,7 +344,8 @@ function cpuPair(
 
 /**
  * Draw a GPU for a synthetic identity, weighted as fpgen records Firefox on
- * `targetOs`, and its WebGL config.
+ * `targetOs`, and its WebGL config. With `family`, only that vendor's GPUs are
+ * drawn (host_rendering.gpuFamily).
  *
  * Only GPUs the rest of the identity can stand beside are drawn: never a
  * software rasteriser, a GPU the OS cannot report, the resistFingerprinting
@@ -362,6 +364,7 @@ export function sampleWebglForScreen(
 	seed?: Seed,
 	cores?: number | null,
 	cpu?: Record<string, any> | null,
+	family?: string | null,
 ): WebGLData {
 	const [arch, maker] = cpuPair(cpu);
 	const fits = (
@@ -373,7 +376,9 @@ export function sampleWebglForScreen(
 		gpuFitsOs(result.value.renderer, targetOs) &&
 		gpuFitsMachine(result.value.renderer, targetOs, cores, width, height) &&
 		gpuScreenIsPlausible(result.value.renderer, width, height) &&
-		gpuFitsCpu(result.value.renderer, targetOs, arch, maker);
+		gpuFitsCpu(result.value.renderer, targetOs, arch, maker) &&
+		(family == null ||
+			gpuFamily([result.value.vendor, result.value.renderer]) === family);
 	let candidates = trace("gpu", targetOs).filter((r) => fits(r, false));
 	// Beside some CPUs fpgen records no hardware GPU at all: an ARM CPU in
 	// Firefox on Linux reports only llvmpipe. Such an identity draws what that
@@ -406,8 +411,9 @@ export function sampleWebglForScreen(
 						.join(" ")} CPU`,
 			);
 		}
+		const vendor = family ? `${family} ` : "";
 		throw new ValueError(
-			`No recorded ${targetOs} GPU fits a ${pyStr(width)}x${pyStr(height)} screen`,
+			`No recorded ${targetOs} ${vendor}GPU fits a ${pyStr(width)}x${pyStr(height)} screen`,
 		);
 	}
 	const rng = new Random(seed);

@@ -190,6 +190,17 @@ claimed device has it (Windows and Apple Silicon Macs), and the adapter is the
 host's only when the identity claims the host's GPU. Otherwise
 `requestAdapter()` returns `null`, as Firefox does for a blocked or software GPU.
 
+`gpu_passthrough: true` is for a host that renders on the claimed GPU under
+another OS: a Linux container driving a Windows host's NVIDIA card through WSL's
+d3d12 driver, claiming Windows Firefox on an NVIDIA GPU. The launcher reads the
+driver's own renderer string (Firefox reports Mesa's d3d12 as "Generic
+Renderer") and refuses unless it is a hardware GPU from the claimed GPU's
+vendor. The canvas is then left uncovered, and WebGPU hands the page the
+host's adapter; a Windows identity off Windows reports Windows' D3D12 adapter
+limits (`webGpu:limits`, which only the camoufox-free browser reads) instead
+of the host backend's. Contexts of such a browser claim the launch's OS and
+GPU.
+
 ### Headless modes
 
 | `headless:` | What runs | Notes |
@@ -368,6 +379,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `webgl_config` | `[vendor, renderer]` | drawn | Use one GPU fpgen has recorded for Firefox on `os`; any other pair throws. An explicit pair replaces a preset's GPU. Needs `os`. |
 | `cpu` | `{ arch?: "x86" \| "arm", manufacturer?: string }` | follows the GPU and cores, else x86 drawn | The CPU the identity computes as: canvas, Web Audio, Opus, relaxed-SIMD wasm and NaN signs differ between x86-64 and ARM64, and canvas and Opus between Intel and AMD. A manufacturer alone implies its arch. Per OS: macos x86 `intel`, arm `apple`; windows x86 `intel`/`amd`, arm `qualcomm`; linux x86 `intel`/`amd`, arm `apple`, `qualcomm`, `broadcom`, `nvidia`, `ampere`, `rockchip`, `mediatek`, `amlogic`, `allwinner`. A pair no machine on the OS has, or one the GPU contradicts, throws `ValueError`; without `os`, the OS is drawn among those with a recorded GPU for the CPU. By default an Apple GPU is Apple ARM, an Intel iGPU or Intel Mac Intel, a Radeon iGPU AMD, and 10, 14, 18, 22 or 28 logical cores Intel; otherwise x86, 81% Intel. A named ARM64 CPU is emulated on an x86-64 host, and Intel or AMD x86-64 on an ARM64 host; a drawn ARM64 CPU computes as the host for now, since the emulation is slow enough for a page to time. |
 | `canvas_noise` | `boolean` | `false` | Random canvas and WebGL readback, as in LibreWolf. Warns. `null` covers it only for another OS or GPU. See [The canvas on another OS](#the-canvas-on-another-os). |
+| `gpu_passthrough` | `boolean` | `false` | The host renders on the claimed GPU's vendor under another OS (a Linux container on a Windows host's GPU through WSL's d3d12). Checks the host's GPU and raises unless it is hardware from that vendor; leaves the canvas uncovered and WebGPU on. Not with `canvas_noise` on or `block_webgl`. See [The canvas on another OS](#the-canvas-on-another-os). |
 | `disable_coop` | `boolean` | `false` | Turn off Cross-Origin-Opener-Policy so elements in cross-origin iframes (such as the Turnstile checkbox) can be clicked. Warns. |
 | `main_world_eval` | `boolean` | `false` | Allow `page.evaluate("mw:...")` and `mw:` init scripts to run in the page's own world. |
 | `allow_addon_new_tab` | `boolean` | `false` | Let addons open tabs. |

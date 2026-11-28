@@ -163,8 +163,10 @@ async def _new_browser(
     # Options the caller built leave its contexts to the caller (host_identity),
     # and a passthrough browser's contexts claim nothing.
     canvas_noise: Optional[bool] = False
+    gpu_passthrough = False
     if not from_options:
         canvas_noise = False if passthrough else kwargs.get('canvas_noise', DEFAULT_CANVAS_NOISE)
+        gpu_passthrough = bool(kwargs.get('gpu_passthrough'))
         # Opt-in; see the note in sync_api.NewBrowser.
         kwargs.setdefault('pin_cpu_cores', False)
         from_options = await asyncio.get_event_loop().run_in_executor(
@@ -187,7 +189,7 @@ async def _new_browser(
     if not pid:
         return await _launch(
             playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,
-            passthrough,
+            gpu_passthrough, passthrough,
         ), launch_os(from_options)
     # The browser inherits the driver's mask at spawn, so two concurrent launches
     # on one driver must not interleave pin/restore: the second pin would land on
@@ -197,7 +199,7 @@ async def _new_browser(
         try:
             return await _launch(
                 playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,
-                passthrough,
+                gpu_passthrough, passthrough,
             ), launch_os(from_options)
         finally:
             cpu_affinity.restore(pid, previous)
@@ -221,6 +223,7 @@ async def _launch(
     no_viewport_default: bool,
     virtual_display: Optional[VirtualDisplay],
     canvas_noise: Optional[bool],
+    gpu_passthrough: bool,
     passthrough: bool,
 ) -> Union[Browser, BrowserContext]:
     if persistent_context:
@@ -231,7 +234,9 @@ async def _launch(
         attach_persistent_geometry(context, from_options)
         return await async_attach_vd(context, virtual_display)
 
-    identity = await asyncio.get_running_loop().run_in_executor(None, host_identity, from_options, canvas_noise)
+    identity = await asyncio.get_running_loop().run_in_executor(
+        None, host_identity, from_options, canvas_noise, gpu_passthrough
+    )
     browser = await playwright.firefox.launch(**from_options)
     attach_context_defaults(
         browser, no_viewport_default, launch_geometry(from_options), launch_proxy=bool(from_options.get('proxy'))
@@ -270,8 +275,8 @@ async def AsyncNewContext(
         browser: A Browser instance from AsyncNewBrowser or AsyncCamoufox.
         preset: A fingerprint preset dict to use. If None, fpgen draws a new identity.
         os: Target OS for the drawn identity ("windows", "macos", "linux"). On a browser launched
-            without canvas noise, contexts claim the host's OS and GPU, and another os or preset
-            raises ValueError.
+            without canvas noise, contexts claim the host's OS and GPU (with gpu_passthrough, the
+            launch's), and another os or preset raises ValueError.
         ff_version: Firefox major version to claim in the UA. Defaults to the browser's own.
         webrtc_ip: IPv4 or IPv6 address to spoof for WebRTC ICE candidates.
         proxy: Per-context proxy (Playwright format: {"server": "...", "username": "...", "password": "..."}).

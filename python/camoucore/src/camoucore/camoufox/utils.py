@@ -59,7 +59,16 @@ from .pkgman import (
 from .gpudisplay import GPU_PREFS, GpuDisplay, async_prove_gpu, prove_gpu, select_gpu
 from platformdirs import user_cache_dir
 from ._warnings import WARNINGS_DATA, FallbackWarning, LeakWarning, _warn_from_caller
-from .host_rendering import Gpu, add_canvas_placeholder, has_canvas_placeholder, host_gpu, set_webgpu
+from .host_rendering import (
+    WINDOWS_WEBGPU_LIMITS,
+    Gpu,
+    add_canvas_placeholder,
+    gpu_family,
+    has_canvas_placeholder,
+    host_gpu,
+    renders_on_hardware,
+    set_webgpu,
+)
 from .webgl import firefox_gpus, sample_webgl_for_screen, webgl_for_gpu
 
 ListOrString: TypeAlias = Union[Tuple[str, ...], List[str], str]
@@ -1440,12 +1449,46 @@ def plan_rendering(
     return canvas_noise is None, None
 
 
-def host_identity(from_options: Dict[str, Any], canvas_noise: Optional[bool]) -> Optional[Tuple[str, Optional[Gpu]]]:
+def plan_passthrough(named_gpu: Optional[Gpu], probe: Callable[[], Optional[Gpu]]) -> str:
+    """The GPU vendor a gpu_passthrough launch claims: the one whose GPU the
+    host renders on, read from the driver's own renderer string.
+
+    Raises ValueError when the host renders in software or without WebGL, or
+    when `named_gpu` is another vendor's: either way the pixels contradict the
+    claim.
+    """
+    host = probe()
+    if not renders_on_hardware(host):
+        raise ValueError(
+            f'gpu_passthrough claims the GPU this machine renders on, but it renders WebGL with {host!r}, '
+            'not a hardware GPU. Launch without gpu_passthrough to cover the canvas instead.'
+        )
+    family = gpu_family(host)
+    if family is None:
+        raise ValueError(f'gpu_passthrough cannot tell which vendor made this machine\'s GPU, {host!r}.')
+    if named_gpu and gpu_family(named_gpu) != family:
+        raise ValueError(
+            f'gpu_passthrough renders the canvas on this machine\'s {family} GPU ({host[1]!r}), '
+            f'so the identity cannot claim {named_gpu!r}. Claim a {family} GPU, or launch without gpu_passthrough.'
+        )
+    return family
+
+
+def host_identity(
+    from_options: Dict[str, Any], canvas_noise: Optional[bool], gpu_passthrough: bool = False
+) -> Optional[Tuple[str, Optional[Gpu]]]:
     """For a launch without the canvas placeholder, the machine its contexts must
     claim: the host's OS, and the host GPU it claims (plan_rendering). Only for
     canvas_noise=None (automatic cover); a caller who chose True or False, or
     built the options, keeps their contexts as they ask. Read before the
-    launch, so a failed probe leaves no browser behind."""
+    launch, so a failed probe leaves no browser behind.
+
+    A gpu_passthrough launch renders as the machine it claims, so its contexts
+    claim the launch's own OS and GPU."""
+    if gpu_passthrough:
+        config = json.loads(_camou_config_blob(from_options) or '{}')
+        gpu = (config.get('webGl:vendor'), config.get('webGl:renderer'))
+        return get_target_os(config), (gpu if all(gpu) else None)
     prefs = from_options.get('firefox_user_prefs', {})
     if canvas_noise is not None or has_canvas_placeholder(prefs):
         return None
@@ -1854,6 +1897,7 @@ def launch_options(
     virtual_display: Optional[str] = None,
     pin_cpu_cores: Optional[bool] = None,
     canvas_noise: Optional[bool] = DEFAULT_CANVAS_NOISE,
+    gpu_passthrough: bool = False,
     display_profile: DisplayProfileOption = None,
     passthrough: Optional[bool] = None,
     **launch_options: Dict[str, Any],
@@ -2010,6 +2054,17 @@ def launch_options(
             whenever the identity claims another OS or another GPU
             (webgl_config, a preset's, or a host GPU fpgen never recorded),
             whose canvas would otherwise show the host.
+        gpu_passthrough (bool):
+            The host renders on the GPU the identity claims, under another OS:
+            a Linux container driving a Windows host's GPU through WSL's d3d12
+            driver, say. The launch reads the host's GPU (a second, short
+            browser launch) and raises ValueError unless it is a hardware GPU
+            from the claimed GPU's vendor (NVIDIA, AMD, Intel or Apple); with
+            no GPU named, one of that vendor's is drawn. The canvas is then
+            left uncovered and WebGPU hands the page the host's adapter, with
+            Windows' adapter limits when a Windows identity runs elsewhere.
+            Cannot be combined with canvas_noise=True or block_webgl, nor with
+            passthrough, which claims no identity at all. Default: False.
         **launch_options (Dict[str, Any]):
             Additional Firefox launch options.
     """
@@ -2019,7 +2074,8 @@ def launch_options(
             'config': config, 'os': os, 'fingerprint': fingerprint, 'fingerprint_preset': fingerprint_preset,
             'webgl_config': webgl_config, 'cpu': cpu, 'screen': screen, 'window': window, 'fonts': fonts,
             'custom_fonts_only': custom_fonts_only, 'locale': locale, 'geoip': geoip,
-            'canvas_noise': canvas_noise, 'pin_cpu_cores': pin_cpu_cores, 'ff_version': ff_version,
+            'canvas_noise': canvas_noise, 'gpu_passthrough': gpu_passthrough, 'pin_cpu_cores': pin_cpu_cores,
+            'ff_version': ff_version,
         })
         if display_profile not in (None, False):
             raise ValueError('passthrough=True keeps the display\'s own colour profile: pass no display_profile.')
@@ -2133,6 +2189,11 @@ def launch_options(
     # webgl_config requires OS to be set
     elif webgl_config:
         raise ValueError('OS must be set when using webgl_config')
+
+    if gpu_passthrough and canvas_noise:
+        raise ValueError('gpu_passthrough leaves the canvas uncovered; it cannot be combined with canvas_noise=True.')
+    if gpu_passthrough and block_webgl:
+        raise ValueError('gpu_passthrough claims the host\'s GPU through WebGL; it cannot be combined with block_webgl.')
 
     # Resolve the binary that will launch before reading its version:
     # launch_path() downloads the browser when none is installed, and the
@@ -2744,13 +2805,25 @@ def launch_options(
     # the screen, which the host core count and the display clamp replace.
     warn_kept_incoherent(coherence.drop_incoherent_source_values(config, target_os, _caller_keys))
 
-    cover_canvas, host = plan_rendering(
-        target_os,
-        canvas_noise,
-        bool(webgl_config or (config.get('webGl:vendor') and config.get('webGl:renderer'))),
-        bool(block_webgl),
-        lambda: host_gpu(browser_binary, headless, env, firefox_user_prefs),
-    )
+    passthrough_family: Optional[str] = None
+    if gpu_passthrough:
+        named_gpu = webgl_config or (
+            (config['webGl:vendor'], config['webGl:renderer'])
+            if config.get('webGl:vendor') and config.get('webGl:renderer')
+            else None
+        )
+        passthrough_family = plan_passthrough(
+            named_gpu, lambda: host_gpu(browser_binary, headless, env, firefox_user_prefs, True)
+        )
+        cover_canvas, host = False, None
+    else:
+        cover_canvas, host = plan_rendering(
+            target_os,
+            canvas_noise,
+            bool(webgl_config or (config.get('webGl:vendor') and config.get('webGl:renderer'))),
+            bool(block_webgl),
+            lambda: host_gpu(browser_binary, headless, env, firefox_user_prefs),
+        )
     if cover_canvas:
         add_canvas_placeholder(firefox_user_prefs)
         LeakWarning.warn(WARNINGS_DATA['canvas_noise'], i_know_what_im_doing)
@@ -2782,6 +2855,7 @@ def launch_options(
                 seed=identity_seed(config, _identity_salt),
                 cores=config.get('navigator.hardwareConcurrency'),
                 cpu=config,
+                family=passthrough_family,
             )
         enable_webgl2 = webgl_fp.pop('webGl2Enabled')
 
@@ -2848,7 +2922,18 @@ def launch_options(
                     f'but this monitor has {cap}. Pass a smaller screen and window, or run headless.'
                 )
 
-    set_webgpu(firefox_user_prefs, target_os, (config.get('webGl:vendor'), config.get('webGl:renderer')), host)
+    set_webgpu(
+        firefox_user_prefs, target_os, (config.get('webGl:vendor'), config.get('webGl:renderer')), host, gpu_passthrough
+    )
+    # A passed-through adapter reports the limits of the host's wgpu backend,
+    # not of D3D12 on the Windows Firefox the identity claims, and a release
+    # build off Windows leaves out GPUExternalTexture and navigator.gpu in
+    # service workers, which Windows ships on (StaticPrefList.yaml). Only the
+    # camoufox-free browser reads webGpu:limits (webgpu-limits-spoofing.patch).
+    if gpu_passthrough and target_os == 'win' and _host_os_key() != 'win' and firefox_user_prefs['dom.webgpu.enabled']:
+        config.setdefault('webGpu:limits', dict(WINDOWS_WEBGPU_LIMITS))
+        firefox_user_prefs.setdefault('dom.webgpu.external-texture.enabled', True)
+        firefox_user_prefs.setdefault('dom.webgpu.service-workers.enabled', True)
 
     # Cache previous pages, requests, etc (uses more memory)
     if enable_cache:

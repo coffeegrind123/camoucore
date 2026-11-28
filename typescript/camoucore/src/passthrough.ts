@@ -23,6 +23,7 @@ export const IDENTITY_OPTIONS = [
 	"locale",
 	"geoip",
 	"canvas_noise",
+	"gpu_passthrough",
 	"pin_cpu_cores",
 	"allow_os_mismatch",
 	"ff_version",
