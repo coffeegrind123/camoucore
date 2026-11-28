@@ -71,7 +71,7 @@ def test_the_fetcher_skips_a_browser_this_library_cannot_drive(manifests, monkey
     served, _ = manifests
     monkeypatch.setattr("camoucore.camoufox.browser_pin.effective_pin", lambda *a, **k: None)
     fetcher = pkgman.CamoufoxFetcher.__new__(pkgman.CamoufoxFetcher)
-    fetcher.repo_config = pkgman.RepoConfig.get_default()
+    fetcher.repo_config = pkgman.RepoConfig.find_by_name("Official")
     fetcher.pattern = fetcher.repo_config.build_pattern(spoof_os="lin", spoof_arch="x86_64")
     fetcher.installed_sha256 = None
     fetcher.installed_created_at = None
@@ -92,7 +92,8 @@ def test_sync_lists_only_browsers_this_library_can_drive(manifests, monkeypatch)
         _release("v156.0.1-beta.39", "beta.39", {"interface": CONSTRAINTS.INTERFACE}, served),
         _release("v156.0.1-beta.31", "beta.31"),
     ]
-    api = "https://api.github.com/repos/daijro/camoufox/releases"
+    # list_available_versions reads the default source.
+    api = f"https://api.github.com/repos/{pkgman.RepoConfig.get_default().repo}/releases"
     served[api] = releases
 
     versions = pkgman.list_available_versions(spoof_os="lin", spoof_arch="x86_64")
@@ -171,7 +172,7 @@ def test_sync_keeps_builds_needing_an_upgrade_out_of_the_installable_list(manife
         _release("v156.0.1-beta.39", "beta.39", {"interface": CONSTRAINTS.INTERFACE}, served),
     ]
     _synced(tmp_path, monkeypatch, [])
-    official = pkgman.RepoConfig.get_default()
+    official = pkgman.RepoConfig.find_by_name("Official")
     monkeypatch.setattr(pkgman.RepoConfig, "load_repos", staticmethod(lambda: [official]))
 
     cli._do_sync(spoof_os="lin", spoof_arch="x86_64")

@@ -127,8 +127,10 @@ new launcher is its two subpackages and a few data entries:
    (`../product.js`) in TypeScript. Give the TypeScript side a `cli.ts` bin like the others',
    and add `"./<name>"` to the package.json `exports` and a `<name>` project
    to `vitest.config.ts`.
-2. Its `repos.yml` has a `name: Official` entry naming its browser repository,
-   whose releases carry `<name>-<version>-<build>-lin.x86_64.zip`.
+2. Its `repos.yml` names its default browser source (`default: browser:`),
+   an entry naming its browser repository, whose releases carry
+   `<name>-<version>-<build>-lin.x86_64.zip`. CI tests against, and the
+   release pins, that source's newest release.
 3. In `scripts/browser-release.py`: an `EXECUTABLES` entry if the binary in that
    zip is not named `<name>`, and a `SCHEMA` entry if the driver ships a copy of
    the browser's config schema.

@@ -79,7 +79,7 @@ describe("choosing a browser", () => {
 		const pin = await import("../../src/camoufox/browser-pin.js");
 		vi.spyOn(pin, "effectivePin").mockReturnValue(null);
 		const fetcher = Object.create(pkgman.CamoufoxFetcher.prototype);
-		fetcher.repoConfig = pkgman.RepoConfig.getDefault();
+		fetcher.repoConfig = pkgman.RepoConfig.findByName("Official");
 		fetcher.pattern = fetcher.repoConfig.buildPattern("lin", "x86_64");
 		fetcher.githubRepos = ["daijro/camoufox"];
 		fetcher.getReleases = async () => [
@@ -95,7 +95,9 @@ describe("choosing a browser", () => {
 
 	it("lists only browsers this library can drive", async () => {
 		const pkgman = await import("../../src/camoufox/pkgman.js");
-		served.set("https://api.github.com/repos/daijro/camoufox/releases", [
+		// listAvailableVersions reads the default source.
+		const { repo } = pkgman.RepoConfig.getDefault();
+		served.set(`https://api.github.com/repos/${repo}/releases`, [
 			release("v156.0.1-beta.40", "beta.40", { interface: NEWER }),
 			release("v156.0.1-beta.39", "beta.39", {
 				interface: CONSTRAINTS.INTERFACE,

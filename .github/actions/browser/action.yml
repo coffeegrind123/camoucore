@@ -1,8 +1,8 @@
 name: The newest browser release
 description: >-
   Download and unpack a launcher's newest browser release (Linux x86_64) from
-  its Official repository's GitHub releases, cached by tag. The browser ships
-  first, then the driver: every driver change is tested against the browser a
+  its default browser source's GitHub releases (repos.yml), cached by tag.
+  The browser ships first, then the driver: every driver change is tested against the browser a
   user would get today. The download is rate-capped so a shared line keeps
   headroom; nothing here builds a browser.
 

@@ -137,7 +137,8 @@ async function release(
 
 async function onlyOfficialSource() {
 	const { RepoConfig } = await import("../../src/camoufox/pkgman.js");
-	const official = RepoConfig.getDefault();
+	const official = RepoConfig.findByName("Official");
+	if (!official) throw new Error("repos.yml has no Official source");
 	vi.spyOn(RepoConfig, "loadRepos").mockReturnValue([official]);
 }
 
@@ -190,6 +191,61 @@ it("fetches the paired build with one API call", async () => {
 	expect(process.exitCode ?? 0).toBe(0);
 	expect(apiRequests()).toEqual([`${API}/tags/v156.0.1-beta.33`]);
 	expect(installs).toEqual([["156.0.1-beta.33", true]]);
+});
+
+const FORK_API =
+	"https://api.github.com/repos/coffeegrind123/camoufox-free/releases";
+
+it("fetches the fork release a fork pin names", async () => {
+	// A camoufox-free tag carries -cg.N; its assets keep only version and build.
+	pin = {
+		tag: "v159.0.1-beta.35-cg.19",
+		repo: "coffeegrind123/camoufox-free",
+		repoName: "camoufoxfree",
+		version: "159.0.1",
+		build: "beta.35",
+	};
+	served.set(
+		`${FORK_API}/tags/v159.0.1-beta.35-cg.19`,
+		await release("v159.0.1-beta.35-cg.19", "beta.35", {
+			version: "159.0.1",
+		}),
+	);
+
+	await fetchCommand();
+
+	expect(process.exitCode ?? 0).toBe(0);
+	expect(apiRequests()).toEqual([`${FORK_API}/tags/v159.0.1-beta.35-cg.19`]);
+	expect(installs).toEqual([["159.0.1-beta.35", false]]);
+});
+
+it("fetches a fork tag named explicitly", async () => {
+	served.set(
+		`${FORK_API}/tags/v159.0.1-beta.35-cg.19`,
+		await release("v159.0.1-beta.35-cg.19", "beta.35", {
+			version: "159.0.1",
+		}),
+	);
+
+	await fetchCommand("camoufoxfree/159.0.1-beta.35-cg.19");
+
+	expect(process.exitCode ?? 0).toBe(0);
+	expect(apiRequests()).toEqual([`${FORK_API}/tags/v159.0.1-beta.35-cg.19`]);
+	expect(installs).toEqual([["159.0.1-beta.35", false]]);
+});
+
+it("fetches a bare fork tag from the default source", async () => {
+	served.set(
+		`${FORK_API}/tags/v159.0.1-beta.35-cg.19`,
+		await release("v159.0.1-beta.35-cg.19", "beta.35", {
+			version: "159.0.1",
+		}),
+	);
+
+	await fetchCommand("159.0.1-beta.35-cg.19");
+
+	expect(process.exitCode ?? 0).toBe(0);
+	expect(installs).toEqual([["159.0.1-beta.35", false]]);
 });
 
 it("finds a build without its own tag by syncing", async () => {

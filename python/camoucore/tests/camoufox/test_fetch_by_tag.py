@@ -117,10 +117,57 @@ def test_the_paired_build_is_fetched_with_one_api_call(github, installs, tmp_pat
     assert installs == [("Official", "156.0.1-beta.33", True)]
 
 
+FORK_API = "https://api.github.com/repos/coffeegrind123/camoufox-free/releases"
+
+
+def test_a_fork_pin_fetches_the_fork_release(github, installs, tmp_path):
+    """A camoufox-free tag carries -cg.N; its assets keep only version and build."""
+    served, requested = github
+    (tmp_path / "browser-pin.json").write_text(json.dumps({
+        "tag": "v159.0.1-beta.35-cg.19", "repo": "coffeegrind123/camoufox-free",
+        "repo_name": "CamoufoxFree", "version": "159.0.1", "build": "beta.35",
+    }))
+    served[f"{FORK_API}/tags/v159.0.1-beta.35-cg.19"] = _release(
+        served, "v159.0.1-beta.35-cg.19", "beta.35", version="159.0.1"
+    )
+
+    result = CliRunner().invoke(cli.cli, ["fetch"])
+
+    assert result.exit_code == 0, result.output
+    assert _api_requests(requested) == [f"{FORK_API}/tags/v159.0.1-beta.35-cg.19"]
+    assert installs == [("CamoufoxFree", "159.0.1-beta.35", True)]
+
+
+def test_the_fork_tag_can_be_selected_explicitly(github, installs):
+    served, requested = github
+    served[f"{FORK_API}/tags/v159.0.1-beta.35-cg.19"] = _release(
+        served, "v159.0.1-beta.35-cg.19", "beta.35", version="159.0.1"
+    )
+
+    result = CliRunner().invoke(cli.cli, ["fetch", "camoufoxfree/159.0.1-beta.35-cg.19"])
+
+    assert result.exit_code == 0, result.output
+    assert _api_requests(requested) == [f"{FORK_API}/tags/v159.0.1-beta.35-cg.19"]
+    assert installs == [("CamoufoxFree", "159.0.1-beta.35", False)]
+
+
+def test_a_bare_fork_tag_fetches_from_the_default_source(github, installs):
+    """An unqualified version names the default source, camoufox-free."""
+    served, requested = github
+    served[f"{FORK_API}/tags/v159.0.1-beta.35-cg.19"] = _release(
+        served, "v159.0.1-beta.35-cg.19", "beta.35", version="159.0.1"
+    )
+
+    result = CliRunner().invoke(cli.cli, ["fetch", "159.0.1-beta.35-cg.19"])
+
+    assert result.exit_code == 0, result.output
+    assert installs == [("CamoufoxFree", "159.0.1-beta.35", False)]
+
+
 def test_a_build_without_its_own_tag_is_found_by_syncing(github, installs, monkeypatch):
     """Early alphas were published under other tags (v146-hardware holds 146.0.1-alpha.25)."""
     served, requested = github
-    official = pkgman.RepoConfig.get_default()
+    official = pkgman.RepoConfig.find_by_name("Official")
     monkeypatch.setattr(pkgman.RepoConfig, "load_repos", staticmethod(lambda: [official]))
     served[API] = [_release(served, "v146-hardware", "alpha.25", version="146.0.1")]
 
@@ -132,7 +179,7 @@ def test_a_build_without_its_own_tag_is_found_by_syncing(github, installs, monke
 
 def test_a_build_that_does_not_exist_fails_the_fetch(github, installs, monkeypatch):
     served, _ = github
-    official = pkgman.RepoConfig.get_default()
+    official = pkgman.RepoConfig.find_by_name("Official")
     monkeypatch.setattr(pkgman.RepoConfig, "load_repos", staticmethod(lambda: [official]))
     served[API] = []
 
@@ -160,7 +207,7 @@ def test_a_failed_install_fails_the_fetch(github, installs, monkeypatch):
 
 def test_a_rate_limited_lookup_fails_the_fetch(github, installs, monkeypatch):
     served, _ = github
-    official = pkgman.RepoConfig.get_default()
+    official = pkgman.RepoConfig.find_by_name("Official")
     monkeypatch.setattr(pkgman.RepoConfig, "load_repos", staticmethod(lambda: [official]))
 
     def limited(url, **_kwargs):

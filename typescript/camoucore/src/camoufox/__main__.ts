@@ -627,6 +627,12 @@ program
 		await ensureModel();
 	});
 
+// A camoufox-free release tag adds a release number to the browser's version
+// and build (v159.0.1-beta.35-cg.19), while its assets keep only the version
+// and build (camoufox-159.0.1-beta.35-lin.x86_64.zip): the tag names the
+// release to read, the rest names the build in it.
+const RELEASE_SUFFIX = /-cg\.\d+$/;
+
 async function fetchPublic(
 	config: CamoufoxConfig,
 	version?: string,
@@ -651,6 +657,7 @@ async function fetchPublic(
 		}
 		spec = spec.replace(/^v+/, "");
 		tag = `v${spec}`;
+		spec = spec.replace(RELEASE_SUFFIX, "");
 	} else if (pin) {
 		// This library release pairs with exactly one browser build.
 		repoName = pin.repoName;

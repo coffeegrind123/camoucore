@@ -1,6 +1,8 @@
 # Default configurations
 default:
-  browser: Official
+  # This fork of camoucore drives the camoufox-free browser: an unpinned fetch,
+  # the default channel and the release's browser pin all name this source.
+  browser: CamoufoxFree
 
 # Browser repositories
 browsers:
@@ -18,6 +20,16 @@ browsers:
             min: "beta.19"
             max: "1"
           # Prerelease channel (including "alpha.*" builds) matches all versions
+
+  - repo: coffeegrind123/camoufox-free
+    name: CamoufoxFree
+    pattern: "{name}-{version}-{build}-{os}.{arch}.zip"
+    versions:
+      - python_library:
+          min: "0.5.0"
+          max: "1"
+        # Releases keep the browser's version and build in their assets and
+        # name themselves with a -cg.N suffix on the tag (v159.0.1-beta.35-cg.19).
 
   - repo: coryking/camoufox
     name: CoryKing

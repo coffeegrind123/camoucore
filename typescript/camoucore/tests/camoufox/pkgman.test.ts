@@ -91,8 +91,8 @@ describe("RepoConfig", () => {
 	});
 
 	it("defaults to the repo named in the config", () => {
-		expect(RepoConfig.getDefaultName()).toBe("Official");
-		expect(RepoConfig.getDefault().name).toBe("Official");
+		expect(RepoConfig.getDefaultName()).toBe("CamoufoxFree");
+		expect(RepoConfig.getDefault().repo).toBe("coffeegrind123/camoufox-free");
 	});
 
 	it("builds an asset regex that captures name/version/build", () => {
@@ -109,7 +109,8 @@ describe("RepoConfig", () => {
 	});
 
 	it("applies the stable channel's build floor", () => {
-		const official = RepoConfig.getDefault();
+		const official = RepoConfig.findByName("Official");
+		if (!official) throw new Error("repos.yml has no Official source");
 		// Official pins stable to beta.19+; prerelease is unbounded.
 		expect(official.isVersionSupported(new Version("beta.28"), false)).toBe(
 			true,

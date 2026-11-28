@@ -2,6 +2,7 @@
 CLI package manager for Camoufox
 """
 
+import re
 from collections import Counter
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
@@ -276,6 +277,13 @@ def fetch(version):
     ensure_fpgen_model()
 
 
+# A camoufox-free release tag adds a release number to the browser's version
+# and build (v159.0.1-beta.35-cg.19), while its assets keep only the version
+# and build (camoufox-159.0.1-beta.35-lin.x86_64.zip): the tag names the
+# release to read, the rest names the build in it.
+RELEASE_SUFFIX = re.compile(r"-cg\.\d+$")
+
+
 def _fetch_public(config: dict, version: Optional[str]) -> None:
     pin = None if version else effective_pin(config)
 
@@ -290,6 +298,7 @@ def _fetch_public(config: dict, version: Optional[str]) -> None:
             _fail("Format: version-build, repo/version-build, or repo/channel/version-build")
         spec = spec.lstrip("v")
         tag = f"v{spec}"
+        spec = RELEASE_SUFFIX.sub("", spec)
     elif pin:
         # This library release pairs with exactly one browser build.
         repo_name, spec, tag = pin.repo_name, pin.spec, pin.tag

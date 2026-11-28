@@ -7,13 +7,15 @@ that same browser (browser-pin.json), so the packages fetch, by default, the
 build they were tested with.
 
     scripts/browser-release.py resolve camouwolf [--github-output]
-        The newest release of the launcher's Official repository (repos.yml),
-        prereleases included: tag, repo, version, build, the Linux x86_64
-        asset's URL and the browser binary's name in it. --github-output
-        appends them to $GITHUB_OUTPUT as well.
+        The newest release of the launcher's default browser source (repos.yml
+        `default: browser:`), prereleases included: tag, repo, version, build,
+        the Linux x86_64 asset's URL and the browser binary's name in it.
+        --github-output appends them to $GITHUB_OUTPUT as well.
 
     scripts/browser-release.py stamp camouwolf --repo CamouBrowser/camouwolf --tag v158.0.8127.36-alpha.1
-        Write python/camoucore/src/camoucore/<launcher>/browser-pin.json. The npm
+        Write python/camoucore/src/camoucore/<launcher>/browser-pin.json, naming
+        the default source as the pin's repo_name, so a fetch reads the release
+        from the repository it was tested from. The npm
         package ships the same file (its build copies the Python package's data files).
         A development checkout keeps `{}`: nothing pinned.
 
@@ -44,9 +46,9 @@ LAUNCHERS = tuple(sorted(p.parent.name for p in PACKAGE.glob('*/repos.yml')))
 # The browser binary in a release, for a launcher whose binary is not named
 # after it (a Firefox build ships <name>-bin, for one).
 EXECUTABLES: dict = {"camoufox": "camoufox-bin"}
-# v158.0.8127.36-alpha.1
-TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)$')
-REPO_NAME = 'Official'
+# v158.0.8127.36-alpha.1, or a camoufox-free release v159.0.1-beta.35-cg.19,
+# whose -cg.N numbers the release and is not part of its assets' build.
+TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)(?:-cg\.\d+)?$')
 # launcher: (its copy, under the package; the file in the browser repository)
 SCHEMA = {'camouwolf': ('data/properties.json', 'browser/settings/properties.json')}
 
@@ -55,13 +57,28 @@ def package_dir(launcher: str) -> Path:
     return PACKAGE / launcher
 
 
-def official_repo(launcher: str) -> str:
-    """The first repository of the `name: Official` entry in the launcher's repos.yml."""
+def source_name(launcher: str) -> str:
+    """The launcher's default browser source (repos.yml `default: browser:`).
+
+    The launcher fetches from this source when nothing is pinned, so the driver
+    is tested against, and pinned to, the same one; a pin naming another source
+    would install a browser the release was never tested with.
+    """
+    text = (package_dir(launcher) / 'repos.yml').read_text()
+    match = re.search(r'(?m)^default:\s*\n(?:[ \t]+(?:#.*)?\n)*?[ \t]+browser:\s*(\S+)', text)
+    if not match:
+        sys.exit(f'{launcher}/repos.yml names no default browser source')
+    return match[1]
+
+
+def source_repo(launcher: str) -> str:
+    """The first repository of the launcher's default browser source in its repos.yml."""
+    name = source_name(launcher)
     text = (package_dir(launcher) / 'repos.yml').read_text()
     for block in re.split(r'(?m)^\s*- repo:', text)[1:]:
-        if re.search(rf'(?m)^\s*name:\s*{REPO_NAME}\s*$', block):
+        if re.search(rf'(?m)^\s*name:\s*{re.escape(name)}\s*$', block):
             return block.splitlines()[0].split(',')[0].strip()
-    sys.exit(f'{launcher}/repos.yml has no "{REPO_NAME}" browser repository')
+    sys.exit(f'{launcher}/repos.yml has no "{name}" browser repository')
 
 
 def github(path: str):
@@ -75,7 +92,7 @@ def github(path: str):
 
 
 def resolve(launcher: str) -> dict:
-    repo = official_repo(launcher)
+    repo = source_repo(launcher)
     for release in github(f'repos/{repo}/releases?per_page=30'):
         match = TAG_RE.match(release['tag_name'])
         if release.get('draft') or not match:
@@ -95,7 +112,7 @@ def stamp(launcher: str, repo: str, tag: str) -> Path:
     match = TAG_RE.match(tag)
     if not match:
         sys.exit(f'{tag!r} is not a browser release tag like v158.0.8127.36-alpha.1')
-    pin = {'tag': tag, 'repo': repo, 'repo_name': REPO_NAME, 'version': match['version'],
+    pin = {'tag': tag, 'repo': repo, 'repo_name': source_name(launcher), 'version': match['version'],
            'build': f"{match['prefix']}.{match['n']}"}
     path = package_dir(launcher) / 'browser-pin.json'
     path.write_text(json.dumps(pin, indent=2) + '\n')
@@ -112,7 +129,7 @@ def check_schema(launcher: str, tag: str) -> int:
         print(f'{launcher} ships no copy of its browser\'s config schema: nothing to compare')
         return 0
     ours, theirs = SCHEMA[launcher]
-    repo = official_repo(launcher)
+    repo = source_repo(launcher)
     remote = github(f'repos/{repo}/contents/{theirs}?ref={tag}')['sha']
     local = git_blob_sha(package_dir(launcher) / ours)
     if remote != local:
@@ -149,8 +166,8 @@ def main() -> int:
             with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
                 out.write('\n'.join(lines) + '\n')
     else:
-        if args.repo != official_repo(args.launcher):
-            sys.exit(f'{args.repo} is not the {REPO_NAME} repository of {args.launcher}')
+        if args.repo != source_repo(args.launcher):
+            sys.exit(f'{args.repo} is not the {source_name(args.launcher)} repository of {args.launcher}')
         print(stamp(args.launcher, args.repo, args.tag).read_text(), end='')
     return 0
 
