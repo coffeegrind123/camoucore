@@ -393,6 +393,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `main_world_eval` | `boolean` | `false` | Allow `page.evaluate("mw:...")` and `mw:` init scripts to run in the page's own world. |
 | `allow_addon_new_tab` | `boolean` | `false` | Let addons open tabs. |
 | `enable_cache` | `boolean` | `false` | Keep Firefox's page and request caches. Uses more memory. |
+| `low_bandwidth` | `number` | off | Spend fewer bytes on a proxy billed per byte; each level includes the one before. `1`: a 2 GiB disk cache instead of the 1 GB smart-size ceiling, which a page cannot see. `2`: also Firefox's cellular media preload, no link prefetch and no web fonts, which a page can see (warns). `3`: also blocks images, as `block_images` (and refuses `block_images: false`). Needs `enable_cache: true`. It intercepts no request: a route would make the browser fetch every revisit again. |
 | `pin_cpu_cores` | `boolean` | `false` | Linux and Windows: pin the browser to as many cores as `navigator.hardwareConcurrency` claims. Costs CPU and serializes concurrent launches. |
 | `fingerprint` | fpgen fingerprint object | drawn | Use this fpgen fingerprint instead of drawing one. Warns. |
 | `fingerprint_preset` | `boolean \| object` | `undefined` | Opt into a recorded real-device preset instead of fpgen: `true` picks a random bundled one, an object uses that one. |

@@ -66,8 +66,8 @@
     "examples": [true]
   },
   "block_images": {
-    "default": false,
-    "about": "Block image loading. Warns: some WAFs detect it.",
+    "default": null,
+    "about": "Block image loading. Warns: some WAFs detect it. Null (the default) loads images and lets low_bandwidth=3 block them; false loads them and refuses low_bandwidth=3.",
     "examples": [true]
   },
   "block_webrtc": {
@@ -89,6 +89,11 @@
     "default": false,
     "about": "Keep Firefox's page and request caches. Uses more memory.",
     "examples": [true]
+  },
+  "low_bandwidth": {
+    "default": null,
+    "about": "Spend fewer bytes on a proxy billed per byte. 1: a 2 GiB disk cache. 2: also cellular media preload, no link prefetch and no web fonts (a page can see these; warns). 3: also blocks images. Needs enable_cache.",
+    "examples": [1, 2, 3]
   },
   "main_world_eval": {
     "default": false,

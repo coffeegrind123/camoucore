@@ -114,6 +114,10 @@ export interface LauncherConstants {
 	windowsHwCodecs: string[];
 	windowsUiColors: Record<string, string>;
 	cachePrefs: Record<string, any>;
+	lowBandwidthPrefs: {
+		stock: Record<string, any>;
+		levels: Record<string, any>[];
+	};
 	proxyDohPrefs: Record<string, any>;
 	windowsBehaviourPrefs: Record<string, any>;
 }

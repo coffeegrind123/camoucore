@@ -85,6 +85,59 @@ PASSTHROUGH_SCREEN = '1920x1080x24'
 # Camoufox preferences to cache previous pages and requests
 CACHE_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['cachePrefs']
 
+# low_bandwidth: prefs per level for a connection billed per byte, and the stock value of each
+# (StaticPrefList.yaml, all.js, HTMLMediaElement.cpp GetPreloadDefault/GetPreloadDefaultAuto).
+# Level 1 changes nothing a page can see: a 2 GiB disk cache instead of the 1 GB smart-size
+# ceiling. Level 2 takes the media preload Firefox itself uses on a cellular connection and
+# drops prefetch and web fonts; level 3 also blocks images. No level intercepts requests: a Playwright
+# route makes Juggler set INHIBIT_CACHING on the context (TargetRegistry.js setCacheDisabled),
+# so every revisit would be downloaded again through the metered connection.
+LOW_BANDWIDTH_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['lowBandwidthPrefs']
+LOW_BANDWIDTH_MAX = len(LOW_BANDWIDTH_PREFS['levels']) + 1
+
+
+def low_bandwidth_level(value: Any) -> int:
+    """0 for off, else the level; refuses anything that is not None, False or an int level."""
+    if value is None or value is False:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= LOW_BANDWIDTH_MAX:
+        raise ValueError(f'low_bandwidth must be 0 to {LOW_BANDWIDTH_MAX}, got {value!r}.')
+    return value
+
+
+def low_bandwidth_prefs(level: int) -> Dict[str, Any]:
+    """Every pref the mode owns, at stock when the level does not change it. The launch
+    writes only the changed ones, and stock only to clear a persistent profile's old value."""
+    prefs = dict(LOW_BANDWIDTH_PREFS['stock'])
+    for step in LOW_BANDWIDTH_PREFS['levels'][:level]:
+        prefs.update(step)
+    return prefs
+
+
+def apply_low_bandwidth(
+    low_bandwidth: Any,
+    enable_cache: Optional[bool],
+    block_images: Optional[bool],
+    firefox_user_prefs: Dict[str, Any],
+    profile_dir: Optional[str],
+    i_know_what_im_doing: Optional[bool],
+) -> Optional[bool]:
+    """Write low_bandwidth's prefs by the toggle rule (set_toggle_pref) and return
+    block_images as the level leaves it: level 3 blocks images."""
+    level = low_bandwidth_level(low_bandwidth)
+    if level and not enable_cache:
+        raise ValueError('low_bandwidth needs enable_cache=True: revisited pages from the disk cache are most of what it saves.')
+    if level >= 3:
+        if block_images is False:
+            raise ValueError('low_bandwidth=3 blocks images; it cannot be combined with block_images=False.')
+        block_images = True
+    if level >= 2:
+        LeakWarning.warn(WARNINGS_DATA['low_bandwidth'], i_know_what_im_doing)
+    prefs = low_bandwidth_prefs(level)
+    for pref, stock in LOW_BANDWIDTH_PREFS['stock'].items():
+        set_toggle_pref(firefox_user_prefs, pref, prefs[pref] != stock, stock, prefs[pref], profile_dir)
+    return block_images
+
 # target_os -> the webcompat add-on's platform names (appConstants.js getPlatform).
 WEBCOMPAT_PLATFORMS: Dict[str, str] = {'win': 'windows', 'mac': 'mac', 'lin': 'linux'}
 
@@ -1839,6 +1892,7 @@ def _passthrough_options(
     block_webgl: Optional[bool],
     disable_coop: Optional[bool],
     enable_cache: Optional[bool],
+    low_bandwidth: Optional[int],
     i_know_what_im_doing: bool,
     debug: Optional[bool],
     launch_options: Dict[str, Any],
@@ -1863,6 +1917,8 @@ def _passthrough_options(
     if allow_addon_new_tab:
         config['allowAddonNewtab'] = True
 
+    block_images = apply_low_bandwidth(low_bandwidth, enable_cache, block_images, firefox_user_prefs,
+                                       launch_options.get('user_data_dir'), i_know_what_im_doing)
     if block_images:
         LeakWarning.warn(WARNINGS_DATA['block_images'], i_know_what_im_doing)
     if disable_coop:
@@ -1944,6 +2000,7 @@ def launch_options(
     proxy_dns: Optional[Literal["doh", "exit"]] = None,
     proxy_optimistic_data: Optional[bool] = None,
     enable_cache: Optional[bool] = None,
+    low_bandwidth: Optional[int] = None,
     args: Optional[List[str]] = None,
     env: Optional[Dict[str, Union[str, float, bool]]] = None,
     i_know_what_im_doing: Optional[bool] = None,
@@ -2051,6 +2108,10 @@ def launch_options(
             them every HTTPS connection hangs. See docs/proxy-dns.md.
         enable_cache (Optional[bool]):
             Cache previous pages, requests, etc (uses more memory).
+        low_bandwidth (Optional[int]):
+            Spend fewer bytes on a metered connection. 1: a 2 GiB disk cache. 2: also cellular
+            media preload, no prefetch and no web fonts (warns: detectable). 3: also blocks
+            images, as block_images. Needs enable_cache=True. Default: off.
         args (Optional[List[str]]):
             Arguments to pass to the browser.
         env (Optional[Dict[str, Union[str, float, bool]]]):
@@ -2204,7 +2265,8 @@ def launch_options(
             user_pref_keys=_user_pref_keys, env=env, args=args, headless=headless, humanize=humanize,
             main_world_eval=main_world_eval, allow_addon_new_tab=allow_addon_new_tab,
             block_images=block_images, block_webrtc=block_webrtc, block_webgl=block_webgl,
-            disable_coop=disable_coop, enable_cache=enable_cache, i_know_what_im_doing=i_know_what_im_doing,
+            disable_coop=disable_coop, enable_cache=enable_cache, low_bandwidth=low_bandwidth,
+            i_know_what_im_doing=i_know_what_im_doing,
             debug=debug, launch_options=launch_options,
         )
 
@@ -2860,6 +2922,8 @@ def launch_options(
 
     # Fresh profiles get a toggle's pref only when on. A persistent profile
     # may need the stock value written once to clear an earlier toggled value.
+    block_images = apply_low_bandwidth(low_bandwidth, enable_cache, block_images, firefox_user_prefs,
+                                       launch_options.get('user_data_dir'), i_know_what_im_doing)
     if block_images:
         LeakWarning.warn(WARNINGS_DATA['block_images'], i_know_what_im_doing)
     if disable_coop:

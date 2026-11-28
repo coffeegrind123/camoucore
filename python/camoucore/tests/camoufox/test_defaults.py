@@ -72,7 +72,7 @@ def test_launch_options_takes_the_defaults(user_file, monkeypatch):
     assert seen['headless'] is True
 
 
-@pytest.mark.parametrize('content', [{'no_such_option': 1}, {'block_images': 'yes'}])
+@pytest.mark.parametrize('content', [{'no_such_option': 1}, {'block_webrtc': 'yes'}])
 def test_a_wrong_users_file_raises(user_file, content):
     user_file.write_text(json.dumps(content))
     with pytest.raises(ValueError):
