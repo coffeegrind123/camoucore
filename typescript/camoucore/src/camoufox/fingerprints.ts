@@ -2030,6 +2030,9 @@ export function targetOsFromPlatform(plat: string): SupportedOS {
  *   a preset's GPU; otherwise the GPU is drawn.
  * @param screen_bound A bound on the drawn screen (screenFloor: one that holds
  *   the window the context's pages report). A preset keeps its own.
+ * @param launch_cores The launch's navigator.hardwareConcurrency (launchCores
+ *   in utils). A page can count the cores with workers whatever the context
+ *   claims (fixHardwareConcurrency), so a context reports the launch's.
  */
 export function generateContextFingerprint({
 	preset,
@@ -2041,6 +2044,7 @@ export function generateContextFingerprint({
 	config_overrides,
 	webgl_config,
 	screen_bound,
+	launch_cores,
 }: {
 	preset?: Preset | null;
 	os?: string | null;
@@ -2051,7 +2055,15 @@ export function generateContextFingerprint({
 	config_overrides?: Config | null;
 	webgl_config?: [string, string] | null;
 	screen_bound?: Screen | null;
+	launch_cores?: number | null;
 } = {}): ContextFingerprint {
+	// Only a real count counts: a missing value leaves the draw.
+	const launchCores =
+		typeof launch_cores === "number" &&
+		Number.isInteger(launch_cores) &&
+		launch_cores > 0
+			? launch_cores
+			: null;
 	let config: Config;
 	let nav: Record<string, any>;
 	let screen: Record<string, any>;
@@ -2067,6 +2079,10 @@ export function generateContextFingerprint({
 		const p = preset as Preset;
 		config = fromPreset(p, ff_version);
 		nav = p.navigator ?? {};
+		if (launchCores) {
+			config["navigator.hardwareConcurrency"] = launchCores;
+			nav = { ...nav, hardwareConcurrency: launchCores };
+		}
 		screen = p.screen ?? {};
 		webgl = p.webgl ?? {};
 		resolvedPreset = p;
@@ -2100,6 +2116,8 @@ export function generateContextFingerprint({
 		// read from the platform, drew Windows fonts and voices as well.
 		if (pyStr(get(config, "navigator.userAgent", "")).includes("Linux"))
 			fixNavigatorArch(config, "lin");
+		// Before the seeded draws: the seed hashes the core count.
+		if (launchCores) config["navigator.hardwareConcurrency"] = launchCores;
 
 		// A fresh identity: every seeded draw below gets its own salt.
 		const salt = identitySalt();

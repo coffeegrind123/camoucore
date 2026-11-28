@@ -1432,6 +1432,30 @@ const WINDOW_DIM_KEYS = [
 ];
 
 /** The CAMOU_CONFIG chunks of a set of launch options, reassembled in order. */
+/**
+ * The navigator.hardwareConcurrency these launch options report, if any. One
+ * process has one core count, which a page measures with workers whatever a
+ * context claims (fixHardwareConcurrency), so NewContext reports it too.
+ */
+export function launchCores(fromOptions: Record<string, any>): number | null {
+	const blob = camouConfigBlob(fromOptions);
+	let config: unknown;
+	try {
+		config = blob ? JSON.parse(blob) : {};
+	} catch (error) {
+		if (error instanceof SyntaxError) return null;
+		throw error;
+	}
+	if (typeof config !== "object" || config === null || Array.isArray(config))
+		return null;
+	const cores = (config as Record<string, unknown>)[
+		"navigator.hardwareConcurrency"
+	];
+	return typeof cores === "number" && Number.isInteger(cores) && cores > 0
+		? cores
+		: null;
+}
+
 export function camouConfigBlob(fromOptions: Record<string, any>): string {
 	const env: Record<string, any> = fromOptions.env ?? {};
 	return Object.entries(env)

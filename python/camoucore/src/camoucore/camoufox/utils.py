@@ -999,6 +999,21 @@ def _camou_config_blob(from_options: Dict[str, Any]) -> str:
     return ''.join(v for _, v in sorted(chunks))
 
 
+def launch_cores(from_options: Dict[str, Any]) -> Optional[int]:
+    """The navigator.hardwareConcurrency these launch options report, if any.
+
+    One process has one core count, which a page measures with workers whatever
+    a context claims (fix_hardware_concurrency), so NewContext reports it too.
+    """
+    blob = _camou_config_blob(from_options)
+    try:
+        config = orjson.loads(blob) if blob else {}
+    except orjson.JSONDecodeError:
+        return None
+    cores = config.get('navigator.hardwareConcurrency') if isinstance(config, dict) else None
+    return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
+
+
 def launch_os(from_options: Dict[str, Any]) -> str:
     """The OS ('macos', 'windows' or 'linux') of the identity these launch
     options claim, the host's when they claim no user agent."""
@@ -1642,6 +1657,12 @@ def new_context_options(
     # The identity's no_viewport is a default: a viewport the caller asks for wins.
     if context_kwargs.get('viewport') and 'no_viewport' not in context_kwargs:
         opts.pop('no_viewport', None)
+    # And so is its viewport: an explicit no_viewport beats it, and Playwright
+    # rejects a device_scale_factor without a viewport.
+    if context_kwargs.get('no_viewport'):
+        for key in ('viewport', 'device_scale_factor'):
+            if key not in context_kwargs:
+                opts.pop(key, None)
     if proxy:
         opts['proxy'] = proxy
     if geolocation:

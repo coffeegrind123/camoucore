@@ -24,6 +24,7 @@ from .utils import (
     context_identity,
     hand_over_context_geometry,
     host_identity,
+    launch_cores,
     launch_geometry,
     launch_options,
     launch_os,
@@ -204,6 +205,7 @@ def _launch(
             browser, no_viewport_default, launch_geometry(from_options), launch_proxy=bool(from_options.get('proxy'))
         )
         browser._camoufox_host_identity = identity
+        browser._camoufox_launch_cores = launch_cores(from_options)
         browser._camoufox_passthrough = passthrough
         return sync_attach_vd(browser, virtual_display), launch_os(from_options)
     finally:
@@ -268,6 +270,7 @@ def NewContext(
     fp = generate_context_fingerprint(
         preset=preset, os=os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
         screen_bound=context_screen_bound(browser, os, context_kwargs),
+        launch_cores=getattr(browser, '_camoufox_launch_cores', None),
     )
 
     # A browser launched elsewhere takes SOCKS5 credentials too, and its

@@ -113,7 +113,8 @@ not a `Browser`.
 fonts, voices, timezone, WebRTC IP), applied through
 `add_init_script` before any page script runs. A context's GPU brings its own
 WebGL parameters, extensions and shader precisions, which the camoufox-free
-browser answers in that context alone.
+browser answers in that context alone. Every context reports the launch's
+core count: one process has one, and a page can count it with workers.
 
 ```python
 from camoufox.sync_api import Camoufox, NewContext

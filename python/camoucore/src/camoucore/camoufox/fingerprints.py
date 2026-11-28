@@ -1801,6 +1801,7 @@ def generate_context_fingerprint(
     config_overrides: Optional[Dict[str, Any]] = None,
     webgl_config: Optional[Tuple[str, str]] = None,
     screen_bound: Optional[Screen] = None,
+    launch_cores: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Generate fingerprint values for a single per-context identity.
@@ -1822,7 +1823,15 @@ def generate_context_fingerprint(
             preset's GPU; otherwise the GPU is drawn.
         screen_bound: A bound on the drawn screen (screen_floor: one that holds the
             window the context's pages report). A preset keeps its own.
+        launch_cores: The launch's navigator.hardwareConcurrency (launch_cores in
+            utils). A page can count the cores with workers whatever the
+            context claims (fix_hardware_concurrency), so a context reports the
+            launch's.
     """
+    # Only a real count counts: a mock or a missing value leaves the draw.
+    if not (isinstance(launch_cores, int) and not isinstance(launch_cores, bool) and launch_cores > 0):
+        launch_cores = None
+
     def _target_os(current: Dict[str, Any]) -> str:
         return OS_KEYS.get(os or '') or OS_KEYS[platform_to_os(current.get('navigator.platform', ''))]
 
@@ -1830,6 +1839,9 @@ def generate_context_fingerprint(
         # Use real fingerprint preset
         config = from_preset(preset, ff_version)
         nav = preset.get('navigator', {})
+        if launch_cores:
+            config['navigator.hardwareConcurrency'] = launch_cores
+            nav = {**nav, 'hardwareConcurrency': launch_cores}
         screen = preset.get('screen', {})
         webgl = preset.get('webgl', {})
         # The preset names its GPU; the context also needs that GPU's recorded
@@ -1854,6 +1866,9 @@ def generate_context_fingerprint(
         # is read from the platform, drew Windows fonts and voices as well.
         if 'Linux' in str(config.get('navigator.userAgent', '')):
             fix_navigator_arch(config, 'lin')
+        # Before the seeded draws: the seed hashes the core count.
+        if launch_cores:
+            config['navigator.hardwareConcurrency'] = launch_cores
 
         # A fresh identity: every seeded draw below gets its own salt.
         _salt = identity_salt()

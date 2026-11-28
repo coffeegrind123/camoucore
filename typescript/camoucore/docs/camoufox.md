@@ -102,7 +102,8 @@ await context.close();
 fonts, voices, timezone, WebRTC IP), applied through
 `addInitScript` before any page script runs. A context's GPU brings its own
 WebGL parameters, extensions and shader precisions, which the camoufox-free
-browser answers in that context alone.
+browser answers in that context alone. Every context reports the launch's
+core count: one process has one, and a page can count it with workers.
 
 ```javascript
 import { Camoufox, NewContext } from "camoufox";
