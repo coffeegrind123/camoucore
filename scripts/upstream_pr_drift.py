@@ -82,8 +82,13 @@ def main(argv=None) -> int:
     parser.add_argument("--show", type=int, default=8, help="missing lines to print per direction")
     args = parser.parse_args(argv)
 
+    prs = list(merged_prs(args.author, args.since))
+    if not prs:
+        print(f"no merged pull requests by {args.author} in {UPSTREAM}")
+        return 0
+    # Reading both trees takes minutes, so only once there is something to check.
     ours, theirs = tree_lines("origin/main"), tree_lines("up/main")
-    for pr in merged_prs(args.author, args.since):
+    for pr in prs:
         number, merge = pr["number"], pr["mergeCommit"]["oid"]
         upstream_form = content_lines(git("diff", f"{merge}^1", merge))
         git("fetch", "-q", "up", f"pull/{number}/head:refs/remotes/up/pr/{number}")
