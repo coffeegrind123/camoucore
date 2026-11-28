@@ -178,6 +178,12 @@ with its commits; anything not listed is upstream's.
   the driver. A dict still runs myuri or raw engines in the driver, so code that
   relied on `True` meaning myuri passes `{}`.
   ([d13d716](https://github.com/coffeegrind123/camoucore/commit/d13d71679cc00dc0f0a9970d7823a253d6a32cfc); from [529a730](https://github.com/coffeegrind123/camoufox-free/commit/529a730125862d65dd6085e05c398ae9bd2aabb4))
+- **myuri's cursory is pinned exactly.** Upstream pins `myuri` to one release,
+  but myuri takes any `cursory` 2.x (PyPI) and `cursory-js` ^2.1.0 (npm), so a
+  new cursory release would reach users unreviewed. Both are pinned to 2.1.0,
+  the release read for network access, telemetry and feature gating (none
+  found). ([bddb3b9](https://github.com/coffeegrind123/camoucore/commit/bddb3b9d90443c5568628e1e39cd1d52e9ef1573); from
+  [6d6892e](https://github.com/coffeegrind123/camoufox-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
 
 ### Build, releases and defaults
 
