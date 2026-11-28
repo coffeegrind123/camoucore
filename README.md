@@ -157,17 +157,26 @@ with its commits; anything not listed is upstream's.
 - **No releases from this fork's workflow.** The release workflow is disabled
   here and no `v*` tag is pushed; the camoufox-free wrapper pins this fork by
   commit. CI (`tests.yml`) runs on every push to `main`.
+- **The fork's maintenance process.** `AGENTS.md` carries camoufox-free's fork
+  and upstream review (upstream commits reviewed line by line before a sync,
+  forks and closed upstream pull requests scanned, verdicts and a ledger) and
+  its professionalism rules, `CONTRIBUTING.md` and the pull request template
+  follow, and `scripts/upstream_pr_drift.py` is camoufox-free's drift check
+  pointed at this repository's upstream.
 
 ## Maintenance
 
-- **Upstream syncs** are reviewed line by line before they are merged: anything
-  that adds a network call or telemetry, removes or weakens what the
-  camoufox-free browser relies on, or flips a default toward detectability is
-  not taken as is, and the sync notes say what was kept.
-- **This list is rebuilt from evidence** after every upstream sync and every
-  port: `git log up/main..origin/main` lists the candidates, and an item leaves
-  the list only when upstream carries the same behaviour.
-- [AGENTS.md](AGENTS.md) has the rules for changing anything here.
+- [Fork and upstream review](AGENTS.md#fork-and-upstream-review) defines how
+  upstream commits, forks of camoucore and closed upstream pull requests are
+  inventoried, measured and accepted or rejected, and how this fork's own
+  merged upstream pull requests are checked for drift
+  (`python3 scripts/upstream_pr_drift.py`).
+- [Professionalism](AGENTS.md#professionalism) sets when this list is rebuilt
+  from evidence: after every upstream sync, whenever one of this fork's
+  upstream pull requests changes state, and before every camoufox-free
+  release.
+- [CONTRIBUTING.md](CONTRIBUTING.md) has the pull request rules, and
+  [AGENTS.md](AGENTS.md) the rules for changing anything here.
 
 ## About CamouCore
 The browser drivers of the Camou browsers, as one package per registry:
