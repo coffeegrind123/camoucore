@@ -1932,6 +1932,8 @@ export interface LaunchOptions {
 	chrome_version?: number;
 	/** Camoufox's option; throws NotImplementedError naming chrome_version. */
 	ff_version?: number;
+	/** Camoufox's option; true throws NotImplementedError. */
+	gpu_passthrough?: boolean;
 	/** Whether to run Chromium's own headless mode. Defaults to false. */
 	headless?: boolean | null;
 	/** Accepted for Camoufox compatibility; nothing to switch on. */
@@ -2371,6 +2373,7 @@ async function buildLaunchOptions({
 	fingerprint_preset,
 	chrome_version,
 	ff_version,
+	gpu_passthrough,
 	headless,
 	main_world_eval: _main_world_eval,
 	allow_addon_new_tab,
@@ -2412,6 +2415,7 @@ async function buildLaunchOptions({
 			allow_os_mismatch,
 			ff_version,
 			chrome_version,
+			gpu_passthrough,
 		});
 	}
 
@@ -2425,6 +2429,11 @@ async function buildLaunchOptions({
 	if (ff_version !== undefined && ff_version !== null) {
 		throw new NotImplementedError(
 			"ff_version is Camoufox's option. Use chrome_version (a Chromium milestone).",
+		);
+	}
+	if (gpu_passthrough) {
+		throw new NotImplementedError(
+			"gpu_passthrough is Camoufox's option: Camouwolf has no passed-through GPU mode.",
 		);
 	}
 	if (fingerprint_preset === true) {

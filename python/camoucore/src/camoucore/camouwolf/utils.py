@@ -1566,6 +1566,7 @@ def launch_options(
     fingerprint_preset: Optional[Union[bool, Dict[str, Any]]] = None,
     chrome_version: Optional[int] = None,
     ff_version: Optional[int] = None,
+    gpu_passthrough: Optional[bool] = None,
     headless: Optional[bool] = None,
     main_world_eval: Optional[bool] = None,
     allow_addon_new_tab: Optional[bool] = None,
@@ -1667,6 +1668,8 @@ def launch_options(
             one disagrees with what the binary can do, and warns.
         ff_version (Optional[int]):
             Camoufox's option; raises NotImplementedError naming chrome_version.
+        gpu_passthrough (Optional[bool]):
+            Camoufox's option; True raises NotImplementedError.
         headless (Optional[bool]):
             Whether to run Chromium's own headless mode. Defaults to False.
             On Linux, passing headless='virtual' to Camouwolf, AsyncCamouwolf or
@@ -1759,6 +1762,8 @@ def launch_options(
         )
     if ff_version is not None:
         raise NotImplementedError("ff_version is Camoufox's option. Use chrome_version (a Chromium milestone).")
+    if gpu_passthrough:
+        raise NotImplementedError("gpu_passthrough is Camoufox's option: Camouwolf has no passed-through GPU mode.")
     if fingerprint_preset is True:
         raise ValueError(
             'fingerprint_preset=True picks a bundled preset, and Camouwolf bundles none: Camoufox\'s '

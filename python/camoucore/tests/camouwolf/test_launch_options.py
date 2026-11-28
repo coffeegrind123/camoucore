@@ -589,6 +589,7 @@ def test_fetching_the_default_addon_verifies_and_unpacks_it(tmp_path, monkeypatc
 @pytest.mark.parametrize('option, value, names', [
     ('firefox_user_prefs', {'a.b': 1}, 'chromium_prefs'),
     ('ff_version', 150, 'chrome_version'),
+    ('gpu_passthrough', True, "Camoufox's option"),
 ])
 def test_an_option_that_is_not_implemented_says_so(options, option, value, names):
     with pytest.raises(NotImplementedError, match=names):
