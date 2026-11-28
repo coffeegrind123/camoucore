@@ -85,7 +85,12 @@ import {
 	setWebgpu,
 	WINDOWS_WEBGPU_LIMITS,
 } from "./host_rendering.js";
-import { type HumanizeSetting, normalize } from "./humanize.js";
+import {
+	drivenChannels,
+	type HumanizeSetting,
+	inBrowser,
+	normalize,
+} from "./humanize.js";
 import {
 	proxyAuthEnv,
 	proxyAuthInitScript,
@@ -185,6 +190,10 @@ const OS_NAMES = { win: "windows", mac: "macos", lin: "linux" } as const;
 export type OsName = (typeof OS_NAMES)[TargetOS];
 
 // Camoufox preferences to cache previous pages and requests
+/** The cursor path generators the camoufox-free browser's Juggler has
+ * (browser/additions/juggler/input/CursorTrajectory.js there). */
+export const HUMANIZE_ENGINES = ["cursory", "mousecrack"] as const;
+
 export const CACHE_PREFS: Record<string, any> = LAUNCHER_CONSTANTS.cachePrefs;
 
 // low_bandwidth: prefs per level for a connection billed per byte, and the stock value of each
@@ -2500,8 +2509,12 @@ export interface LaunchOptions {
 	geoip?: string | boolean;
 	/** Name of the GeoIP database to use (e.g. "GeoIP AIO by daijro"). */
 	geoip_db?: string;
-	/** Driver-side humanization per channel, `{ mouse, keyboard, scroll, seed }` of myuri() or raw(); `true` is myuri() on every channel, and a channel the object omits is myuri(). The browser never humanizes input itself. */
+	/** Humanize input. `true`, or the MAX duration in seconds of a cursor move, runs the browser's own engine (recorded human paths, entry from the toolbar, presses and wheel notches paced as a person's). An object `{ mouse, keyboard, scroll, seed }` of myuri() or raw() runs engines in the driver instead, per channel (a channel the object omits is myuri()), and the browser then adds no pacing of its own. */
 	humanize?: HumanizeSetting;
+	/** The generator behind the browser's engine (`humanize: true`): "cursory" (the default) replays recorded
+	 * human movements; "mousecrack" synthesizes them with a network trained on
+	 * recordings. */
+	humanize_engine?: string;
 	/** Locale(s) to use. The first listed locale is used for the Intl API. */
 	locale?: string | string[];
 	/** List of Firefox addons to use (paths to extracted addons). */
@@ -2633,6 +2646,7 @@ async function buildLaunchOptions({
 	geoip,
 	geoip_db,
 	humanize,
+	humanize_engine,
 	locale,
 	addons,
 	fonts,
@@ -3445,9 +3459,34 @@ async function buildLaunchOptions({
 	// context's list names them, and they are too many to list in voices:pool.
 	setInto(config, "voices:pool:speechd", voicePoolSpeechd());
 
-	// humanize runs in the driver (_humanize_playwright.ts): checked here, and
-	// nothing about it reaches the browser's config.
+	// Pass the humanize option. true or a number is the browser's engine; an
+	// object runs engines in the driver (_humanize_playwright.ts), and the
+	// browser is told only that something there plans the input, so it adds no
+	// pacing of its own.
 	normalize(humanize);
+	if (humanize_engine !== undefined && humanize_engine !== null) {
+		if (!(HUMANIZE_ENGINES as readonly string[]).includes(humanize_engine)) {
+			throw new ValueError(
+				`humanize_engine must be one of (${HUMANIZE_ENGINES.map((e) => `'${e}'`).join(", ")}), not '${humanize_engine}'`,
+			);
+		}
+		if (!inBrowser(humanize)) {
+			throw new ValueError(
+				"humanize_engine chooses how the browser's engine moves the cursor; set humanize=True too",
+			);
+		}
+		setInto(config, "humanize:engine", humanize_engine);
+	}
+	if (inBrowser(humanize)) {
+		setInto(config, "humanize", true);
+		// float(humanize): MaskConfig expects maxTime to be a JSON number with a
+		// floating-point representation.
+		if (typeof humanize === "number") {
+			setInto(config, "humanize:maxTime", new PyFloat(humanize));
+		}
+	} else if (drivenChannels(humanize).length) {
+		setInto(config, "humanize:driver", true);
+	}
 
 	// Enable the main world context creation
 	if (main_world_eval) {

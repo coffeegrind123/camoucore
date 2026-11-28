@@ -93,3 +93,9 @@ def test_low_bandwidth_still_applies():
     assert prefs['permissions.default.image'] == 2
     with pytest.raises(ValueError, match='enable_cache'):
         passthrough(low_bandwidth=1, i_know_what_im_doing=True)
+
+
+def test_humanize_true_is_still_the_browsers_engine():
+    # A switch, not an identity: the browser's own engine plans the input.
+    options = passthrough(humanize=2, humanize_engine='mousecrack', i_know_what_im_doing=True)
+    assert config_of(options) == {'humanize': True, 'humanize:maxTime': 2.0, 'humanize:engine': 'mousecrack'}

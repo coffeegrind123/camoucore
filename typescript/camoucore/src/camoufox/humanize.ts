@@ -1,10 +1,11 @@
 /**
- * Per-channel humanized input, run by the driver, never by the browser.
- * The TypeScript twin of python/camoucore/src/camoucore/camoufox/humanize.py.
+ * Humanized input: the browser's own engine, or per-channel engines run by
+ * the driver. The TypeScript twin of python/camoucore/src/camoucore/camoufox/humanize.py.
  *
  *     import { Camoufox, myuri, raw } from "camoufox";
  *
- *     await Camoufox({ humanize: true });          // myuri on every channel
+ *     await Camoufox({ humanize: true });          // the browser's engine
+ *     await Camoufox({ humanize: 2 });             // the same, moves up to 2 s
  *     await Camoufox({
  *       humanize: {
  *         mouse: myuri({ move: myMove }),
@@ -14,7 +15,13 @@
  *       },
  *     });
  *
- * The browser has no humanization of its own: each Playwright input call
+ * `humanize: true` (or a number, the longest move in seconds) is the camoufox-free
+ * browser's own engine: Juggler plans each move from where the cursor is, enters
+ * a page from the toolbar, leaves it where a curve crosses the edge, and paces
+ * presses and wheel notches as a person's. Nothing runs in the driver.
+ *
+ * An object runs engines in the driver instead, per channel. The browser then
+ * adds no pacing of its own (`humanize:driver`): each Playwright input call
  * reaches the page as the one native-looking event it asks for, when it is
  * sent (docs/input-dispatch.md). A channel (mouse, keyboard, scroll) is one of
  *
@@ -28,10 +35,10 @@
  *
  * `myuri(parts)` replaces any of myuri's parts on its channel with a function
  * of yours; the rest stay myuri's (_humanize_playwright.ts). `humanize` may be
- * null / false (every channel raw), true (every channel myuri), or an object
- * per channel plus an optional `seed` and `settings`; an omitted channel is
- * myuri. `settings` are myuri's (its README lists each one), and the seed draws
- * one person around them. Nothing about it reaches the browser's config.
+ * null / false (nothing humanized), true or a number (the browser's engine),
+ * or an object per channel plus an optional `seed` and `settings`; an omitted
+ * channel is myuri. `settings` are myuri's (its README lists each one), and the
+ * seed draws one person around them.
  */
 
 import {
@@ -98,6 +105,7 @@ export interface Engine {
 
 export type HumanizeSetting =
 	| boolean
+	| number
 	| Record<string, unknown>
 	| null
 	| undefined;
@@ -141,8 +149,8 @@ export function myuri(options: MyuriOptions = {}): Engine {
 export const cursory = myuri;
 
 const IN_BROWSER =
-	"the browser does not humanize input: each Playwright call is one event. " +
-	"Pass True, or myuri() or raw() per channel (camoufox.humanize)";
+	"pass true or a number of seconds for the browser's engine, " +
+	"or myuri() or raw() per channel (camoufox.humanize)";
 
 function asEngine(channel: Channel, value: unknown): Engine {
 	const entry = value as Partial<Engine> | null;
@@ -172,6 +180,13 @@ function asEngine(channel: Channel, value: unknown): Engine {
 	return engine;
 }
 
+/** Whether `humanize` asks for the browser's own engine (true or a number). */
+export function inBrowser(humanize: unknown): boolean {
+	if (typeof humanize === "boolean") return humanize;
+	// 0 is falsy, so it has always meant off.
+	return typeof humanize === "number" && humanize !== 0;
+}
+
 /** A checked `humanize` setting. */
 export interface Humanize {
 	engines: Record<Channel, Engine>;
@@ -191,9 +206,21 @@ export function normalize(humanize: unknown): Humanize {
 		>,
 		settings: {},
 	});
-	if (humanize === null || humanize === undefined || humanize === false)
+	if (
+		humanize === null ||
+		humanize === undefined ||
+		humanize === false ||
+		humanize === 0
+	)
 		return every(raw);
-	if (humanize === true) return every(myuri);
+	if (inBrowser(humanize)) {
+		if ((humanize as number) < 0)
+			throw new ValueError(
+				`humanize=${pyRepr(humanize)}: the longest move must be a positive number of seconds`,
+			);
+		// The browser plans it; the driver sends Playwright's calls as they are.
+		return every(raw);
+	}
 	if (typeof humanize !== "object" || Array.isArray(humanize))
 		throw new ValueError(`humanize=${pyRepr(humanize)}: ${IN_BROWSER}`);
 	const setting = humanize as Record<string, unknown>;

@@ -5,8 +5,9 @@
  *
  * One session is one launch, so one identity. Nothing is pooled behind a
  * session id: two tasks sharing a browser would share its fingerprint and its
- * cookies. Input goes through the launcher's `humanize` engines, which plan the
- * pointer paths, key timing and scrolling in this process.
+ * cookies. Input goes through the launcher's `humanize` setting, whose engines
+ * plan the pointer paths, key timing and scrolling: in this process, or in the
+ * browser where the launcher's `true` is the browser's own engine.
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";

@@ -331,11 +331,17 @@ scenario('proxy_localhost', fingerprint=FP['linux'], os='linux', proxy={'server'
 scenario('proxy_manual_geolocation', fingerprint=FP['linux'], os='linux', proxy={'server': 'socks5://1.2.3.4:1080'},
          config={'geolocation:latitude': 10.5, 'geolocation:longitude': 20.25})
 
-# humanize: True (myuri) and False launch alike; the browser itself never humanizes, so a number is refused
+# humanize: True or a number is the browser's engine (humanize, humanize:maxTime, humanize:engine);
+# a dict runs the driver's engines and sends humanize:driver
 scenario('humanize_true', fingerprint=FP['linux'], os='linux', humanize=True)
 scenario('humanize_float', fingerprint=FP['linux'], os='linux', humanize=1.5)
 scenario('humanize_int', fingerprint=FP['linux'], os='linux', humanize=2)
 scenario('humanize_false', fingerprint=FP['linux'], os='linux', humanize=False)
+scenario('humanize_engine', fingerprint=FP['linux'], os='linux', humanize=True, humanize_engine='mousecrack')
+scenario('humanize_engine_unknown', fingerprint=FP['linux'], os='linux', humanize=True, humanize_engine='bezier')
+scenario('humanize_engine_without_humanize', fingerprint=FP['linux'], os='linux', humanize_engine='mousecrack')
+scenario('humanize_negative', fingerprint=FP['linux'], os='linux', humanize=-1.5)
+scenario('humanize_driver', fingerprint=FP['linux'], os='linux', humanize={'scroll': {'engine': 'raw', 'options': {}}})
 
 # block_* and friends
 scenario('block_all', fingerprint=FP['windows'], os='windows', block_images=True, block_webrtc=True,

@@ -273,12 +273,14 @@ window size is spoofed, and to the host's own color scheme and motion settings.
 
 ### Human input
 
-The browser does not humanize input: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](../docs/humanize.md)). Humanization belongs to the driver. The `humanize` option picks an engine per channel, run in your own process:
+`humanize: true` (or a number, the longest cursor move in seconds) is the camoufox-free browser's own engine: Juggler plans each move from where the cursor is (Cursory, or mousecrack with `humanize_engine`), enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's. Nothing runs in the driver.
+
+An object runs engines in the driver instead, per channel, in your own process. The browser then adds no pacing of its own: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](../docs/humanize.md)).
 
 ```ts
 import { Camoufox, myuri, raw } from "camoufox";
 
-// `humanize: true` is myuri() on every channel
+// `humanize: true` is the browser's engine; an object is the driver's
 const browser = await Camoufox({
 	humanize: {
 		scroll: raw(),
@@ -292,7 +294,7 @@ await browser.close();
 - `myuri()` is [myuri](https://github.com/JWriter20/Myuri)'s smart actions, fitted to recordings of people on each OS and drawn for the launch identity's OS: the path, the press, the typing and the wheel turns, and the decisions around a click (scroll the element into view, choose the point, check that the press lands, try again when it does not). The package depends on it (`@jwriter20/myuri`), pinned to the release it was tested with.
 - `cursory()` is another name for `myuri()`: myuri runs cursory's paths.
 - `raw()` is Playwright as it is.
-- A channel an object leaves out is `myuri()`. `humanize: null` or `false`, the default, is `raw()` everywhere.
+- A channel an object leaves out is `myuri()`. `humanize: null` or `false`, the default, humanizes nothing.
 - `settings` are [myuri's settings](https://github.com/JWriter20/Myuri#settings): mouse, scroll and typing speed, overshoot, typing mistakes and pauses. Pass any subset; the rest keep myuri's defaults, and an unknown key throws before launch. The `seed` draws one person around them, each speed within ±`variation` (0.2) of the value set; `{ variation: 0 }` plays them exactly.
 
 ### Replacing a part
@@ -375,7 +377,8 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `geoip` | `boolean \| string` | none | `true` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. |
 | `geoip_db` | `string` | the `camoufox set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `string \| string[]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"`. The first is used for `Intl`. |
-| `humanize` | `boolean \| object` | every channel raw | Driver-side input. `true` is [`myuri()`](#human-input) on every channel; an object picks per channel (`mouse`, `keyboard`, `scroll`) `myuri()`, `myuri({ part: fn })` or `raw()`, an omitted channel being `myuri()`, plus an integer `seed` in [0, 2\*\*32) and myuri's `settings`. The browser never humanizes input; a number is refused. |
+| `humanize` | `boolean \| number \| object` | off | Human input. `true`, or the longest cursor move in seconds, is the camoufox-free browser's own engine; nothing runs in the driver. An object picks per channel (`mouse`, `keyboard`, `scroll`) [`myuri()`](#human-input), `myuri({ part: fn })` or `raw()`, an omitted channel being `myuri()`, plus an integer `seed` in [0, 2\*\*32) and myuri's `settings`, run in the driver; the browser then adds no pacing of its own. |
+| `humanize_engine` | `string` | browser's (`"cursory"`) | The generator behind the browser's engine (`humanize: true`): `"cursory"` replays recorded human movements; `"mousecrack"` synthesizes them with a network trained on recordings. Without the browser's engine it throws `ValueError`. |
 | `screen` | `Screen \| { max_width?, max_height?, min_width?, min_height? }` | the real display when headed | Bounds the generated screen. |
 | `window` | `[number, number]` | generated | Fixed outer window size. |
 | `fonts` | `string[]` | none | Extra font families on top of the OS's own. |

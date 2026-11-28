@@ -35,7 +35,7 @@ import {
 	warnings,
 } from "./launch-host.js";
 
-const { OSError } = await import("../../src/camoufox/pycompat.js");
+const { OSError, PyFloat } = await import("../../src/camoufox/pycompat.js");
 const { Version } = await import("../../src/camoufox/pkgman.js");
 const { cursory, myuri, normalize, raw } = await import(
 	"../../src/camoufox/humanize.js"
@@ -1143,17 +1143,52 @@ describe("test_humanize", () => {
 	});
 
 	const noop = () => undefined;
-	const launchHumanize = (humanize: unknown) =>
+	const launchHumanize = (humanize: unknown, extra: Record<string, any> = {}) =>
 		launch({
 			humanize: humanize as any,
 			block_webgl: true,
 			i_know_what_im_doing: true,
+			...extra,
 		}).then(() => captured);
+
+	it("humanize: 0 is off, as in Python", async () => {
+		const config = await launchHumanize(0);
+		expect("humanize" in config).toBe(false);
+	});
+
+	it("humanize: true sets no duration", async () => {
+		const config = await launchHumanize(true);
+		expect(config.humanize).toBe(true);
+		expect("humanize:maxTime" in config).toBe(false);
+		expect("humanize:driver" in config).toBe(false);
+	});
+
+	it.each([
+		1, 5, 1.25,
+	])("a duration (%s) is encoded as a double", async (duration) => {
+		const config = await launchHumanize(duration);
+		expect(config.humanize).toBe(true);
+		expect(config["humanize:maxTime"]).toBeInstanceOf(PyFloat);
+		expect(Number(config["humanize:maxTime"])).toBe(duration);
+		// ...and serialized with a floating-point representation.
+		expect(utils.configJson({ t: config["humanize:maxTime"] })).toBe(
+			`{"t":${Number.isInteger(duration) ? `${duration}.0` : duration}}`,
+		);
+	});
 
 	it.each([
 		null,
 		false,
-		true,
+		0,
+		{ mouse: raw(), keyboard: raw(), scroll: raw() },
+	])("nothing humanized sends no humanize key (%#)", async (humanize) => {
+		const config = await launchHumanize(humanize);
+		expect(Object.keys(config).filter((k) => k.startsWith("humanize"))).toEqual(
+			[],
+		);
+	});
+
+	it.each([
 		{},
 		{ mouse: raw() },
 		{
@@ -1164,23 +1199,21 @@ describe("test_humanize", () => {
 			settings: { typing: { wpm: 70 } },
 		},
 		{ keyboard: raw(), seed: 2 ** 32 - 1 },
-	])("no humanize key reaches the browser (%#)", async (humanize) => {
+	])("a driver engine tells the browser only that (%#)", async (humanize) => {
 		const config = await launchHumanize(humanize);
-		expect(Object.keys(config).filter((k) => k.startsWith("humanize"))).toEqual(
-			[],
-		);
+		expect(
+			Object.fromEntries(
+				Object.entries(config).filter(([k]) => k.startsWith("humanize")),
+			),
+		).toEqual({ "humanize:driver": true });
 	});
 
-	it("no humanize is raw, and humanize is myuri", () => {
-		for (const off of [null, false])
+	it("no humanize is raw, and the browser's engine leaves the driver raw", () => {
+		for (const off of [null, false, 0, true, 1.5])
 			expect(normalize(off)).toEqual({
 				engines: { mouse: raw(), keyboard: raw(), scroll: raw() },
 				settings: {},
 			});
-		expect(normalize(true)).toEqual({
-			engines: { mouse: myuri(), keyboard: myuri(), scroll: myuri() },
-			settings: {},
-		});
 		const { engines, seed, settings } = normalize({
 			scroll: myuri({ intoView: noop }),
 			keyboard: { engine: "myuri", options: {} },
@@ -1210,18 +1243,17 @@ describe("test_humanize", () => {
 	});
 
 	it.each([
-		0,
-		1.5,
-		2,
 		{ mouse: "cursory" },
 		{ mouse: { engine: "auto", options: {} } },
 		{ mouse: { engine: "custom", options: {} } },
-	])("refuses in-browser humanization (%#)", async (humanize) => {
-		expect(() => normalize(humanize)).toThrow(
-			"the browser does not humanize input",
-		);
-		await expect(launchHumanize(humanize)).rejects.toThrow(
-			"the browser does not humanize input",
+	])("a channel takes only an engine (%#)", async (humanize) => {
+		expect(() => normalize(humanize)).toThrow("is not an engine");
+		await expect(launchHumanize(humanize)).rejects.toThrow("is not an engine");
+	});
+
+	it("a negative duration is refused", async () => {
+		await expect(launchHumanize(-1.5)).rejects.toThrow(
+			"positive number of seconds",
 		);
 	});
 
@@ -1261,6 +1293,35 @@ describe("test_humanize", () => {
 		[{ mouse: { engine: "raw", options: { speed: 1 } } }, "takes no options"],
 	])("refuses a malformed setting (%#)", (humanize, message) => {
 		expect(() => normalize(humanize)).toThrow(message);
+	});
+
+	it("cursory is the default engine", async () => {
+		const config = await launchHumanize(true);
+		expect("humanize:engine" in config).toBe(false);
+	});
+
+	it.each([
+		"cursory",
+		"mousecrack",
+	])("the %s engine reaches the browser", async (engine) => {
+		const config = await launchHumanize(true, { humanize_engine: engine });
+		expect(config["humanize:engine"]).toBe(engine);
+	});
+
+	it("an unknown engine is refused", async () => {
+		await expect(
+			launchHumanize(true, { humanize_engine: "bezier" }),
+		).rejects.toThrow(/humanize_engine/);
+	});
+
+	it.each([
+		undefined,
+		{ mouse: myuri() },
+	])("an engine without the browser's humanize is refused (%#)", async (humanize) => {
+		// Otherwise the choice would be silently ignored: the browser's engine is off.
+		await expect(
+			launchHumanize(humanize, { humanize_engine: "mousecrack" }),
+		).rejects.toThrow(/humanize/);
 	});
 });
 

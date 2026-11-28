@@ -1,9 +1,11 @@
 """
-Per-channel humanized input, run by the driver, never by the browser.
+Humanized input: the browser's own engine, or per-channel engines run by the
+driver.
 
     from .humanize import myuri, raw
 
-    Camoufox(humanize=True)                     # myuri on every channel
+    Camoufox(humanize=True)                     # the browser's engine
+    Camoufox(humanize=2.0)                      # the same, moves up to 2 s
     Camoufox(humanize={
         "mouse": myuri(move=my_move),
         "scroll": raw(),
@@ -11,10 +13,16 @@ Per-channel humanized input, run by the driver, never by the browser.
         "seed": 1234,
     })
 
-The browser has no humanization of its own: each Playwright input call reaches
-the page as the one native-looking event (or click, or key) it asks for, when
-it is sent (docs/input-dispatch.md). How a person moves, types and scrolls is
-the driver's job. A channel (mouse, keyboard, scroll) is one of
+`humanize=True` (or a number, the longest move in seconds) is the camoufox-free
+browser's own engine: Juggler plans each move from where the cursor is (Cursory,
+or mousecrack with humanize_engine), enters a page from the toolbar, leaves it
+where a curve crosses the edge, and paces presses and wheel notches as a
+person's (docs/humanize.md). Nothing runs in the driver.
+
+A dict runs engines in the driver instead, per channel. The browser then adds
+no pacing of its own (`humanize:driver`): each Playwright input call reaches
+the page as the one native-looking event it asks for, when it is sent
+(docs/input-dispatch.md). A channel (mouse, keyboard, scroll) is one of
 
     myuri()     myuri's smart actions (https://github.com/JWriter20/Myuri):
                 paths, clicks, typing and wheel turns as the people it was
@@ -27,11 +35,10 @@ cursory() is another name for myuri(), which runs cursory's paths.
 `myuri(**parts)` replaces any of myuri's parts on its channel with a function
 of yours; the rest stay myuri's (camoufox._humanize_playwright).
 
-`humanize` may be None / False (every channel raw), True (every channel myuri),
-or a dict per channel plus an optional "seed" and "settings"; an omitted
-channel is myuri. "settings" are myuri's (its README lists each one), and the
-seed draws one person around them. Nothing about it reaches the browser's
-config.
+`humanize` may be None / False (nothing humanized), True or a number (the
+browser's engine), or a dict per channel plus an optional "seed" and
+"settings"; a channel the dict omits is myuri. "settings" are myuri's (its
+README lists each one), and the seed draws one person around them.
 """
 
 from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple, Union
@@ -48,7 +55,7 @@ CHANNEL_PARTS = {
 }
 
 Engine = Dict[str, Any]
-HumanizeSetting = Union[None, bool, Mapping[str, Any]]
+HumanizeSetting = Union[None, bool, float, Mapping[str, Any]]
 
 
 def raw() -> Engine:
@@ -85,9 +92,17 @@ cursory = myuri
 
 
 _IN_BROWSER = (
-    'the browser does not humanize input: each Playwright call is one event. '
-    'Pass True, or myuri() or raw() per channel (camoufox.humanize)'
+    'pass True or a number of seconds for the browser\'s engine, '
+    'or myuri() or raw() per channel (camoufox.humanize)'
 )
+
+
+def in_browser(humanize: HumanizeSetting) -> bool:
+    """Whether `humanize` asks for the browser's own engine (True or a number)."""
+    if isinstance(humanize, bool):
+        return humanize
+    # 0 is falsy, so it has always meant off.
+    return isinstance(humanize, (int, float)) and humanize != 0
 
 
 def _as_engine(channel: str, value: Any) -> Engine:
@@ -117,10 +132,13 @@ class Humanize(NamedTuple):
 def normalize(humanize: HumanizeSetting) -> Humanize:
     """The engine per channel of a `humanize` setting, the seed (None when not
     given) and myuri's settings ({} when not given)."""
-    if humanize is None or humanize is False:
+    if humanize is None or humanize is False or (not isinstance(humanize, bool) and humanize == 0):
         return Humanize({channel: raw() for channel in CHANNELS}, None, {})
-    if humanize is True:
-        return Humanize({channel: myuri() for channel in CHANNELS}, None, {})
+    if in_browser(humanize):
+        if humanize < 0:
+            raise ValueError(f'humanize={humanize!r}: the longest move must be a positive number of seconds')
+        # The browser plans it; the driver sends Playwright's calls as they are.
+        return Humanize({channel: raw() for channel in CHANNELS}, None, {})
     if not isinstance(humanize, Mapping):
         raise ValueError(f'humanize={humanize!r}: {_IN_BROWSER}')
     unknown = set(humanize) - {*CHANNELS, 'seed', 'settings'}
