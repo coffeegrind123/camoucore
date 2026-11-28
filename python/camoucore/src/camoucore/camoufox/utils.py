@@ -102,6 +102,9 @@ PROXY_DOH_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['proxyDohPrefs']
 # Firefox's own default (Photon blue 60), not the Windows accent, unless the
 # user opts into system accent colours.
 WINDOWS_UI_COLORS: Dict[str, str] = LAUNCHER_CONSTANTS['windowsUiColors']
+# The codecs stock Firefox on Windows reports as decoded on the GPU
+# (decodingInfo() powerEfficient), for media:hwCodecs.
+WINDOWS_HW_CODECS: List[str] = LAUNCHER_CONSTANTS['windowsHwCodecs']
 # Prefs whose default differs between Firefox's Windows and Linux builds (all.js,
 # firefox.js and StaticPrefList.yaml, checked on 158) and that a page or the
 # user can observe, set to the Windows default:
@@ -190,7 +193,7 @@ def _stock_profile_disk_capacity_kb() -> Optional[int]:
     return None
 
 
-def _stock_font_prefs(target_os: str, build_os: str = 'lin') -> Dict[str, Any]:
+def _stock_font_prefs(target_os: str, build_os: str) -> Dict[str, Any]:
     """The font.* prefs that make a build for `build_os` resolve fonts the way
     stock Firefox does on `target_os` (font-prefs.json, from all.js by
     browser/scripts/gen-font-prefs.py): the target's values where they differ,
@@ -2578,38 +2581,46 @@ def launch_options(
     # values (plus fallback-fonts-claimed-os.patch for the per-script table
     # and default font, and slight hinting in the bundled fonts.conf), 162 of
     # 168 per-script widths match stock 158.0 on Windows 11, against 75
-    # (font-fallback-windows.py).
-    #
-    # These and the settings below replace answers that come from the Linux
-    # build's platform code (gfxPlatformGtk, FreeType, the GTK theme). Only a
-    # Linux build has that code, so on a macOS or Windows host nothing is set.
-    # A macOS identity gets the font defaults only: the glyph-position and
-    # colour values below were measured against stock Windows alone, and the
-    # codec spoof also answers decodingInfo(), whose macOS powerEfficient
-    # values nothing in the repo records.
-    renders_another_os = _host_os_key() == 'lin' and target_os in ('win', 'mac')
-    if renders_another_os:
-        for pref, value in _stock_font_prefs(target_os).items():
+    # (font-fallback-windows.py). The prefs are the claimed OS's where they
+    # differ from those the host's build compiles in, on any host.
+    host_os = _host_os_key()
+    if target_os in ('win', 'mac') and host_os in OS_NAMES and target_os != host_os:
+        for pref, value in _stock_font_prefs(target_os, host_os).items():
             firefox_user_prefs.setdefault(pref, value)
 
-    if renders_another_os and target_os == 'win':
-        # Line boxes: DirectWrite takes ascent/descent from OS/2 usWin* and
-        # keeps the em height fractional, FreeType takes pixel-rounded hhea
-        # values -- the same font file gives different heights (Arial 16px:
-        # 17/18 px on Windows, 19/19 on a Linux host; all 26 fonts measured
-        # differed). font-metrics-windows.patch lays text out with
-        # DirectWrite's metrics.
+    # Line boxes: DirectWrite takes ascent/descent from OS/2 usWin* and keeps
+    # the em height fractional, FreeType takes pixel-rounded hhea values -- the
+    # same font file gives different heights (Arial 16px: 17/18 px on Windows,
+    # 19/19 on a Linux host; all 26 fonts measured differed).
+    # font-metrics-windows.patch lays text out with DirectWrite's metrics.
+    if target_os == 'win' and host_os != 'win':
         config.setdefault('fonts:metrics', 'windows')
 
-        # canPlayType()/isTypeSupported() list the host's decoders: a Linux
-        # container answers "" for H.264 and HEVC (#558). With the spoof and
-        # no system decoders, all 131 MIME strings fpgen records answer as
-        # its most common Windows record does, and decodingInfo() follows
-        # them as stock Firefox 158 on Windows 11 answers.
+    # canPlayType()/isTypeSupported() list the host's decoders: a Linux
+    # container answers "" for H.264 and HEVC, where every Windows and macOS
+    # Firefox answers "probably" (#558). With the spoof and no system
+    # decoders, all 131 MIME strings fpgen records answer as its most common
+    # Windows record does, and decodingInfo() follows them, power-efficient
+    # for the codecs a Windows GPU decodes (media:hwCodecs, what stock
+    # Firefox on Windows reports).
+    if target_os in ('win', 'mac') and host_os != target_os:
         config.setdefault('media:spoof_codecs', True)
+        if target_os == 'win':
+            config.setdefault('media:hwCodecs', list(WINDOWS_HW_CODECS))
 
-        # Highlight, SelectedItem, AccentColor and the -moz-dialog pair come
-        # from the host's theme otherwise.
+    # Glyph advances: DirectWrite and CoreText position glyphs at subpixel
+    # offsets, so text widths are fractional (sans-serif 953.0667 px on
+    # Windows); Linux with hinting rounds every advance to a whole pixel (953).
+    # Forcing subpixel positioning reproduces the Windows widths exactly, and
+    # with them the default widths of form controls (<input> 158 -> 165 px,
+    # <select> 92 -> 95 px, as on Windows).
+    if target_os in ('win', 'mac') and host_os != target_os:
+        firefox_user_prefs.setdefault('gfx.text.subpixel-position.force-enabled', True)
+
+    # Highlight, SelectedItem, AccentColor, the -moz-dialog pair and the menu
+    # colours come from the host's theme otherwise (GTK's Adwaita: 53,132,228
+    # / 246,245,244), which no Windows machine reports.
+    if target_os == 'win' and host_os != 'win':
         for pref, value in WINDOWS_UI_COLORS.items():
             firefox_user_prefs.setdefault(pref, value)
 

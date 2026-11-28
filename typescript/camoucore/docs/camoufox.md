@@ -145,10 +145,10 @@ makes every context claim the host's OS and GPU too, since its canvas renders
 there; contexts with other OSes, like the ones above, then need
 `canvas_noise: true`.
 
-Text rendering belongs to the browser as well. On a Linux host, a Windows or
-macOS launch identity sets that OS's font defaults and per-script fallback,
-and for Windows its line metrics, codec answers and system
-colours ([docs/FONTS.md](https://github.com/daijro/camoufox/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
+Text rendering belongs to the browser as well. On a host of another OS, a
+Windows or macOS launch identity sets that OS's font defaults and per-script
+fallback, codec answers and subpixel glyph positions, and for Windows its line
+metrics, GPU-decoded codecs and system colours ([docs/FONTS.md](https://github.com/daijro/camoufox/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
 They are read once per process, so every context gets the launch's, and a
 context claiming another OS lays text out as the launch's OS does. Launch one
 browser per OS your contexts claim, with `os` set to it.

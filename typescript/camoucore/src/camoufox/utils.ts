@@ -213,6 +213,11 @@ function hasSystemAvcodec(): boolean {
 	return true; // cannot tell: do not warn
 }
 
+// Video codecs a Windows desktop decodes in hardware, so that
+// mediaCapabilities.decodingInfo() reports them powerEfficient.
+export const WINDOWS_HW_CODECS: readonly string[] =
+	LAUNCHER_CONSTANTS.windowsHwCodecs;
+
 // System colours stock Firefox reports on Windows 10/11 in the light theme,
 // where they differ from a Linux host's GTK theme.
 export const WINDOWS_UI_COLORS: Readonly<Record<string, string>> =
@@ -316,7 +321,7 @@ function stockProfileDiskCapacityKb(): number | null {
  */
 function stockFontPrefs(
 	targetOs: TargetOS,
-	buildOs: TargetOS = "lin",
+	buildOs: TargetOS,
 ): Record<string, any> {
 	const table: Record<string, Record<string, any>> = loadDataFile(
 		"font-prefs.json",
@@ -3083,31 +3088,48 @@ async function buildLaunchOptions({
 
 	// Per-language and generic fonts: the build only has its own platform's
 	// font.name-list defaults, so another OS's identity takes that OS's stock
-	// values (with fallback-fonts-claimed-os.patch for the per-script table).
-	// These and the settings below replace answers that come from the Linux
-	// build's platform code (gfxPlatformGtk, FreeType, the GTK theme). Only a
-	// Linux build has that code, so on a macOS or Windows host nothing is set.
-	// A macOS identity gets the font defaults only: the values below were
-	// measured against stock Windows alone (see utils.py).
-	const rendersAnotherOs =
-		hostOs === "lin" && (targetOs === "win" || targetOs === "mac");
-	if (rendersAnotherOs) {
-		for (const [pref, value] of Object.entries(stockFontPrefs(targetOs))) {
+	// values where they differ from the host build's, on any host (with
+	// fallback-fonts-claimed-os.patch for the per-script table).
+	if (
+		(targetOs === "win" || targetOs === "mac") &&
+		hostOs !== null &&
+		targetOs !== hostOs
+	) {
+		for (const [pref, value] of Object.entries(
+			stockFontPrefs(targetOs, hostOs),
+		)) {
 			setInto(firefox_user_prefs, pref, value);
 		}
 	}
 
-	if (rendersAnotherOs && targetOs === "win") {
-		// Line boxes: DirectWrite's ascent, descent and em height rather than
-		// FreeType's pixel-rounded ones (font-metrics-windows.patch).
+	// Line boxes: DirectWrite's ascent, descent and em height rather than
+	// FreeType's pixel-rounded ones (font-metrics-windows.patch).
+	if (targetOs === "win" && hostOs !== "win") {
 		setInto(config, "fonts:metrics", "windows");
+	}
 
-		// canPlayType()/isTypeSupported() and decodingInfo() answer for Windows
-		// instead of the host's decoders (#558), as stock Firefox 158 on
-		// Windows 11 answers.
+	// canPlayType()/isTypeSupported() and decodingInfo() answer for the claimed
+	// OS instead of the host's decoders (#558), power-efficient for the codecs
+	// a Windows GPU decodes.
+	if ((targetOs === "win" || targetOs === "mac") && hostOs !== targetOs) {
 		setInto(config, "media:spoof_codecs", true);
+		if (targetOs === "win") {
+			setInto(config, "media:hwCodecs", [...WINDOWS_HW_CODECS]);
+		}
+	}
 
-		// Windows' system colours instead of the host theme's.
+	// Glyph advances at subpixel offsets, as DirectWrite and CoreText place
+	// them, rather than rounded to whole pixels by the host's hinting.
+	if ((targetOs === "win" || targetOs === "mac") && hostOs !== targetOs) {
+		setInto(
+			firefox_user_prefs,
+			"gfx.text.subpixel-position.force-enabled",
+			true,
+		);
+	}
+
+	// Windows' system colours instead of the host theme's.
+	if (targetOs === "win" && hostOs !== "win") {
 		for (const [pref, value] of Object.entries(WINDOWS_UI_COLORS)) {
 			setInto(firefox_user_prefs, pref, value);
 		}

@@ -237,12 +237,17 @@ describe("test_launch_environment: prefs", () => {
 		});
 	});
 
-	describe("another OS's rendering, on a Linux host only (test_claimed_os_rendering.py)", () => {
-		// The C++ behind these exists for a Linux build only (gfxPlatformGtk,
-		// FreeType), so another host sets none of it.
-		const CONFIG_KEYS = ["fonts:metrics", "media:spoof_codecs"];
+	describe("another OS's rendering, on any other host (test_claimed_os_rendering.py)", () => {
+		// The claimed OS's answers replace the host build's on any host whose OS
+		// is not the claimed one.
+		const CONFIG_KEYS = [
+			"fonts:metrics",
+			"media:spoof_codecs",
+			"media:hwCodecs",
+		];
 		const PREFS = [
 			"font.name-list.emoji",
+			"gfx.text.subpixel-position.force-enabled",
 			...Object.keys(utils.WINDOWS_UI_COLORS),
 		];
 		const launchOn = async (host: "mac" | "win" | "lin", u: string) => {
@@ -255,11 +260,24 @@ describe("test_launch_environment: prefs", () => {
 			const result = await launch({ i_know_what_im_doing: true, ...ua(u) });
 			return { config, prefs: result.firefoxUserPrefs };
 		};
+		for (const host of ["lin", "mac"] as const) {
+			it(`sets all of it for a Windows identity on a ${host} host`, async () => {
+				const { config, prefs } = await launchOn(host, WIN_UA);
+				expect(CONFIG_KEYS.filter((k) => !(k in config))).toEqual([]);
+				expect(PREFS.filter((k) => !(k in prefs))).toEqual([]);
+				expect(config["media:hwCodecs"]).toEqual([
+					"video/avc",
+					"video/hevc",
+					"video/vp9",
+				]);
+				expect(prefs["font.name-list.serif.th"]).toBe("Tahoma");
+			});
+		}
 		for (const [host, u] of [
-			["mac", WIN_UA],
+			["mac", MAC_UA],
+			["win", WIN_UA],
+			["lin", LINUX_UA],
 			["mac", LINUX_UA],
-			["win", MAC_UA],
-			["win", LINUX_UA],
 		] as const) {
 			it(`sets nothing on a ${host} host for ${u.slice(13, 20)}`, async () => {
 				const { config, prefs } = await launchOn(host, u);
@@ -267,16 +285,16 @@ describe("test_launch_environment: prefs", () => {
 				expect(PREFS.filter((k) => k in prefs)).toEqual([]);
 			});
 		}
-		it("gives a macOS identity the font defaults only", async () => {
-			const { config, prefs } = await launchOn("lin", MAC_UA);
-			expect(prefs["font.name-list.serif.th"]).toBe("Thonburi");
-			expect(CONFIG_KEYS.filter((k) => k in config)).toEqual([]);
-			expect(PREFS.slice(1).filter((k) => k in prefs)).toEqual([]);
-		});
-		it("sets it for a Windows identity on a Linux host", async () => {
-			const { config, prefs } = await launchOn("lin", WIN_UA);
-			expect(CONFIG_KEYS.filter((k) => !(k in config))).toEqual([]);
-			expect(PREFS.filter((k) => !(k in prefs))).toEqual([]);
+		it("gives a macOS identity its fonts, codecs and glyph positions", async () => {
+			for (const host of ["lin", "win"] as const) {
+				const { config, prefs } = await launchOn(host, MAC_UA);
+				expect(prefs["font.name-list.serif.th"]).toBe("Thonburi");
+				expect(prefs["gfx.text.subpixel-position.force-enabled"]).toBe(true);
+				expect(config["media:spoof_codecs"]).toBe(true);
+				expect("media:hwCodecs" in config).toBe(false);
+				expect("fonts:metrics" in config).toBe(false);
+				expect("ui.highlight" in prefs).toBe(false);
+			}
 		});
 	});
 

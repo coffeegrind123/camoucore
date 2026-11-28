@@ -111,6 +111,7 @@ export interface LauncherConstants {
 			}
 		>
 	>;
+	windowsHwCodecs: string[];
 	windowsUiColors: Record<string, string>;
 	cachePrefs: Record<string, any>;
 	proxyDohPrefs: Record<string, any>;
