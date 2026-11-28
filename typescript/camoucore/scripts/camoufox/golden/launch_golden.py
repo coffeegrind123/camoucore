@@ -435,6 +435,11 @@ scenario('executable_from_env', {'process_env': {'CAMOUFOX_EXECUTABLE_PATH': '<B
 # canvas_noise: the canvas renders on the host
 LIN_GPU, OTHER_LIN_GPU = INPUTS['webgl_pairs']['lin']
 scenario('canvas_noise_other_os', {'host_gpu': LIN_GPU}, fingerprint=FP['windows'], os='windows')
+# None asks for the automatic cover the fork's default (False) leaves off.
+scenario('canvas_noise_none_other_os', {'host_gpu': LIN_GPU}, fingerprint=FP['windows'], os='windows',
+         canvas_noise=None)
+scenario('canvas_noise_none_pinned_gpu', {'host_gpu': LIN_GPU}, fingerprint=FP['linux'], os='linux',
+         webgl_config=OTHER_LIN_GPU, canvas_noise=None)
 scenario('canvas_noise_false', {'host_gpu': LIN_GPU}, fingerprint=FP['windows'], os='windows', canvas_noise=False)
 scenario('canvas_noise_true_host_os', {'host_gpu': LIN_GPU}, fingerprint=FP['linux'], os='linux', canvas_noise=True)
 scenario('host_os_claims_host_gpu', {'host_gpu': LIN_GPU}, fingerprint=FP['linux'], os='linux', headless=True)

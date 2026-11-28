@@ -64,6 +64,12 @@ from .webgl import firefox_gpus, sample_webgl_for_screen, webgl_for_gpu
 
 ListOrString: TypeAlias = Union[Tuple[str, ...], List[str], str]
 
+# This fork's default where camoucore's differs (it drives camoufox-free
+# only): the canvas is never covered with random readback, as in every cg
+# release of that browser. canvas_noise=None gives the automatic cover for
+# another OS or GPU.
+DEFAULT_CANVAS_NOISE: Optional[bool] = False
+
 # Xvfb geometry for a passthrough launch on headless='virtual' (start_virtual_display).
 PASSTHROUGH_SCREEN = '1920x1080x24'
 
@@ -1423,9 +1429,9 @@ def plan_rendering(
 def host_identity(from_options: Dict[str, Any], canvas_noise: Optional[bool]) -> Optional[Tuple[str, Optional[Gpu]]]:
     """For a launch without the canvas placeholder, the machine its contexts must
     claim: the host's OS, and the host GPU it claims (plan_rendering). Only for
-    the default canvas_noise=None; a caller who chose it, or built the options,
-    keeps their contexts as they ask. Read before the launch, so a failed probe
-    leaves no browser behind."""
+    canvas_noise=None (automatic cover); a caller who chose True or False, or
+    built the options, keeps their contexts as they ask. Read before the
+    launch, so a failed probe leaves no browser behind."""
     prefs = from_options.get('firefox_user_prefs', {})
     if canvas_noise is not None or has_canvas_placeholder(prefs):
         return None
@@ -1833,7 +1839,7 @@ def launch_options(
     debug: Optional[bool] = None,
     virtual_display: Optional[str] = None,
     pin_cpu_cores: Optional[bool] = None,
-    canvas_noise: Optional[bool] = None,
+    canvas_noise: Optional[bool] = DEFAULT_CANVAS_NOISE,
     display_profile: DisplayProfileOption = None,
     passthrough: Optional[bool] = None,
     **launch_options: Dict[str, Any],
@@ -1982,11 +1988,12 @@ def launch_options(
         canvas_noise (Optional[bool]):
             Replace canvas and WebGL readback with random data, as
             privacy.resistFingerprinting does in LibreWolf, Tor Browser and
-            Mullvad Browser. Stock Firefox does not, so it warns. By default
-            (None) the identity on the host's OS claims the GPU the host
-            renders with, uncovered; it is on whenever the identity claims
-            another OS or another GPU (webgl_config, a preset's, or a host GPU
-            fpgen never recorded), whose canvas would otherwise show the host.
+            Mullvad Browser. Stock Firefox does not, so it warns. Default
+            False: never covered. With None the identity on the host's OS
+            claims the GPU the host renders with, uncovered, and it is on
+            whenever the identity claims another OS or another GPU
+            (webgl_config, a preset's, or a host GPU fpgen never recorded),
+            whose canvas would otherwise show the host.
         **launch_options (Dict[str, Any]):
             Additional Firefox launch options.
     """

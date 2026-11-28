@@ -60,6 +60,9 @@ def on_host(gpu, os_key="lin"):
 
 def launch(**kwargs):
     kwargs.setdefault("i_know_what_im_doing", True)
+    # These cases test the automatic cover (canvas_noise=None); this fork's
+    # default never covers (TestForkDefault).
+    kwargs.setdefault("canvas_noise", None)
     options = utils.launch_options(**kwargs)
     env = options["env"]
     chunks = sorted(
@@ -140,6 +143,53 @@ class TestHostOs:
 
         assert placeholder(options)
         assert probes == []
+
+
+class TestForkDefault:
+    """Without canvas_noise this fork never covers the canvas (utils.DEFAULT_CANVAS_NOISE)."""
+
+    def test_another_os_is_uncovered_without_a_warning_or_probe(self):
+        with on_host(HOST_GPU) as probes, warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            options = utils.launch_options(os="windows", i_know_what_im_doing=True)
+
+        assert utils.DEFAULT_CANVAS_NOISE is False
+        assert not placeholder(options)
+        assert not any("canvas_noise" in str(w.message) for w in caught)
+        assert probes == []
+
+    def test_a_named_gpu_is_uncovered(self):
+        with on_host(HOST_GPU):
+            options = utils.launch_options(os="linux", webgl_config=OTHER_GPU, i_know_what_im_doing=True)
+
+        assert not placeholder(options)
+
+    def test_an_explicit_none_still_asks_for_the_automatic_cover(self):
+        # None is "unset" to the defaults file, so the packaged default must
+        # not turn the caller's None back into False.
+        with on_host(HOST_GPU):
+            options = utils.launch_options(os="windows", canvas_noise=None, i_know_what_im_doing=True)
+
+        assert placeholder(options)
+
+    @pytest.mark.parametrize("given, expected", [({}, False), ({"canvas_noise": None}, None)])
+    def test_a_launch_binds_its_contexts_only_on_request(self, given, expected):
+        """NewBrowser hands host_identity the fork default when canvas_noise is
+        omitted, so its contexts are not bound to the host's OS and GPU."""
+        seen = []
+
+        def stop(options, canvas_noise):
+            seen.append(canvas_noise)
+            raise RuntimeError("stop")
+
+        with mock.patch.object(sync_api, "launch_options", lambda **kwargs: {}), mock.patch.object(
+            sync_api, "spoofs_window_dimensions", lambda options: False
+        ), mock.patch.object(sync_api, "host_identity", stop), mock.patch.object(
+            utils, "pinned_core_count", lambda options: 0
+        ), pytest.raises(RuntimeError, match="stop"):
+            sync_api._launch(mock.Mock(), None, True, None, False, None, dict(given))
+
+        assert seen == [expected]
 
 
 class TestAnotherOs:

@@ -1998,13 +1998,13 @@ export async function planRendering(
 /**
  * For a launch without the canvas placeholder, the machine its contexts must
  * claim: the host's OS, and the host GPU it claims (planRendering). Only for
- * the default `canvasNoise` (undefined); a caller who chose it, or built the
- * options, keeps their contexts as they ask. Read before the launch, so a
- * failed probe leaves no browser behind.
+ * `canvasNoise` null (automatic cover); a caller who chose true or false, or
+ * built the options, keeps their contexts as they ask. Read before the
+ * launch, so a failed probe leaves no browser behind.
  */
 export async function hostIdentity(
 	fromOptions: Record<string, any>,
-	canvasNoise: boolean | undefined,
+	canvasNoise: boolean | null | undefined,
 ): Promise<HostIdentity | null> {
 	const prefs = fromOptions.firefoxUserPrefs ?? {};
 	if (canvasNoise != null || hasCanvasPlaceholder(prefs)) return null;
@@ -2343,11 +2343,12 @@ export interface LaunchOptions {
 	pin_cpu_cores?: boolean;
 	/** Replace canvas and WebGL readback with random data, as
 	 * privacy.resistFingerprinting does in LibreWolf, Tor Browser and Mullvad
-	 * Browser. Stock Firefox does not, so it warns. By default (undefined) the
-	 * identity on the host's OS claims the GPU the host renders with, uncovered;
-	 * it is on whenever the identity claims another OS or another GPU
-	 * (webgl_config, a preset's, or a host GPU fpgen never recorded), whose
-	 * canvas would otherwise show the host. */
+	 * Browser. Stock Firefox does not, so it warns. Default false: never
+	 * covered (this fork's default). With null the identity on the host's OS
+	 * claims the GPU the host renders with, uncovered, and it is on whenever
+	 * the identity claims another OS or another GPU (webgl_config, a preset's,
+	 * or a host GPU fpgen never recorded), whose canvas would otherwise show
+	 * the host. */
 	canvas_noise?: boolean | null;
 	/** The display's ICC colour profile, which ICC-tagged images are converted
 	 * to (a page reads it from their decoded pixels): ICC bytes or a path, e.g.
@@ -2417,7 +2418,7 @@ async function buildLaunchOptions({
 	debug,
 	virtual_display,
 	pin_cpu_cores,
-	canvas_noise,
+	canvas_noise = false,
 	display_profile,
 	...passthrough
 }: LaunchOptions): Promise<Record<string, any>> {

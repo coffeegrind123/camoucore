@@ -135,9 +135,11 @@ than it, or a `page.setViewportSize()` the screen cannot hold, emits a
 `LeakWarning`.
 
 Canvas noise belongs to the browser, not the context (see
-[The canvas on another OS](#the-canvas-on-another-os)). On a browser without it,
-every context claims the host's OS and GPU too, since its canvas renders there.
-Contexts with other OSes, like the ones above, need `canvas_noise: true`.
+[The canvas on another OS](#the-canvas-on-another-os)). By default it is off and
+contexts claim what they ask. With `canvas_noise: null` a browser left uncovered
+makes every context claim the host's OS and GPU too, since its canvas renders
+there; contexts with other OSes, like the ones above, then need
+`canvas_noise: true`.
 
 Text rendering belongs to the browser as well. On a Linux host, a Windows or
 macOS launch identity sets that OS's font defaults and per-script fallback,
@@ -160,7 +162,8 @@ or use one browser per OS.
 ### The canvas on another OS
 
 A page can draw a canvas or a WebGL scene and read the pixels back. Those pixels
-come from the real OS, driver and GPU, whatever the identity claims.
+come from the real OS, driver and GPU, whatever the identity claims. By default
+(`canvas_noise: false`) they are never covered. With `canvas_noise: null`:
 
 - **On the host's OS**, the launcher starts the browser once, unspoofed and with
   the same display, reads the GPU Firefox reports, and the identity claims it.
@@ -178,8 +181,7 @@ come from the real OS, driver and GPU, whatever the identity claims.
   `LeakWarning`; the browser reads as a privacy-hardened Firefox rather than a
   stock one.
 
-`canvas_noise: true` turns the protection on for any OS, `canvas_noise: false`
-never.
+`canvas_noise: true` turns the protection on for any OS.
 
 WebGPU follows the same rule. `navigator.gpu` exists only where Firefox on the
 claimed device has it (Windows and Apple Silicon Macs), and the adapter is the
@@ -363,7 +365,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `block_webgl` | `boolean` | `false` | Disable WebGL. Warns: many WAFs check for it. |
 | `webgl_config` | `[vendor, renderer]` | drawn | Use one GPU fpgen has recorded for Firefox on `os`; any other pair throws. Needs `os`. |
 | `cpu` | `{ arch?: "x86" \| "arm", manufacturer?: string }` | follows the GPU and cores, else x86 drawn | The CPU the identity computes as: canvas, Web Audio, Opus, relaxed-SIMD wasm and NaN signs differ between x86-64 and ARM64, and canvas and Opus between Intel and AMD. A manufacturer alone implies its arch. Per OS: macos x86 `intel`, arm `apple`; windows x86 `intel`/`amd`, arm `qualcomm`; linux x86 `intel`/`amd`, arm `apple`, `qualcomm`, `broadcom`, `nvidia`, `ampere`, `rockchip`, `mediatek`, `amlogic`, `allwinner`. A pair no machine on the OS has, or one the GPU contradicts, throws `ValueError`; without `os`, the OS is drawn among those with a recorded GPU for the CPU. By default an Apple GPU is Apple ARM, an Intel iGPU or Intel Mac Intel, a Radeon iGPU AMD, and 10, 14, 18, 22 or 28 logical cores Intel; otherwise x86, 81% Intel. ARM64 is emulated on an x86-64 host, and Intel or AMD x86-64 on an ARM64 host. |
-| `canvas_noise` | `boolean` | on for another OS or GPU | Random canvas and WebGL readback, as in LibreWolf. Warns. See [The canvas on another OS](#the-canvas-on-another-os). |
+| `canvas_noise` | `boolean` | `false` | Random canvas and WebGL readback, as in LibreWolf. Warns. `null` covers it only for another OS or GPU. See [The canvas on another OS](#the-canvas-on-another-os). |
 | `disable_coop` | `boolean` | `false` | Turn off Cross-Origin-Opener-Policy so elements in cross-origin iframes (such as the Turnstile checkbox) can be clicked. Warns. |
 | `main_world_eval` | `boolean` | `false` | Allow `page.evaluate("mw:...")` and `mw:` init scripts to run in the page's own world. |
 | `allow_addon_new_tab` | `boolean` | `false` | Let addons open tabs. |

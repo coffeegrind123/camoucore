@@ -17,6 +17,7 @@ from . import _humanize_playwright, driver_defaults
 from .defaults import with_defaults
 from .fingerprints import generate_context_fingerprint
 from .utils import (
+    DEFAULT_CANVAS_NOISE,
     async_attach_vd,
     attach_context_defaults,
     attach_persistent_geometry,
@@ -163,7 +164,7 @@ async def _new_browser(
     # and a passthrough browser's contexts claim nothing.
     canvas_noise: Optional[bool] = False
     if not from_options:
-        canvas_noise = False if passthrough else kwargs.get('canvas_noise')
+        canvas_noise = False if passthrough else kwargs.get('canvas_noise', DEFAULT_CANVAS_NOISE)
         # Opt-in; see the note in sync_api.NewBrowser.
         kwargs.setdefault('pin_cpu_cores', False)
         from_options = await asyncio.get_event_loop().run_in_executor(

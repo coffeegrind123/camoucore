@@ -15,6 +15,7 @@ from . import _humanize_playwright, driver_defaults
 from .defaults import with_defaults
 from .fingerprints import generate_context_fingerprint
 from .utils import (
+    DEFAULT_CANVAS_NOISE,
     attach_context_defaults,
     attach_persistent_geometry,
     attach_socks5_auth,
@@ -163,7 +164,7 @@ def _launch(
     # and a passthrough browser's contexts claim nothing.
     canvas_noise: Optional[bool] = False
     if not from_options:
-        canvas_noise = False if passthrough else kwargs.get('canvas_noise')
+        canvas_noise = False if passthrough else kwargs.get('canvas_noise', DEFAULT_CANVAS_NOISE)
         # Opt-in (2026-09-17). Pinning keeps the identity's core count by
         # constraining the browser to that many cores; it costs real CPU, needs
         # a launch lock, and does nothing on macOS. What it defends against is a

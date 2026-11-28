@@ -121,10 +121,13 @@ export async function NewBrowser(
 	let fromOptions = from_options;
 	// Options the caller built leave its contexts to the caller
 	// (hostIdentity).
-	let canvasNoise: boolean | undefined = false;
+	let canvasNoise: boolean | null = false;
 	try {
 		if (!fromOptions || !Object.keys(fromOptions).length) {
-			canvasNoise = kwargs.canvas_noise ?? undefined;
+			// Omitted is this fork's default, false (never covered, as
+			// launchOptions); an explicit null asks for the automatic cover.
+			canvasNoise =
+				kwargs.canvas_noise === undefined ? false : kwargs.canvas_noise;
 			// Opt-in (2026-09-17). Pinning keeps the identity's core count by
 			// constraining the browser to that many cores; it costs real CPU,
 			// needs a launch lock, and does nothing on macOS. Off, the host's own
@@ -191,7 +194,7 @@ async function launchWith(
 	persistentContext: boolean,
 	noViewportDefault: boolean,
 	virtualDisplay: VirtualDisplay | null,
-	canvasNoise: boolean | undefined,
+	canvasNoise: boolean | null | undefined,
 ): Promise<Browser | BrowserContext> {
 	// Persistent context. Python passes user_data_dir inside the options; the
 	// JS API takes it positionally. A user_data_dir alone also selects it.

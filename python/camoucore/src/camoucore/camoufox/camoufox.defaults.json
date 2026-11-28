@@ -142,7 +142,7 @@
   },
   "canvas_noise": {
     "default": null,
-    "about": "Random canvas and WebGL readback, as in LibreWolf. null turns it on only for an identity of another OS or GPU than this machine's. Warns.",
+    "about": "Random canvas and WebGL readback, as in LibreWolf. Warns. Left unset (null here) it is false: never covered. Passing null to the launch turns it on only for an identity of another OS or GPU than this machine's.",
     "examples": [true, false]
   },
   "pin_cpu_cores": {
