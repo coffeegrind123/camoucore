@@ -151,6 +151,33 @@ with its commits; anything not listed is upstream's.
   localized names of macOS's system font render and are claimed, and Linux's
   fontconfig aliases render through their targets and stay claimed.
   ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoufox-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoufox-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
+- **A context speaks its own locale's voices.** The Windows voice list is the
+  display language's pack, so a context with another locale drew the launch's
+  voices. Each context now draws voices for its own locale (Playwright's
+  language-list form accepted), and voice names reach the browser one per line,
+  since Windows names hold commas ("Microsoft Hanhan - Chinese (Traditional,
+  Taiwan)") and a comma-separated list lost them.
+  ([239b6f0](https://github.com/coffeegrind123/camoucore/commit/239b6f0fb6dda5ac27ca21f9de47d9e08818ca38); from [3117ae5](https://github.com/coffeegrind123/camoufox-free/commit/3117ae5db2e9dc2e6b52c9ed12862b99c8208db8), [99cb7ba](https://github.com/coffeegrind123/camoufox-free/commit/99cb7ba84974a054964ae8796d41ec33de8bad15), with Introvert)
+- **SOCKS5 proxies are validated before use.** `socks5h` and credentials in the
+  URL are accepted, a port is required, a caller's `CAMOU_PROXY_CREDENTIALS` map
+  is honoured, and a malformed proxy is refused before any lookup instead of
+  leaking through a direct connection. Explicit credentials replace those in
+  the URL instead of producing two `@`s.
+  ([a2f0533](https://github.com/coffeegrind123/camoucore/commit/a2f0533e39d85dbbb1a21b3fb21b087dc417b66d); from [29b467f](https://github.com/coffeegrind123/camoufox-free/commit/29b467fd6fa2e7f82b85a3a2b43eb9eea183c4ce), after liasica's
+  [2f0be40](https://github.com/liasica/camoufox/commit/2f0be400e53b88bb9b00b3faf2356503ae9dbfab))
+- **`low_bandwidth` for proxies billed per byte.** Three levels, each including
+  the one before: a 2 GiB disk cache, which a page cannot see; then Firefox's
+  cellular media preload, no link prefetch and no web fonts (warns: a page can
+  see them); then blocked images. `block_images` now defaults to unset (images
+  still load), so level 3 is reachable.
+  ([55a97e4](https://github.com/coffeegrind123/camoucore/commit/55a97e4f20390c181a44c34cc8e3f31f2697d02b); from [252d706](https://github.com/coffeegrind123/camoufox-free/commit/252d706d0ad5b6f3e92f1320d2fc8460b2b2f552))
+- **`humanize=True` is the browser's own engine.** `True`, or the longest cursor
+  move in seconds, runs the camoufox-free browser's in-browser engine (Cursory,
+  or mousecrack with `humanize_engine='mousecrack'`): each move planned from
+  where the cursor is, presses and wheel notches paced as a person's, nothing in
+  the driver. A dict still runs myuri or raw engines in the driver, so code that
+  relied on `True` meaning myuri passes `{}`.
+  ([d13d716](https://github.com/coffeegrind123/camoucore/commit/d13d71679cc00dc0f0a9970d7823a253d6a32cfc); from [529a730](https://github.com/coffeegrind123/camoufox-free/commit/529a730125862d65dd6085e05c398ae9bd2aabb4))
 
 ### Build, releases and defaults
 
