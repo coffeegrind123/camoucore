@@ -5,6 +5,7 @@ Downloading and unpacking release assets: browsers, the fpgen model, GeoIP datab
 import hashlib
 import os
 import tempfile
+import time
 from io import BufferedWriter, BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
@@ -46,6 +47,31 @@ def rprint(msg: str, fg: Optional[str] = None, nl: bool = True) -> None:
 
 ProgressCallback: TypeAlias = 'Callable[[int, int], None]'
 
+# Seconds to wait before each retry of a download that failed transiently.
+DOWNLOAD_RETRY_DELAYS = (1, 2)
+
+
+def get_with_retry(url: str, headers: Dict[str, str]) -> requests.Response:
+    """requests.get(url, stream=True), retried on a connection error, a 429 or a 5xx.
+
+    A single GitHub 500 once failed the whole fpgen model install in CI. Those
+    answers mean the host is briefly down, and a download is an idempotent GET,
+    so it is asked again; the last answer is returned for the caller to raise.
+    Any other 4xx is a real answer and is returned at once.
+    """
+    for delay in (*DOWNLOAD_RETRY_DELAYS, None):
+        try:
+            response = requests.get(url, stream=True, headers=headers)
+        except requests.ConnectionError:
+            if delay is None:
+                raise
+        else:
+            if delay is None or (response.status_code != 429 and response.status_code < 500):
+                return response
+            response.close()
+        time.sleep(delay)
+    raise AssertionError('unreachable: the last attempt returns or raises')
+
 
 def webdl(
     url: str,
@@ -60,7 +86,7 @@ def webdl(
     headers = (
         {"Authorization": f"Bearer {GITHUB_TOKEN}"} if "api.github" in url and GITHUB_TOKEN else {}
     )
-    response = requests.get(url, stream=True, headers=headers)
+    response = get_with_retry(url, headers)
     response.raise_for_status()
 
     total_size = int(response.headers.get('content-length', 0))

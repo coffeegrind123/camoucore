@@ -24,6 +24,7 @@ from camoucore.download import (  # noqa: F401 -- re-exported for the launcher's
     DownloadBuffer,
     ProgressCallback,
     console,
+    get_with_retry,
     rprint,
     unzip,
     verify_sha256,
@@ -998,7 +999,7 @@ def webdl(
         buffer = BytesIO()
     if offset:
         headers["Range"] = f"bytes={offset}-"
-    response = requests.get(url, stream=True, headers=headers)
+    response = get_with_retry(url, headers)
     response.raise_for_status()
     if offset and response.status_code != 206:
         # The server sent the whole file, not the rest of it.

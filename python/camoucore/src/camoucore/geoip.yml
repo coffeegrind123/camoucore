@@ -23,6 +23,8 @@ geoip:
       longitude: location.longitude
       latitude: location.latitude
       timezone: location.time_zone
+      # MaxMind's accuracy_radius, in km (geolocation.py, IP_ACCURACY_RANGE_M).
+      accuracy: location.accuracy_radius
 
   # GeoLite2 City via sapics/ip-location-db, which publishes to GitHub
   # Releases since 2026-06-18.
