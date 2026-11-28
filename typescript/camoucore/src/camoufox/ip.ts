@@ -16,6 +16,22 @@ import {
 } from "../ip.js";
 import { InvalidProxy } from "./exceptions.js";
 
+/**
+ * A caller-declared map of SOCKS5 credentials by "host:port", which the
+ * camoufox-free browser's Juggler still reads (NetworkObserver.js) and clears
+ * once read. The launchers themselves send a proxy's credentials through
+ * PROXY_AUTH_ENV and proxyAuthInitScript; a caller's map passes through the
+ * launch environment unchanged.
+ */
+export const PROXY_CREDENTIALS_ENV = "CAMOU_PROXY_CREDENTIALS";
+
+export interface ProxyCredentials {
+	username: string;
+	password: string;
+}
+
+export type ProxyCredentialsMap = Record<string, ProxyCredentials>;
+
 export interface ProxyAuth {
 	host: string;
 	port: number | null;
@@ -24,38 +40,179 @@ export interface ProxyAuth {
 }
 
 /**
+ * Split SOCKS5 credentials out of Playwright's public proxy options
+ * (split_socks_credentials).
+ *
+ * Playwright's driver rejects SOCKS5 proxies carrying credentials. The
+ * returned proxy is safe to pass through Playwright (socks5h read as socks5,
+ * host lower-cased, an IPv6 host bracketed), and the credentials are keyed by
+ * lower-case `host:port` for Juggler. Credentials in the server URL are
+ * percent-decoded; explicit fields override them. A malformed SOCKS5 server
+ * throws InvalidProxy rather than reaching the browser, so a setup error fails
+ * closed.
+ */
+export function splitSocksCredentials(
+	proxy: ProxyConfig | null | undefined,
+): [ProxyConfig | undefined, ProxyCredentialsMap | undefined] {
+	if (proxy == null) {
+		return [undefined, undefined];
+	}
+
+	const server = proxy.server;
+	if (typeof server !== "string" || !server) {
+		throw new InvalidProxy(`Invalid proxy server: ${String(server)}`);
+	}
+
+	if (!server.includes("://")) {
+		const scheme = server.split(":", 1)[0].toLowerCase();
+		if (
+			scheme === "socks5" ||
+			scheme === "socks5h" ||
+			/^[/.?#]/.test(server) ||
+			server.includes("/")
+		) {
+			throw new InvalidProxy(`Invalid proxy server: ${server}`);
+		}
+		// Playwright accepts a scheme-less HTTP endpoint in host:port form.
+		return [proxy, undefined];
+	}
+
+	let parsed: URL;
+	try {
+		parsed = new URL(server);
+	} catch (error) {
+		throw new InvalidProxy(`Invalid proxy server or port: ${server}`, {
+			cause: error,
+		});
+	}
+
+	const scheme = parsed.protocol.slice(0, -1).toLowerCase();
+	if (scheme !== "socks5" && scheme !== "socks5h") {
+		return [proxy, undefined];
+	}
+	if (!parsed.hostname) {
+		throw new InvalidProxy(`Invalid proxy server, missing host: ${server}`);
+	}
+	if (parsed.pathname || parsed.search || parsed.hash) {
+		throw new InvalidProxy(`Invalid proxy server: ${server}`);
+	}
+
+	const authority = server
+		.slice(server.indexOf("://") + 3)
+		.split(/[/?#]/, 1)[0];
+	const hostPort = authority.slice(authority.lastIndexOf("@") + 1);
+	if (hostPort.endsWith(":")) {
+		throw new InvalidProxy(`Invalid proxy server port: ${server}`);
+	}
+	if (!parsed.port) {
+		// Playwright serializes a missing SOCKS port as NaN for Juggler.
+		throw new InvalidProxy(`A SOCKS5 proxy needs an explicit port: ${server}`);
+	}
+	const port = Number(parsed.port);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new InvalidProxy(`Invalid proxy server port: ${server}`);
+	}
+
+	for (const field of ["username", "password"] as const) {
+		const value = proxy[field];
+		if (value != null && typeof value !== "string") {
+			throw new InvalidProxy(`Invalid proxy ${field}: expected a string`);
+		}
+	}
+
+	let embeddedUsername: string;
+	let embeddedPassword: string;
+	try {
+		embeddedUsername = decodeURIComponent(parsed.username);
+		embeddedPassword = decodeURIComponent(parsed.password);
+	} catch (error) {
+		throw new InvalidProxy(`Invalid proxy credentials in: ${server}`, {
+			cause: error,
+		});
+	}
+
+	const username = Object.hasOwn(proxy, "username")
+		? (proxy.username ?? "")
+		: embeddedUsername;
+	const password = Object.hasOwn(proxy, "password")
+		? (proxy.password ?? "")
+		: embeddedPassword;
+	if (password && !username) {
+		throw new InvalidProxy("A SOCKS5 proxy password requires a username");
+	}
+
+	const bracketedHost = parsed.hostname.startsWith("[")
+		? parsed.hostname
+		: parsed.hostname.includes(":")
+			? `[${parsed.hostname}]`
+			: parsed.hostname;
+	const normalizedHost = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+	const playwrightProxy: ProxyConfig = {
+		...proxy,
+		server: `socks5://${bracketedHost.toLowerCase()}:${port}`,
+	};
+	delete playwrightProxy.username;
+	delete playwrightProxy.password;
+
+	if (!username) {
+		return [playwrightProxy, undefined];
+	}
+	return [
+		playwrightProxy,
+		{
+			[`${normalizedHost}:${port}`]: { username, password },
+		},
+	];
+}
+
+/**
+ * The credentials Juggler takes, from the endpoint-keyed map
+ * splitSocksCredentials returns (one endpoint).
+ */
+function proxyAuthOf(credentials: ProxyCredentialsMap): ProxyAuth {
+	const [[endpoint, selected]] = Object.entries(credentials);
+	const at = endpoint.lastIndexOf(":");
+	return {
+		host: endpoint.slice(0, at),
+		port: Number(endpoint.slice(at + 1)),
+		username: selected.username,
+		password: selected.password,
+	};
+}
+
+/**
  * Splits a SOCKS5 proxy's username and password from what Playwright is given.
  *
  * Playwright refuses a `socks5://` proxy that has a username ("Browser does
  * not support socks5 proxy authentication"), but Juggler can send them
- * (RFC 1929). Returns the proxy without its credentials, and the credentials
- * with the proxy's host and port, for Juggler; or the proxy unchanged and
- * null when it is not SOCKS5 or has no credentials.
+ * (RFC 1929). Returns the proxy without its credentials (socks5h normalized
+ * to socks5), and the credentials with the proxy's host and port, for
+ * Juggler; or the proxy unchanged and null when it is not SOCKS5 or has no
+ * credentials. splitSocksCredentials does the parsing and validation.
  */
 export function socks5Auth<T extends ProxyConfig | undefined | null>(
 	proxy: T,
 ): [T, ProxyAuth | null] {
-	if (!proxy || !(proxy.username || proxy.password)) return [proxy, null];
-	const server = String(proxy.server ?? "");
-	// As Playwright reads the server: without a scheme, it is an HTTP proxy.
-	let url: URL;
-	try {
-		url = new URL(server.includes("://") ? server : `http://${server}`);
-	} catch (error) {
-		throw new InvalidProxy(`Invalid proxy server: ${server}`, { cause: error });
-	}
-	if (url.protocol.toLowerCase() !== "socks5:" || !url.hostname)
-		return [proxy, null];
-	const { username, password, ...bare } = proxy;
-	return [
-		bare as T,
-		{
-			host: url.hostname.replace(/^\[(.*)\]$/, "$1"),
-			port: url.port ? Number(url.port) : null,
-			username: username || "",
-			password: password || "",
-		},
-	];
+	if (proxy == null) return [proxy, null];
+	const [bare, credentials] = splitSocksCredentials(proxy);
+	if (!credentials) return [bare as T, null];
+	return [bare as T, proxyAuthOf(credentials)];
+}
+
+/**
+ * The proxy as splitSocksCredentials validates and normalizes it, with a
+ * SOCKS5 proxy's selected credentials kept on it as username and password:
+ * the form a lookup through the proxy and a context's newContext() take
+ * (socks5Auth moves them to Juggler at the launch, attachSocks5Auth for a
+ * context).
+ */
+export function validatedProxy(
+	proxy: ProxyConfig | null | undefined,
+): ProxyConfig | undefined {
+	const [bare, credentials] = splitSocksCredentials(proxy);
+	if (!bare || !credentials) return bare;
+	const [selected] = Object.values(credentials);
+	return { ...bare, username: selected.username, password: selected.password };
 }
 
 /**

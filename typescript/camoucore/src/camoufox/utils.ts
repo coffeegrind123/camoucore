@@ -91,6 +91,7 @@ import {
 	proxyAuthInitScript,
 	publicIPv6,
 	socks5Auth,
+	validatedProxy,
 } from "./ip.js";
 import {
 	INSTALL_DIR,
@@ -2463,7 +2464,8 @@ export interface LaunchOptions {
 	browser?: string;
 	/** Firefox user preferences to set. */
 	firefox_user_prefs?: Record<string, any>;
-	/** Proxy to use for the browser. */
+	/** Proxy to use for the browser. SOCKS5 credentials go to Juggler through
+	 * CAMOU_PROXY_AUTH, not Playwright; a SOCKS5 server needs an explicit port. */
 	proxy?: ProxyConfig;
 	/**
 	 * Who resolves names behind a SOCKS5 proxy: "doh" (default), the browser,
@@ -2583,6 +2585,10 @@ async function buildLaunchOptions({
 	display_profile,
 	...passthrough
 }: LaunchOptions): Promise<Record<string, any>> {
+	// A malformed SOCKS5 proxy fails here, before any lookup goes through it;
+	// socks5h becomes socks5 and URL credentials become fields, which the
+	// lookups below use and socks5Auth hands to Juggler at the end.
+	proxy = validatedProxy(proxy);
 	utilsDeps.ensureBrowserProfileDir(env);
 
 	// The launch fills these in, so it works on copies: a caller's object

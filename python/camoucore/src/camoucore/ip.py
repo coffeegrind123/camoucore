@@ -48,7 +48,9 @@ class Proxy:
                 result += f":{quote(self.password, safe='')}"
             result += "@"
 
-        result += url
+        # An explicit username replaces URL userinfo rather than adding a second
+        # credential pair, which would produce an invalid URL with two `@`s.
+        result += url.rsplit('@', 1)[-1] if self.username else url
         if port:
             result += f":{port}"
         return result

@@ -16,6 +16,7 @@ import re
 import pytest
 
 from camoucore.camoufox import ip, utils
+from camoucore.camoufox.exceptions import InvalidProxy
 
 SOCKS = {"server": "socks5://127.0.0.1:1080", "username": "user+denver+os-linux", "password": "pw"}
 AUTH = {"host": "127.0.0.1", "port": 1080, "username": "user+denver+os-linux", "password": "pw"}
@@ -25,17 +26,25 @@ AUTH = {"host": "127.0.0.1", "port": 1080, "username": "user+denver+os-linux", "
     "proxy, bare, auth",
     [
         (SOCKS, {"server": "socks5://127.0.0.1:1080"}, AUTH),
-        ({"server": "SOCKS5://[::1]:9", "username": "u"}, {"server": "SOCKS5://[::1]:9"},
+        # The server is normalized (split_socks_credentials): lower-case
+        # scheme and host, socks5h read as socks5.
+        ({"server": "SOCKS5://[::1]:9", "username": "u"}, {"server": "socks5://[::1]:9"},
          {"host": "::1", "port": 9, "username": "u", "password": ""}),
-        ({"server": "socks5://proxy.example", "username": "u", "password": "p", "bypass": "a.test"},
-         {"server": "socks5://proxy.example", "bypass": "a.test"},
-         {"host": "proxy.example", "port": None, "username": "u", "password": "p"}),
+        ({"server": "socks5h://Proxy.Example:1080", "username": "u", "password": "p", "bypass": "a.test"},
+         {"server": "socks5://proxy.example:1080", "bypass": "a.test"},
+         {"host": "proxy.example", "port": 1080, "username": "u", "password": "p"}),
     ],
 )
 def test_socks5_credentials_are_split_off(proxy, bare, auth):
     before = copy.deepcopy(proxy)
     assert ip.socks5_auth(proxy) == (bare, auth)
     assert proxy == before
+
+
+def test_a_socks5_proxy_without_a_port_is_refused():
+    """Playwright would hand Juggler NaN for the port (split_socks_credentials)."""
+    with pytest.raises(InvalidProxy, match="port"):
+        ip.socks5_auth({"server": "socks5://proxy.example", "username": "u", "password": "p"})
 
 
 @pytest.mark.parametrize(

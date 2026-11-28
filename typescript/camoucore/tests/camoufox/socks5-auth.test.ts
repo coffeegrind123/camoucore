@@ -53,25 +53,38 @@ function jugglerReads(script: string): unknown {
 describe("socks5Auth", () => {
 	it.each([
 		[SOCKS, { server: "socks5://127.0.0.1:1080" }, AUTH],
+		// The server is normalized (splitSocksCredentials): lower-case scheme
+		// and host, socks5h read as socks5.
 		[
 			{ server: "SOCKS5://[::1]:9", username: "u" },
-			{ server: "SOCKS5://[::1]:9" },
+			{ server: "socks5://[::1]:9" },
 			{ host: "::1", port: 9, username: "u", password: "" },
 		],
 		[
 			{
-				server: "socks5://proxy.example",
+				server: "socks5h://Proxy.Example:1080",
 				username: "u",
 				password: "p",
 				bypass: "a.test",
 			},
-			{ server: "socks5://proxy.example", bypass: "a.test" },
-			{ host: "proxy.example", port: null, username: "u", password: "p" },
+			{ server: "socks5://proxy.example:1080", bypass: "a.test" },
+			{ host: "proxy.example", port: 1080, username: "u", password: "p" },
 		],
 	])("splits the credentials off %j", (proxy, bare, auth) => {
 		const before = structuredClone(proxy);
 		expect(ip.socks5Auth(proxy)).toEqual([bare, auth]);
 		expect(proxy).toEqual(before);
+	});
+
+	it("refuses a SOCKS5 proxy without a port", () => {
+		// Playwright would hand Juggler NaN for the port.
+		expect(() =>
+			ip.socks5Auth({
+				server: "socks5://proxy.example",
+				username: "u",
+				password: "p",
+			}),
+		).toThrow(/port/);
 	});
 
 	it.each([

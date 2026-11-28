@@ -38,7 +38,7 @@ from .exceptions import (
 from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, normalize as normalize_humanize
-from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth
+from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
 import warnings
 
 from .product import PRODUCT
@@ -2039,6 +2039,8 @@ def launch_options(
             Firefox user preferences to set.
         proxy (Optional[Dict[str, str]]):
             Proxy to use for the browser.
+            SOCKS5 credentials go to Juggler through CAMOU_PROXY_AUTH, not Playwright; a
+            SOCKS5 server needs an explicit port.
             Note: If geoip is True, a request will be sent through this proxy to find the target IP.
         proxy_dns (Optional[Literal["doh", "exit"]]):
             Who resolves names behind a SOCKS5 proxy: 'doh' (default), the browser, by DoH
@@ -2122,6 +2124,10 @@ def launch_options(
         **launch_options (Dict[str, Any]):
             Additional Firefox launch options.
     """
+    # A malformed SOCKS5 proxy fails here, before any lookup goes through it;
+    # socks5h becomes socks5 and URL credentials become fields, which the
+    # lookups below use and socks5_auth hands to Juggler at the end.
+    proxy = validated_proxy(proxy)
     if passthrough:
         # Before anything is downloaded: the caller asked for two launches at once.
         check_passthrough(PRODUCT, {

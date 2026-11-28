@@ -16,6 +16,7 @@ from camoucore.virtdisplay import VirtualDisplay
 from . import _humanize_playwright, driver_defaults
 from .defaults import with_defaults
 from .fingerprints import generate_context_fingerprint
+from .ip import validated_proxy
 from .utils import (
     DEFAULT_CANVAS_NOISE,
     async_attach_vd,
@@ -291,6 +292,9 @@ async def AsyncNewContext(
     On a passthrough browser the context is Playwright's own, with no identity:
     preset, os, ff_version and webrtc_ip raise ValueError.
     """
+    # Validated before the exit lookup goes through it: socks5h is read as
+    # socks5, URL credentials become fields, and a malformed server fails here.
+    proxy = validated_proxy(proxy)
     if getattr(browser, '_camoufox_passthrough', False) is True:
         return await browser.new_context(
             **passthrough_context_options(preset, os, ff_version, webrtc_ip, proxy, geolocation, context_kwargs)

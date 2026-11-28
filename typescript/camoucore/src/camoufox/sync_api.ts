@@ -24,6 +24,7 @@ import { attach } from "./_humanize_playwright.js";
 import { attachDriverDefaults } from "./driver_defaults.js";
 import { generateContextFingerprint } from "./fingerprints.js";
 import { normalize } from "./humanize.js";
+import { validatedProxy } from "./ip.js";
 import {
 	applyNoViewport,
 	attachDesktopOnlyWarning,
@@ -297,6 +298,10 @@ export async function NewContext(
 		...contextOptions
 	}: NewContextOptions = {},
 ): Promise<BrowserContext> {
+	// Validated before the exit lookup goes through it: socks5h is read as
+	// socks5, URL credentials become fields, and a malformed server fails here.
+	proxy = validatedProxy(proxy);
+
 	// Python's fpgen loads its model on import; here it is fetched on first use.
 	// launchOptions() awaits it, but a browser from connect() or a custom
 	// executable never went through launchOptions().
