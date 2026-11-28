@@ -88,6 +88,23 @@ with its commits; anything not listed is upstream's.
   ([77a9acb](https://github.com/coffeegrind123/camoucore/commit/77a9acb8250014afcd0d17b0de5fb261afb3beb5); from
   [38ef536](https://github.com/coffeegrind123/camoufox-free/commit/38ef536579a3b1284929dfaf544dfb6e124a217e),
   [0e466ea](https://github.com/coffeegrind123/camoufox-free/commit/0e466ead395d6ea05d31d077060ac83c095de393))
+- **A drawn ARM CPU computes as the host for now.** ARM64 emulation gives
+  ARM's bits but runs canvas composites far slower than native on x86-64,
+  which a page can time, and macOS identities draw ARM almost always. A drawn
+  ARM CPU sends no `general.cpu_identity`; one the caller names (`cpu=`, or
+  `cpu:arch` / `cpu:manufacturer` in config) keeps the emulation, and
+  `cpuIdentityArmWhenDrawn` in `launcher-constants.json` turns it back on.
+  ([5d0a688](https://github.com/coffeegrind123/camoucore/commit/5d0a68842104d6ae341b678e50ac721961c6f77a); from
+  [c072827](https://github.com/coffeegrind123/camoufox-free/commit/c0728275f5bee2bc7a16c71d0a810ebb3cb114c1))
+- **One GPU per launch and per context.** An explicit `webgl_config` beside a
+  preset kept the preset's vendor and renderer over the other GPU's measured
+  parameters; the explicit pair now replaces them. A context that claims
+  another GPU also answers `getParameter` limits, extensions and shader
+  precisions from that GPU's tables, sent per context through
+  `window.setWebGLConfig()`, which the camoufox-free browser reads.
+  ([7129a5e](https://github.com/coffeegrind123/camoucore/commit/7129a5ed01a3d1b16feead9f7ce90e2967f27c37); from
+  [6932314](https://github.com/coffeegrind123/camoufox-free/commit/6932314b3b76380af9ab4c714d069c02f9e7f2be),
+  [36b27d7](https://github.com/coffeegrind123/camoufox-free/commit/36b27d7e6d6fe5afe9cc651fffc65b675eb6dfd5), with Aljaz Kundi and Introvert)
 
 ### Build, releases and defaults
 
