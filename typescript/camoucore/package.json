@@ -59,6 +59,7 @@
   "//engines": "22.15 for node:zlib zstd, which the fpgen model archive needs.",
   "//playwright-core": "Range mirrors python/camoucore/pyproject.toml's `playwright = \"<1.63\"`: every Playwright minor is free to change Juggler, so the ceiling is bumped deliberately, with a run of `make -C browser tests`. The dev pin (1.62.0) is the version the Python venv resolves, so the goldens compare like with like.",
   "//@jwriter20/myuri": "Pinned to the release python/camoucore/pyproject.toml pins, so a humanize seed plans the same input in both languages.",
+  "//cursory-js": "myuri depends on cursory-js ^2.1.0; pinned exactly here so a new cursory-js release does not reach users unreviewed (python/camoucore/pyproject.toml pins cursory the same way).",
   "//fpgen-js": "Pinned with the fpgen model pin (python/camoucore/src/camoucore/fpgen-model.json).",
   "dependencies": {
     "@jwriter20/myuri": "5.1.0",
@@ -66,6 +67,7 @@
     "adm-zip": "^0.6.1",
     "cli-progress": "^3.12.0",
     "commander": "^14.0.0",
+    "cursory-js": "2.1.0",
     "fpgen-js": "1.3.0",
     "impit": "^0.14.1",
     "language-tags": "^2.0.1",

@@ -63,6 +63,10 @@ ua_parser = "*"
 # humanize's default engine. Pinned: a seed must plan the same input in Python and
 # TypeScript, and in every install of one release.
 myuri = "5.1.0"
+# myuri takes any cursory 2.x (>=2.1.0,<3); pinned here so a new cursory release
+# does not reach users unreviewed. 2.1.0 was read for network access, telemetry
+# and feature gating (none found).
+cursory = "2.1.0"
 maxminddb = {version = "*", optional = true}
 
 [tool.poetry.extras]
