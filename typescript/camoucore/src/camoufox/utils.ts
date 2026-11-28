@@ -70,6 +70,8 @@ import {
 	setOutputLatencyDefault,
 	setWindowsAliasLoadDefault,
 	targetOsFromPlatform,
+	voicePool,
+	voicePoolSpeechd,
 	WINDOWS_11_MARKER_FONTS,
 } from "./fingerprints.js";
 import { GPU_PREFS, GpuDisplay, proveGpu, selectGpu } from "./gpudisplay.js";
@@ -751,7 +753,7 @@ export function validateConfig(
 			if (n < entry.min) configMap[key] = entry.min;
 		}
 
-		if (key === "voices:speechd") {
+		if (key === "voices:speechd" || key === "voices:pool:speechd") {
 			validateSpeechdVoices(value);
 		}
 		if (key === "voices") {
@@ -3349,6 +3351,13 @@ async function buildLaunchOptions({
 	// Pin the block explicitly instead of relying on a non-empty list to imply
 	// it. setInto leaves an explicit caller value alone.
 	setInto(config, "voices:blockIfNotDefined", true);
+	// A context draws its voices for its own OS and locale. The browser
+	// registers every voice such a draw can take, and shows each context only
+	// the ones it lists.
+	setInto(config, "voices:pool", voicePool());
+	// Linux's speech-dispatcher voices, as one grid of every release: a Linux
+	// context's list names them, and they are too many to list in voices:pool.
+	setInto(config, "voices:pool:speechd", voicePoolSpeechd());
 
 	// humanize runs in the driver (_humanize_playwright.ts): checked here, and
 	// nothing about it reaches the browser's config.

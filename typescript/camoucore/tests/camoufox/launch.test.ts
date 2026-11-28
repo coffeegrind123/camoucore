@@ -1448,6 +1448,29 @@ describe("test_voices (launch half)", () => {
 		).toBe(false);
 	});
 
+	it("registers every voice of the manifests as voices:pool", async () => {
+		const pool = (await cfg())["voices:pool"];
+		expect(pool).toEqual(fingerprints.voicePool());
+		expect(pool.length).toBeGreaterThan(0);
+		// Only macOS's system voice, as stock macOS marks it.
+		expect(
+			pool.filter((v: any) => v.isDefault).map((v: any) => v.name),
+		).toEqual(["Samantha"]);
+	});
+
+	it("registers every Linux release's speech-dispatcher grid as voices:pool:speechd", async () => {
+		const grid = (await cfg())["voices:pool:speechd"];
+		expect(grid).toEqual(fingerprints.voicePoolSpeechd());
+		expect(grid.languages.length).toBeGreaterThan(0);
+		expect(grid.variants.length).toBeGreaterThan(0);
+	});
+
+	it("lets the caller replace voices:pool", async () => {
+		expect(
+			(await cfg({ config: { "voices:pool": [] } }))["voices:pool"],
+		).toEqual([]);
+	});
+
 	it("keeps a caller's speech-dispatcher grid", async () => {
 		const grid = {
 			languages: [["English (America)", "en-US"]],

@@ -340,6 +340,7 @@ export async function NewContext(
 		webgl_config: webglConfig,
 		screen_bound: contextScreenBound(browser, contextOs, contextOptions),
 		launch_cores: (browser as any)._camoufoxLaunchCores,
+		locale: contextOptions.locale,
 	});
 
 	// Merge the generated context options with user overrides (user wins). They

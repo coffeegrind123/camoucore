@@ -271,6 +271,7 @@ def NewContext(
         preset=preset, os=os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
         screen_bound=context_screen_bound(browser, os, context_kwargs),
         launch_cores=getattr(browser, '_camoufox_launch_cores', None),
+        locale=context_kwargs.get('locale'),
     )
 
     # A browser launched elsewhere takes SOCKS5 credentials too, and its

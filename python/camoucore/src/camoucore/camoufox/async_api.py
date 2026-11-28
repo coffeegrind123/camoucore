@@ -312,6 +312,7 @@ async def AsyncNewContext(
         lambda: generate_context_fingerprint(
             preset=preset, os=os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
             screen_bound=screen_bound, launch_cores=getattr(browser, '_camoufox_launch_cores', None),
+            locale=context_kwargs.get('locale'),
         ),
     )
 

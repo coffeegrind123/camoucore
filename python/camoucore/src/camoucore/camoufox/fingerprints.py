@@ -699,11 +699,16 @@ def _generate_random_voice_subset(
                 chosen.add(g)
                 take_pack(packs[g])
 
-    selected = [_split_voice_entry(e) for e in out + legacy]
-    if not selected:
-        return []
+    return _voice_objects(os_key, out + legacy)
 
-    voices: List[Dict[str, Any]] = [
+
+def _voice_objects(os_key: str, entries: List[str]) -> List[Dict[str, Any]]:
+    # macOS marks its system voice default (Samantha on an English system:
+    # stock Firefox 152 on macOS 14, 15, 26 and 27, measured 2026-10-26).
+    # Other system languages are unmeasured; they keep Samantha, since Firefox
+    # always marks one voice on macOS. Windows (SAPI) and Linux mark none.
+    system_voice = ((_load_voice_manifests().get(os_key) or {}).get('systemVoice') or {}).get('default')
+    voices = [
         {
             'name': name,
             'lang': lang,
@@ -711,19 +716,51 @@ def _generate_random_voice_subset(
             'isDefault': False,
             'isLocalService': vtype == 'local',
         }
-        for (name, lang, vtype) in selected
+        for (name, lang, vtype) in map(_split_voice_entry, entries)
     ]
-
-    # macOS marks its system voice default (Samantha on an English system:
-    # stock Firefox 152 on macOS 14, 15, 26 and 27, measured 2026-10-26).
-    # Other system languages are unmeasured; they keep Samantha, since Firefox
-    # always marks one voice on macOS. Windows (SAPI) and Linux mark none.
-    system_voice = (manifest.get('systemVoice') or {}).get('default')
     for voice in voices:
         if voice['name'] == system_voice:
             voice['isDefault'] = True
             break
     return voices
+
+
+def voice_pool() -> List[Dict[str, Any]]:
+    """Every voice the manifests hold for any OS, for `voices:pool`.
+
+    The browser registers them beside the launch's own voices. A context sees
+    the ones its list names, which its draw for its own OS and locale took and
+    the launch's draw need not have; a page outside such a context sees only
+    the launch's. Linux's speech-dispatcher grid is too large to list here;
+    voice_pool_speechd() carries it.
+    """
+    pool: List[Dict[str, Any]] = []
+    for os_key, manifest in _load_voice_manifests().items():
+        entries = list(manifest.get('base') or [])
+        for pack in (manifest.get('langPacks') or {}).values():
+            entries += (pack.get('oneCore') or []) + (pack.get('desktop') or [])
+        for addition in manifest.get('additions') or []:
+            entries += addition.get('voices') or []
+        pool += _voice_objects(os_key, list(dict.fromkeys(entries)))
+    return pool
+
+
+def voice_pool_speechd() -> Dict[str, Any]:
+    """Every Linux release's speech-dispatcher grid as one grid, for
+    `voices:pool:speechd`: the languages and the variants of all releases,
+    each once, in first-seen order. The browser expands it as it expands
+    `voices:speechd` and registers the voices with `voices:pool`, so a Linux
+    context in a launch of another OS (or of the other release) finds every
+    voice its own grid names. A combination no release has is registered but
+    never named by a context's list, so no page sees it.
+    """
+    languages: Dict[Tuple[str, str], None] = {}
+    variants: Dict[str, None] = {}
+    for release in _load_voice_manifests()['lin'].get('releases', {}).values():
+        grid = release.get('speechd') or {}
+        languages.update((tuple(entry), None) for entry in grid.get('languages') or [])
+        variants.update((variant, None) for variant in grid.get('variants') or [])
+    return {'languages': [list(entry) for entry in languages], 'variants': list(variants)}
 
 
 def _normalize_preset_voices(
@@ -1743,11 +1780,12 @@ def _draw_fonts(target_os: str, seed: int, instead: str, identity: Optional[str]
         return None
 
 
-def _draw_voices(target_os: str, seed: int, instead: str, identity: Optional[str]) -> Optional[Dict[str, Any]]:
+def _draw_voices(target_os: str, seed: int, instead: str, identity: Optional[str],
+                 locale: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """The identity's voice config (draw_voice_config), or None after a
     FallbackWarning naming `instead`."""
     try:
-        return draw_voice_config(target_os, seed=seed)
+        return draw_voice_config(target_os, locale, seed=seed)
     except (OSError, ValueError, KeyError) as e:
         FallbackWarning.warn('Drawing the speech voices', instead, e, identity)
         return None
@@ -1844,10 +1882,11 @@ def _build_init_script(values: Dict[str, Any]) -> str:
             f'  if (typeof w.setFontList === "function") w.setFontList({_json.dumps(joined)});'
         )
 
-    # Speech voices: comma-separated names, or a Linux identity's
-    # speech-dispatcher grid as JSON. config['voices'] holds MaskConfig voice
-    # objects; extract the display name from each (tolerating a legacy list of
-    # plain name strings).
+    # Speech voices: one name per line (Windows names hold commas), or a Linux
+    # identity's speech-dispatcher grid as JSON, which the browser tells apart
+    # by its leading "{". config['voices'] holds MaskConfig voice objects;
+    # extract the display name from each (tolerating a legacy list of plain
+    # name strings).
     voices = values.get('speechVoices')
     if isinstance(voices, dict):
         lines.append(
@@ -1855,7 +1894,7 @@ def _build_init_script(values: Dict[str, Any]) -> str:
         )
     elif voices and len(voices) > 0:
         names = [v['name'] if isinstance(v, dict) else v for v in voices]
-        joined = ','.join(names)
+        joined = '\n'.join(names)
         lines.append(
             f'  if (typeof w.setSpeechVoices === "function") w.setSpeechVoices({_json.dumps(joined)});'
         )
@@ -1887,8 +1926,9 @@ def generate_context_fingerprint(
         timezone: IANA timezone string (e.g. 'Europe/London'). When provided,
             injected into config before init_script generation. Takes priority
             over any timezone from the preset.
-        locale: BCP-47 locale string (e.g. 'en-GB'). When provided, parsed via
-            normalize_locale() and injected into config. Also sets
+        locale: Playwright's locale: a BCP-47 tag (e.g. 'en-GB') or a language
+            list whose first entry is the locale. When provided, that entry is
+            injected into config, the voices are drawn for it, and it sets
             context_options['locale'] for Playwright.
         config_overrides: Dict of CAMOU_CONFIG keys to override after config
             is built but before init_script is rendered (e.g. {'timezone': 'UTC'}).
@@ -2026,13 +2066,38 @@ def generate_context_fingerprint(
     if timezone:
         config['timezone'] = timezone
     if locale:
-        from camoucore.locales import normalize_locale
-        parsed = normalize_locale(locale)
+        from camoucore.locales import Locale, normalize_locale, verify_locale
+        # Playwright's form: a tag, or a language list whose first entry is
+        # the locale (zzz-context-locale.patch).
+        primary = locale.split(',')[0].strip()
+        if '-' in primary:
+            parsed = normalize_locale(primary)
+        else:
+            verify_locale(primary)
+            parsed = Locale(language=primary)
         config['locale:language'] = parsed.language
-        config['locale:region'] = parsed.region
+        if parsed.region:
+            config['locale:region'] = parsed.region
         config['navigator.language'] = parsed.as_string
         if parsed.script:
             config['locale:script'] = parsed.script
+        # The Windows voice list is the display language's pack, so the voices
+        # are drawn again for the locale, as launch_options() draws them after
+        # resolving its own. A Linux grid does not depend on the locale, and a
+        # second draw could pick another Ubuntu release than the fonts did,
+        # so a Linux identity keeps its first draw.
+        voice_os = platform_to_os(config.get('navigator.platform', ''))
+        if OS_KEYS.get(voice_os) != 'lin':
+            voices = _draw_voices(
+                voice_os,
+                identity_seed(config, identity_salt()), "the locale-blind draw",
+                config.get('navigator.userAgent'),
+                parsed.as_string,
+            )
+            if voices is not None:
+                config.pop('voices', None)
+                config.pop('voices:speechd', None)
+                config.update(voices)
 
     # Apply caller overrides before rendering init_script
     if config_overrides:

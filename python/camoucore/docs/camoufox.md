@@ -115,6 +115,10 @@ fonts, voices, timezone, WebRTC IP), applied through
 WebGL parameters, extensions and shader precisions, which the camoufox-free
 browser answers in that context alone. Every context reports the launch's
 core count: one process has one, and a page can count it with workers.
+A context's voices are drawn for its own OS and locale (the first entry of
+Playwright's language list), as a launch's are, and the launch registers
+every voice such a draw can take (`voices:pool`), so a de-DE Windows context
+in an en-US launch lists and speaks German Windows voices.
 
 ```python
 from camoufox.sync_api import Camoufox, NewContext

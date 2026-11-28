@@ -20,7 +20,7 @@ import {
 	hostCoreCount,
 } from "../cpu_affinity.js";
 import { validateIP, validIPv4 } from "../ip.js";
-import { normalizeLocale } from "../locales.js";
+import { Locale, normalizeLocale, verifyLocale } from "../locales.js";
 import { hardwareCpu, intelMacCores } from "./coherence.js";
 import { LAUNCHER_CONSTANTS, LOCAL_DATA, loadDataFile } from "./paths.js";
 import {
@@ -832,18 +832,70 @@ export function generateRandomVoiceSubset(
 		}
 	}
 
-	const selected = [...out, ...legacy].map(splitVoiceEntry);
-	const voices = selected.map(([name, lang, vtype]) => ({
+	return voiceObjects(osKey, [...out, ...legacy]);
+}
+
+/**
+ * MaskConfig voice objects for manifest entries. macOS marks its system voice
+ * default (Samantha on an English system: stock Firefox 152 on macOS 14, 15,
+ * 26 and 27, measured 2026-10-26); Windows (SAPI) and Linux mark none.
+ */
+function voiceObjects(osKey: string, entries: string[]): VoiceObject[] {
+	const voices = entries.map(splitVoiceEntry).map(([name, lang, vtype]) => ({
 		name,
 		lang,
 		voiceUri: voiceUri(osKey, name, lang),
 		isDefault: false,
 		isLocalService: vtype === "local",
 	}));
-	const systemVoice = manifest.systemVoice?.default;
+	const systemVoice = loadVoiceManifests()[osKey]?.systemVoice?.default;
 	const def = voices.find((v) => v.name === systemVoice);
 	if (def) def.isDefault = true;
 	return voices;
+}
+
+/**
+ * Every voice the manifests hold for any OS, for `voices:pool`. The browser
+ * registers them beside the launch's own voices. A context sees the ones its
+ * list names, which its draw for its own OS and locale took and the launch's
+ * draw need not have; a page outside such a context sees only the launch's.
+ * Linux's speech-dispatcher grid is too large to list here; voicePoolSpeechd()
+ * carries it.
+ */
+export function voicePool(): VoiceObject[] {
+	const pool: VoiceObject[] = [];
+	for (const [osKey, manifest] of Object.entries(loadVoiceManifests())) {
+		const entries: string[] = [...(manifest.base ?? [])];
+		for (const pack of Object.values(manifest.langPacks ?? {}) as any[]) {
+			entries.push(...(pack.oneCore ?? []), ...(pack.desktop ?? []));
+		}
+		for (const addition of manifest.additions ?? []) {
+			entries.push(...(addition.voices ?? []));
+		}
+		pool.push(...voiceObjects(osKey, [...new Set(entries)]));
+	}
+	return pool;
+}
+
+/**
+ * Every Linux release's speech-dispatcher grid as one grid, for
+ * `voices:pool:speechd` (`voice_pool_speechd`): the languages and the variants
+ * of all releases, each once, in first-seen order. The browser expands it as
+ * it expands `voices:speechd` and registers the voices with `voices:pool`.
+ */
+export function voicePoolSpeechd(): SpeechdGrid {
+	const languages = new Map<string, [string, string]>();
+	const variants = new Set<string>();
+	for (const release of Object.values(
+		loadVoiceManifests().lin?.releases ?? {},
+	) as any[]) {
+		for (const [name, lang] of release.speechd?.languages ?? [])
+			if (!languages.has(JSON.stringify([name, lang])))
+				languages.set(JSON.stringify([name, lang]), [name, lang]);
+		for (const variant of release.speechd?.variants ?? [])
+			variants.add(variant);
+	}
+	return { languages: [...languages.values()], variants: [...variants] };
 }
 
 /**
@@ -2035,8 +2087,9 @@ export function buildInitScript(values: InitValues): string {
 		);
 	}
 
-	// Speech voices: comma-separated names, or a Linux identity's
-	// speech-dispatcher grid as JSON
+	// Speech voices: one name per line (Windows names hold commas), or a Linux
+	// identity's speech-dispatcher grid as JSON, which the browser tells apart
+	// by its leading "{".
 	const voices = values.speechVoices;
 	if (voices && !Array.isArray(voices)) {
 		lines.push(
@@ -2047,7 +2100,7 @@ export function buildInitScript(values: InitValues): string {
 			v !== null && typeof v === "object" ? v.name : v,
 		);
 		lines.push(
-			`  if (typeof w.setSpeechVoices === "function") w.setSpeechVoices(${pyJsonDumps(names.join(","))});`,
+			`  if (typeof w.setSpeechVoices === "function") w.setSpeechVoices(${pyJsonDumps(names.join("\n"))});`,
 		);
 	}
 
@@ -2103,7 +2156,9 @@ export function targetOsFromPlatform(plat: string): SupportedOS {
  * recorded one instead.
  *
  * @param timezone IANA timezone; takes priority over the preset's.
- * @param locale BCP-47 locale; also sets context_options.locale.
+ * @param locale Playwright's locale: a BCP-47 tag or a language list whose first
+ *   entry is the locale. That entry draws the voices and sets
+ *   context_options.locale.
  * @param config_overrides CAMOU_CONFIG keys applied after the config is built
  *   and before the init script is rendered.
  * @param webgl_config The [vendor, renderer] the identity claims. It outranks
@@ -2301,11 +2356,48 @@ export function generateContextFingerprint({
 
 	if (timezone) config.timezone = timezone;
 	if (locale) {
-		const parsed = normalizeLocale(locale);
+		// Playwright's form: a tag, or a language list whose first entry is the
+		// locale (zzz-context-locale.patch).
+		const primary = locale.split(",")[0].trim();
+		let parsed: Locale;
+		if (primary.includes("-")) {
+			parsed = normalizeLocale(primary);
+		} else {
+			verifyLocale(primary);
+			parsed = new Locale(primary);
+		}
 		config["locale:language"] = parsed.language;
-		config["locale:region"] = parsed.region;
+		if (parsed.region) config["locale:region"] = parsed.region;
 		config["navigator.language"] = parsed.asString;
 		if (parsed.script) config["locale:script"] = parsed.script;
+		// The Windows voice list is the display language's pack, so the voices
+		// are drawn again for the locale, as launchOptions() draws them after
+		// resolving its own. A Linux grid does not depend on the locale, and a
+		// second draw could pick another Ubuntu release than the fonts did, so
+		// a Linux identity keeps its first draw.
+		const voiceOs = targetOsFromPlatform(
+			pyStr(get(config, "navigator.platform", "")),
+		);
+		if (osKeyOf(voiceOs) !== "lin") {
+			try {
+				const voices = drawVoiceConfig(
+					voiceOs,
+					parsed.asString,
+					identitySeed(config, identitySalt()),
+				);
+				delete config.voices;
+				delete config["voices:speechd"];
+				Object.assign(config, voices);
+			} catch (e) {
+				if (!isPyError(e, "OSError", "ValueError", "KeyError")) throw e;
+				FallbackWarning.warn(
+					"Drawing the speech voices",
+					"the locale-blind draw",
+					e,
+					config["navigator.userAgent"],
+				);
+			}
+		}
 	}
 
 	if (config_overrides) {
