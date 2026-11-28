@@ -6,15 +6,15 @@ Each launcher ships `<name>.defaults.json` at its repository root and inside
 its package. Every option in it is documented in place:
 
     {
-      "telemetry": {
-        "default": true,
+      "humanize": {
+        "default": false,
         "about": "What the option does, in a sentence or two.",
-        "examples": [false]
+        "examples": [true]
       }
     }
 
 A user changes a default without touching the installed package, in a file of
-the same shape (or the short form `{"telemetry": false}`) at the path
+the same shape (or the short form `{"humanize": true}`) at the path
 `user_defaults_path()` returns, or at the path in `<NAME>_DEFAULTS`. A value a
 caller passes to the launch wins over both.
 """
@@ -26,6 +26,11 @@ from typing import Any, Dict, Mapping, Optional
 from platformdirs import user_config_dir
 
 from .product import Product
+
+# Options this package once had and no longer acts on, ignored when a user's
+# file still sets them: telemetry was removed outright (this fork sends none),
+# and a file written to turn it off must keep loading.
+RETIRED = frozenset({'telemetry'})
 
 
 def user_defaults_path(product: Product) -> Path:
@@ -60,7 +65,7 @@ def _documented_defaults(path: Path) -> Dict[str, Any]:
 def _user_values(path: Path, known: Mapping[str, Any]) -> Dict[str, Any]:
     out = {}
     for name, entry in _read(path).items():
-        if name.startswith('$') or name.startswith('_'):
+        if name.startswith('$') or name.startswith('_') or name in RETIRED:
             continue
         if name not in known:
             raise ValueError(f'{path}: "{name}" is not an option of the defaults file ({", ".join(known)})')

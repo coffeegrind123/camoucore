@@ -23,9 +23,7 @@ import {
 import { handleLocales } from "../locales.js";
 import { checkPassthrough, warnPassthrough } from "../passthrough.js";
 import { applyDefaults, loadDefaults } from "../settings.js";
-import { Telemetry, telemetryEnabled } from "../telemetry.js";
 import { VirtualDisplay } from "../virtdisplay.js";
-import { LIBRARY_VERSION } from "./__version__.js";
 import { addDefaultAddons, confirmPaths, type DefaultAddon } from "./addons.js";
 import * as clienthints from "./clienthints.js";
 import * as coherence from "./coherence.js";
@@ -1383,7 +1381,7 @@ export function attachContextDefaults<T>(browser: T, fromOptions: Config): T {
 }
 
 /*
- * Defaults and telemetry
+ * Defaults
  */
 
 /**
@@ -1394,55 +1392,6 @@ export function launchDefaults<T extends Record<string, unknown>>(
 	options: T,
 ): T {
 	return applyDefaults(loadDefaults(PRODUCT, DEFAULTS_FILE), options);
-}
-
-/**
- * Count anti-bot outcomes on every context of `target` (a Browser, or a
- * persistent BrowserContext) when telemetry is on; see camoucore's telemetry
- * for what is sent. Telemetry never fails a launch.
- */
-export function startTelemetry(
-	target: any,
-	fromOptions: Config,
-	setting: boolean | null | undefined,
-	persistent: boolean,
-): void {
-	try {
-		if (!telemetryEnabled(PRODUCT, setting)) return;
-		const passthrough = launchIsPassthrough(fromOptions);
-		const telemetry = new Telemetry(PRODUCT, {
-			version: LIBRARY_VERSION,
-			browserVersion: resolveVersion(fromOptions.executablePath),
-			crossOs:
-				!passthrough && launchOs(fromOptions) !== OS_NAMES[utilsDeps.osName()],
-			passthrough,
-			proxy: fromOptions.proxy ?? null,
-		});
-		const watch = (context: any) => {
-			try {
-				telemetry.watch(context);
-			} catch {
-				// Telemetry never affects a launch.
-			}
-		};
-		if (persistent) {
-			watch(target);
-			target.on("close", () => void telemetry.close());
-			return;
-		}
-		for (const name of ["newPage", "newContext"] as const) {
-			const original = target[name];
-			if (typeof original !== "function") continue;
-			target[name] = async (...args: any[]) => {
-				const made = await original.apply(target, args);
-				watch(name === "newPage" ? made.context() : made);
-				return made;
-			};
-		}
-		telemetry.watchBrowser(target);
-	} catch {
-		// Telemetry never affects a launch.
-	}
 }
 
 /** The launch options a Camouwolf browser was launched with. */
@@ -2039,9 +1988,8 @@ export interface LaunchOptions {
 	 * Behaviour options still apply. An identity option (os, locale, geoip,
 	 * config, ...) alongside it throws. */
 	passthrough?: boolean;
-	/** Report anonymous anti-bot outcome counts per proxy provider (see the
-	 * README). Applied by Camouwolf()/NewBrowser(); CAMOUWOLF_TELEMETRY=0 or
-	 * DO_NOT_TRACK=1 turns it off too. */
+	/** Retired and ignored: this build sends no telemetry. Accepted so a
+	 * caller's telemetry: false keeps working. */
 	telemetry?: boolean;
 	/** Additional Playwright Chromium launch options. */
 	[key: string]: any;

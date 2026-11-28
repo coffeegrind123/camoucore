@@ -4,7 +4,7 @@
  * TypeScript twin of python/camoucore/src/camoucore/settings.py. The packaged
  * `<name>.defaults.json` documents each option as
  * `{"default": ..., "about": "...", "examples": [...]}`; a user's file of the
- * same shape, or the short form `{"telemetry": false}`, overrides it. A value
+ * same shape, or the short form `{"humanize": true}`, overrides it. A value
  * a caller passes to the launch wins over both.
  */
 import fs from "node:fs";
@@ -34,6 +34,11 @@ function read(file: string): Record<string, unknown> {
 	return data as Record<string, unknown>;
 }
 
+// Options this package once had and no longer acts on, ignored when a user's
+// file still sets them: telemetry was removed outright (this fork sends none),
+// and a file written to turn it off must keep loading.
+const RETIRED = new Set(["telemetry"]);
+
 const skipped = (name: string) => name.startsWith("$") || name.startsWith("_");
 
 const typeName = (v: unknown) =>
@@ -57,7 +62,7 @@ function userValues(
 ): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const [name, entry] of Object.entries(read(file))) {
-		if (skipped(name)) continue;
+		if (skipped(name) || RETIRED.has(name)) continue;
 		if (!(name in known))
 			throw new Error(
 				`${file}: "${name}" is not an option of the defaults file (${Object.keys(known).join(", ")})`,

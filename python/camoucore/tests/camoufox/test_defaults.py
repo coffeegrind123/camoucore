@@ -34,23 +34,24 @@ def test_every_launch_option_has_a_default_and_says_what_it_does():
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
     }
     assert options - NOT_DEFAULTS <= set(entries())
-    assert set(entries()) - options == {'telemetry', 'persistent_context', 'gpu', 'require_gpu'}
+    assert set(entries()) - options == {'persistent_context', 'gpu', 'require_gpu'}
     for name, entry in entries().items():
         assert entry['about'] and entry['examples'], name
 
 
-def test_the_telemetry_entry_says_what_is_sent_and_how_to_stop_it():
-    about = entries()['telemetry']['about']
-    for words in ('Collected', 'Never collected', 'Used for', 'CAMOUFOX_TELEMETRY=0', 'DO_NOT_TRACK=1',
-                  'success', 'challenge', 'block', 'unknown', 'domain only'):
-        assert words in about
+def test_a_users_file_that_turned_telemetry_off_still_loads(user_file):
+    # Telemetry was removed outright; the option is retired, not unknown.
+    assert 'telemetry' not in entries()
+    user_file.write_text(json.dumps({'telemetry': False, 'block_images': True}))
+    filled = defaults.with_defaults({})
+    assert 'telemetry' not in filled and filled['block_images'] is True
 
 
 def test_the_users_file_overlays_the_packaged_one_and_the_caller_wins(user_file):
-    user_file.write_text(json.dumps({'telemetry': False, 'block_images': True, 'headless': 'virtual'}))
+    user_file.write_text(json.dumps({'block_images': True, 'headless': 'virtual'}))
     filled = defaults.with_defaults({'headless': True})
     assert filled['headless'] is True
-    assert filled['telemetry'] is False and filled['block_images'] is True
+    assert filled['block_images'] is True
     assert filled['passthrough'] is False
 
 
@@ -96,6 +97,6 @@ def test_the_cli_writes_the_users_copy_once(user_file):
     assert result.output.strip() == str(user_file)
     assert user_file.read_bytes() == defaults.DEFAULTS_FILE.read_bytes()
 
-    user_file.write_text('{"telemetry": false}')
+    user_file.write_text('{"block_images": true}')
     CliRunner().invoke(cli, ['defaults'])
-    assert user_file.read_text() == '{"telemetry": false}'
+    assert user_file.read_text() == '{"block_images": true}'

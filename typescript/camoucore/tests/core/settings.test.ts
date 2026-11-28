@@ -15,9 +15,9 @@ const FOX = new Product("camoufox", "Camoufox", FIREFOX);
 const PACKAGED = {
 	$schema: "ignored",
 	_readme: "ignored",
-	telemetry: {
+	block_images: {
 		default: true,
-		about: "Anti-bot outcome counts.",
+		about: "Blocks images.",
 		examples: [false],
 	},
 	humanize: { default: false, about: "Human-like input." },
@@ -47,7 +47,7 @@ const writeUser = (data: unknown) => {
 
 it("reads the packaged defaults alone", () => {
 	expect(loadDefaults(FOX, packaged)).toEqual({
-		telemetry: true,
+		block_images: true,
 		humanize: false,
 		locale: null,
 	});
@@ -57,39 +57,53 @@ it.each([
 	false,
 	{ default: false, about: "x" },
 ])("overrides from the user's file (%j)", (entry) => {
+	writeUser({ block_images: entry, locale: "de-DE" });
+	expect(loadDefaults(FOX, packaged)).toEqual({
+		block_images: false,
+		humanize: false,
+		locale: "de-DE",
+	});
+});
+
+it.each([
+	false,
+	true,
+	{ default: false, about: "x" },
+])("ignores the retired telemetry option in a user's file (%j)", (entry) => {
+	// Telemetry was removed; a file written to turn it off must keep loading.
 	writeUser({ telemetry: entry, locale: "de-DE" });
 	expect(loadDefaults(FOX, packaged)).toEqual({
-		telemetry: false,
+		block_images: true,
 		humanize: false,
 		locale: "de-DE",
 	});
 });
 
 it("refuses a typo and a wrong type in the user's file", () => {
-	writeUser({ telemetri: false });
-	expect(() => loadDefaults(FOX, packaged)).toThrow("telemetri");
-	writeUser({ telemetry: "no" });
-	expect(() => loadDefaults(FOX, packaged)).toThrow("telemetry");
+	writeUser({ block_image: false });
+	expect(() => loadDefaults(FOX, packaged)).toThrow("block_image");
+	writeUser({ block_images: "no" });
+	expect(() => loadDefaults(FOX, packaged)).toThrow("block_images");
 });
 
 it("refuses an undocumented packaged option", () => {
-	fs.writeFileSync(packaged, JSON.stringify({ telemetry: { default: true } }));
+	fs.writeFileSync(packaged, JSON.stringify({ block_images: { default: true } }));
 	expect(() => loadDefaults(FOX, packaged)).toThrow("about");
 });
 
 it("lets the caller's options win", () => {
 	expect(
 		applyDefaults(
-			{ telemetry: true, humanize: false },
-			{ telemetry: false, humanize: undefined },
+			{ block_images: true, humanize: false },
+			{ block_images: false, humanize: undefined },
 		),
-	).toEqual({ telemetry: false, humanize: false });
+	).toEqual({ block_images: false, humanize: false });
 });
 
 it("copies the packaged file to the user's path once", () => {
 	expect(userDefaultsPath(FOX)).toBe(user);
 	expect(writeUserDefaults(FOX, packaged)).toBe(user);
-	fs.writeFileSync(user, '{"telemetry": false}');
+	fs.writeFileSync(user, '{"block_images": false}');
 	writeUserDefaults(FOX, packaged);
-	expect(fs.readFileSync(user, "utf-8")).toBe('{"telemetry": false}');
+	expect(fs.readFileSync(user, "utf-8")).toBe('{"block_images": false}');
 });

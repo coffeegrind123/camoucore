@@ -41,9 +41,7 @@ def strict_config(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_telemetry_or_user_defaults(monkeypatch, tmp_path):
-    """Launches in this suite report nothing, and read the packaged defaults
-    alone, not the defaults file of whoever runs it. The tests of either set
-    their own."""
-    monkeypatch.setenv('CAMOUFOX_TELEMETRY', '0')
+def no_user_defaults(monkeypatch, tmp_path):
+    """Launches in this suite read the packaged defaults alone, not the
+    defaults file of whoever runs it. The tests of that file set their own."""
     monkeypatch.setenv('CAMOUFOX_DEFAULTS', str(tmp_path / 'no-user-defaults.json'))

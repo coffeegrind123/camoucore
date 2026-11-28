@@ -104,7 +104,7 @@ section and checks it.
   release):
 
   ```text
-  camoufox: __version__ addons async_api browser_pin coherence defaults display_profile driver_defaults exceptions fingerprints gpudisplay host_rendering humanize ip multiversion pkgman product server sync_api telemetry utils webgl
+  camoufox: __version__ addons async_api browser_pin coherence defaults display_profile driver_defaults exceptions fingerprints gpudisplay host_rendering humanize ip multiversion pkgman product server sync_api utils webgl
   camouwolf: __version__ addons async_api browser_pin clienthints coherence driver_defaults exceptions fingerprints gpudisplay host_rendering humanize multiversion pkgman product server switches sync_api utils webgl
   ```
 

@@ -1,5 +1,5 @@
 {
-  "$about": "Camouwolf's launch defaults: the value every launch starts from for each option below, with what it does and example values. Change one for yourself without editing the installed package: run `camouwolf defaults`, which copies this file to your user config directory (~/.config/camouwolf/defaults.json on Linux, ~/Library/Application Support/camouwolf/defaults.json on macOS, %LOCALAPPDATA%\\camouwolf\\camouwolf\\defaults.json on Windows) and prints its path, then edit the \"default\" values there. CAMOUWOLF_DEFAULTS=<path> reads your file from another path instead. Your file may also use the short form {\"telemetry\": false}. An unknown option or a value of the wrong type in it is an error. A value passed to the launch call (Camouwolf(), NewBrowser(), launch_options(); launchOptions() in TypeScript, with the same option names) wins over both files.",
+  "$about": "Camouwolf's launch defaults: the value every launch starts from for each option below, with what it does and example values. Change one for yourself without editing the installed package: run `camouwolf defaults`, which copies this file to your user config directory (~/.config/camouwolf/defaults.json on Linux, ~/Library/Application Support/camouwolf/defaults.json on macOS, %LOCALAPPDATA%\\camouwolf\\camouwolf\\defaults.json on Windows) and prints its path, then edit the \"default\" values there. CAMOUWOLF_DEFAULTS=<path> reads your file from another path instead. Your file may also use the short form {\"humanize\": true}. An unknown option or a value of the wrong type in it is an error. A value passed to the launch call (Camouwolf(), NewBrowser(), launch_options(); launchOptions() in TypeScript, with the same option names) wins over both files.",
   "headless": {
     "default": false,
     "about": "Run Chromium's own headless mode. For a headed browser on an invisible display on Linux, pass headless='virtual' (or 'virtual-gpu') in the launch call.",
@@ -14,11 +14,6 @@
     "default": false,
     "about": "Launch with this machine's own fingerprint: no identity is drawn and nothing about the device is spoofed (user agent, screen, GPU, fonts, timezone and languages are the host's). Behaviour options (proxy, headless, humanize, addons, block_images) still apply. Cannot be combined with an option that sets the identity (os, locale, geoip, config, fingerprint, screen, window, fonts, ...).",
     "examples": [true]
-  },
-  "telemetry": {
-    "default": true,
-    "about": "Anonymous proxy telemetry. What is collected: per anti-bot provider (Cloudflare, Cloudflare Turnstile, DataDome, Akamai, PerimeterX, Kasada, Imperva, AWS WAF, hCaptcha, reCAPTCHA, Arkose Labs, Queue-it, Shape (F5), ThreatMetrix, Google BotGuard), how many encounters ended in success, challenge, block or unknown; and the launch's launcher name, launcher version, browser version, whether it is cross-OS (an identity OS other than this machine's), whether it is passthrough, and the proxy provider's domain only ('none' without a proxy). What is never collected: URLs, sites, page content, cookies, IP addresses, the proxy's username, password, host or port, or any identifier of you or this machine. What it is used for: publishing the success rates of proxy providers against no proxy, by release and cross-OS or not, on the Camoufox website. How to turn it off: set this to false, set CAMOUWOLF_TELEMETRY=0, or set DO_NOT_TRACK=1.",
-    "examples": [false]
   },
   "geoip": {
     "default": false,

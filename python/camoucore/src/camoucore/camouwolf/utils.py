@@ -9,7 +9,6 @@ import re
 import secrets
 import subprocess  # nosec
 from functools import wraps
-from importlib.metadata import version as package_version
 from os import environ
 from os.path import abspath
 from pathlib import Path
@@ -59,7 +58,6 @@ from camoucore.ip import Proxy, public_ip, public_ipv6, valid_ipv4
 from camoucore.locales import handle_locales
 from camoucore.passthrough import IDENTITY_OPTIONS, check_passthrough, warn_passthrough
 from camoucore.settings import apply_defaults, load_defaults
-from camoucore.telemetry import Telemetry, telemetry_enabled
 from .product import PRODUCT
 from .pkgman import (
     INSTALL_DIR,
@@ -965,7 +963,7 @@ def launch_options_of(browser: Any) -> Dict[str, Any]:
 
 
 """
-Defaults and telemetry
+Defaults
 """
 
 
@@ -981,42 +979,6 @@ def _with_launch_defaults(func: Callable[..., Any]) -> Callable[..., Any]:
         return func(**launch_defaults(kwargs))
 
     return wrapper
-
-
-def start_telemetry(target: Any, from_options: Dict[str, Any], setting: Optional[bool], persistent: bool) -> None:
-    """Count anti-bot outcomes on every context of `target` (a Browser, or a
-    persistent BrowserContext) when telemetry is on; see camoucore.telemetry
-    for what is sent. Telemetry never fails a launch."""
-    try:
-        if not telemetry_enabled(PRODUCT, setting):
-            return
-        passthrough = launch_is_passthrough(from_options)
-        telemetry = Telemetry(
-            PRODUCT,
-            version=package_version('camoucore'),
-            browser_version=resolve_version(from_options['executable_path']),
-            cross_os=not passthrough and launch_os(from_options) != OS_NAMES[OS_NAME],
-            passthrough=passthrough,
-            proxy=from_options.get('proxy'),
-        )
-        if persistent:
-            telemetry.watch(target)
-            target.on('close', lambda *_: telemetry.close())
-        else:
-            _wrap_context_factories(target, created=_never_raises(telemetry.watch))
-            telemetry.watch_browser(target)
-    except Exception:  # nosec
-        pass
-
-
-def _never_raises(func: Callable[..., Any]) -> Callable[..., Any]:
-    def call(*args: Any) -> None:
-        try:
-            func(*args)
-        except Exception:  # nosec
-            pass
-
-    return call
 
 
 """
@@ -1780,9 +1742,8 @@ def launch_options(
             sent. Behaviour options still apply. An identity option (os, locale,
             geoip, config, ...) alongside it raises ValueError.
         telemetry (Optional[bool]):
-            Report anonymous anti-bot outcome counts per proxy provider (see the
-            README). Applied by Camouwolf()/NewBrowser(); CAMOUWOLF_TELEMETRY=0
-            or DO_NOT_TRACK=1 turns it off too.
+            Retired and ignored: this build sends no telemetry. Accepted so a
+            caller's telemetry=False keeps working.
         **launch_options (Dict[str, Any]):
             Additional Playwright Chromium launch options.
     """

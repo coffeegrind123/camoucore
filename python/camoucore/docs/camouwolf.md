@@ -87,7 +87,7 @@ instance you own, and `launch_options(...)` returns the options for
 | `args`, `env` | Extra switches and environment. |
 | `executable_path` | A specific build; `CAMOUWOLF_EXECUTABLE_PATH` does the same. |
 | `passthrough` | Launch as this machine, with nothing spoofed ([Passthrough](#passthrough)). |
-| `telemetry` | `False` sends no telemetry ([Telemetry](#telemetry)). |
+| `telemetry` | Retired and ignored: no telemetry is sent ([Telemetry](#telemetry)). |
 | `persistent_context`, `from_options`, `debug`, `i_know_what_im_doing` | As in Camoufox. `debug` also sends Chromium's log to stderr, and prints the config with proxy passwords masked. |
 
 ### How the identity reaches the browser
@@ -137,7 +137,7 @@ Every option that is not passed to the launch call takes its value from
 each option does. To change a default for yourself, run `camouwolf defaults`:
 it copies that file to your user config directory, prints the path, and your
 copy's `"default"` values then win over the packaged ones. It may also be just
-`{"telemetry": false}`. `CAMOUWOLF_DEFAULTS=<path>` reads it from elsewhere.
+`{"humanize": true}`. `CAMOUWOLF_DEFAULTS=<path>` reads it from elsewhere.
 An unknown option or a value of the wrong type in it raises. A value passed
 to `Camouwolf()`, `NewBrowser()` or `launch_options()` wins over both files.
 
@@ -154,24 +154,10 @@ raises.
 
 ### Telemetry
 
-Camouwolf sends anonymous counts of how pages behind anti-bot systems treated
-each launch, to publish proxy providers' success rates (against no proxy, by
-release, cross-OS or not) on the Camoufox website.
-
-- **Collected:** per anti-bot provider (Cloudflare, Turnstile, DataDome,
-  Akamai, PerimeterX, Kasada, Imperva, AWS WAF, hCaptcha, reCAPTCHA, Arkose
-  Labs, Queue-it, Shape, ThreatMetrix, Google BotGuard), how many encounters
-  ended in success, challenge, block or unknown; and the launcher and its
-  version, the browser version, whether the launch is cross-OS (an
-  identity OS other than the host's) or passthrough, and the proxy provider's
-  domain (`none` without a proxy).
-- **Never collected:** URLs, sites, page content, cookies, IP addresses, the
-  proxy's username, password, host or port, or anything that identifies you or
-  this machine.
-- **Off:** `telemetry=False`, `"telemetry": false` in your defaults file,
-  `CAMOUWOLF_TELEMETRY=0`, or `DO_NOT_TRACK=1`.
-
-A failure in telemetry never fails a launch or a page.
+None. This fork removed upstream's anti-bot outcome reporter outright: nothing
+is counted and nothing is sent. `telemetry=` and a `"telemetry"` key in your
+defaults file are still accepted, and ignored, so code that turned it off keeps
+working.
 
 ### Differences from Camoufox
 
