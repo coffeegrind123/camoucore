@@ -1734,7 +1734,7 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["window.screenY"]).toBe(0);
 			const geometry = utils.launchGeometry(options);
 			expect(
-				utils.fitContextScreen(geometry as any, { noViewport: true }),
+				utils.fitContextScreen(geometry as any, { viewport: null }),
 			).toBeNull();
 		});
 
