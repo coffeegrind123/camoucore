@@ -1142,6 +1142,53 @@ export function followBaselineProtection(
  */
 export const WINDOW_FRAME = LAUNCHER_CONSTANTS.windowFrame;
 
+/** The claimed OS's window frame at the config's scale, or null without one. */
+function windowFrame(config: Config, targetOs: string) {
+	const table = WINDOW_FRAME[targetOs];
+	if (!table) return null;
+	const dpr = Number(config["window.devicePixelRatio"]) || 1;
+	const scale = Object.keys(table).reduce((best, key) =>
+		Math.abs(Number(key) - dpr) < Math.abs(Number(best) - dpr) ? key : best,
+	);
+	return table[scale];
+}
+
+/**
+ * Stock's maximized window on the config's available area: its borders hang
+ * off the area's edges.
+ */
+function maximizedGeometry(
+	config: Config,
+	frame: NonNullable<ReturnType<typeof windowFrame>>,
+): Record<string, number> {
+	const left = num(config["screen.availLeft"] ?? 0);
+	const top = num(config["screen.availTop"] ?? 0);
+	const width = num(config["screen.availWidth"] ?? 0);
+	const height = num(config["screen.availHeight"] ?? 0);
+	return {
+		"window.outerWidth": width + frame.left + frame.right,
+		"window.outerHeight": height + frame.borderTop + frame.bottom,
+		"window.screenX": left - frame.left,
+		"window.screenY": top - frame.borderTop,
+	};
+}
+
+/**
+ * Whether the window is already stock's maximized one for the claimed OS:
+ * fpgen's record or a caller's. Its position is off the screen on purpose, so
+ * no clamp may move it onto the screen (in_maximized_form in
+ * python/camoucore/src/camoucore/camoufox/fingerprints.py).
+ */
+export function inMaximizedForm(config: Config, targetOs: string): boolean {
+	const frame = windowFrame(config, targetOs);
+	if (!frame || !(frame.borderTop || frame.bottom)) return false;
+	if (!(num(config["screen.availWidth"] ?? 0) > 0)) return false;
+	if (!(num(config["screen.availHeight"] ?? 0) > 0)) return false;
+	return Object.entries(maximizedGeometry(config, frame)).every(
+		([key, value]) => config[key] === value,
+	);
+}
+
 /**
  * Report the claimed OS's window frame (window.frameLeft/Top/Right/Bottom),
  * and present a Windows window that fills the available area, or geometry
@@ -1154,13 +1201,8 @@ export function presentWindowFrame(
 	targetOs: string,
 	ownGeometry: boolean,
 ): void {
-	const table = WINDOW_FRAME[targetOs];
-	if (!table) return;
-	const dpr = Number(config["window.devicePixelRatio"]) || 1;
-	const scale = Object.keys(table).reduce((best, key) =>
-		Math.abs(Number(key) - dpr) < Math.abs(Number(best) - dpr) ? key : best,
-	);
-	const frame = table[scale];
+	const frame = windowFrame(config, targetOs);
+	if (!frame) return;
 	let top = frame.toolbars;
 	const left = num(config["screen.availLeft"] ?? 0);
 	const availTop = num(config["screen.availTop"] ?? 0);
@@ -1175,24 +1217,14 @@ export function presentWindowFrame(
 		config["window.outerHeight"] === height &&
 		num(config["window.screenX"] ?? 0) === left &&
 		num(config["window.screenY"] ?? 0) === availTop;
-	const maximizedGeometry: Record<string, number> = {
-		"window.outerWidth": width + frame.left + frame.right,
-		"window.outerHeight": height + frame.borderTop + frame.bottom,
-		"window.screenX": left - frame.left,
-		"window.screenY": availTop - frame.borderTop,
-	};
+	const hanging = maximizedGeometry(config, frame);
 	// Geometry already in stock's maximized form, fpgen's record or a
 	// caller's, is maximized whoever set it. A caller pinning any screen.* or
 	// window.* key clears ownGeometry, and such a window went out as a normal
 	// one hanging off the screen, its content 8px above stock's.
-	const already =
-		hangs &&
-		height > 0 &&
-		Object.entries(maximizedGeometry).every(
-			([key, value]) => config[key] === value,
-		);
+	const already = inMaximizedForm(config, targetOs);
 	if (maximized || already) {
-		Object.assign(config, maximizedGeometry);
+		Object.assign(config, hanging);
 		top += frame.borderTop;
 		config["window.maximized"] = true;
 	}

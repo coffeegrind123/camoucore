@@ -1738,6 +1738,52 @@ describe.skipIf(!MODEL.ok)(
 			).toBeNull();
 		});
 
+		// camoufox-free's window-sizing-claimed-os guard: a fingerprint whose
+		// window is stock's maximized one (the available area plus its borders,
+		// at -8,-8) with config {"window.devicePixelRatio": 1}. Any window.* key
+		// counts as the caller's geometry, and the clamp for a caller's screen
+		// moved -8,-8 to 0,0: no longer maximized, off its screen, and the first
+		// context drew a larger one (test_launch_geometry.py).
+		it("a maximized window keeps its hanging position", async () => {
+			withDisplay(null);
+			const realGenerate = deps.generateFingerprint;
+			deps.generateFingerprint = async (options) => {
+				const fp = (await realGenerate(options)) as Record<string, any>;
+				Object.assign(fp.screen, {
+					width: 1366,
+					height: 768,
+					availWidth: 1366,
+					availHeight: 720,
+					availLeft: 0,
+					availTop: 0,
+				});
+				Object.assign(fp.window, {
+					outerWidth: 1382,
+					outerHeight: 736,
+					screenX: -8,
+					screenY: -8,
+				});
+				return fp;
+			};
+			const options = await launch({
+				os: "windows",
+				i_know_what_im_doing: true,
+				executable_path: BUNDLE_EXE,
+				headless: true,
+				config: { "window.devicePixelRatio": 1 },
+			});
+			const config = configOf(options);
+			expect([config["window.screenX"], config["window.screenY"]]).toEqual([
+				-8, -8,
+			]);
+			expect(config["window.maximized"]).toBe(true);
+			expect(
+				utils.fitContextScreen(utils.launchGeometry(options) as any, {
+					viewport: null,
+				}),
+			).toBeNull();
+		});
+
 		it("a caller's position is kept", async () => {
 			const config = await launchConfig({
 				headless: true,

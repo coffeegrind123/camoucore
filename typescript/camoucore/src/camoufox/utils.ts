@@ -57,6 +57,7 @@ import {
 	getRandomPreset,
 	identitySalt,
 	identitySeed,
+	inMaximizedForm,
 	loadOsFonts,
 	placeWindow,
 	presentWindowFrame,
@@ -3076,7 +3077,11 @@ async function buildLaunchOptions({
 		// the claimed screen, or every context of the browser, its first one
 		// included, claims a larger screen to hold the window
 		// (fitContextScreen).
-		utilsDeps.clampWindowPosition(config, drawnWindowPosition);
+		// Stock's maximized window hangs its borders off the screen at -8,-8
+		// (presentWindowFrame); that position is the screen's, not fpgen's.
+		if (!inMaximizedForm(config, targetOs)) {
+			utilsDeps.clampWindowPosition(config, drawnWindowPosition);
+		}
 	}
 
 	// Deliberately NOT setting window.history.length: browser/settings/camoufox.cfg runs
