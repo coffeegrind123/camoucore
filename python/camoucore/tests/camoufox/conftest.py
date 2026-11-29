@@ -2,8 +2,12 @@ from pathlib import Path
 
 import pytest
 
-# A snapshot of the browser's properties.json (browser/settings/ in the browser
-# repository), taken when a launcher change needs a key the browser added.
+# A byte-for-byte copy of the camoufox-free browser's properties.json
+# (coffeegrind123/camoufox-free, browser/settings/properties.json, as of its
+# commit 6d6892ede95b5997be5aed345b6e3b8995249d0a). Refresh it from there when
+# the browser adds or removes a key: the launcher may write only keys this
+# browser reads, which strict mode checks. typescript/camoucore's fixture
+# bundle (tests/camoufox/fixtures/launch/bundle) carries the same file.
 SETTINGS = Path(__file__).resolve().parent / 'data'
 
 

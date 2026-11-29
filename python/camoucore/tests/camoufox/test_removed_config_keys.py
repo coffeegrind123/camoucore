@@ -14,6 +14,7 @@ import json
 import pytest
 
 from camoucore.camoufox._warnings import LeakWarning
+from camoucore.camoufox.exceptions import UnknownProperty
 from camoucore.camoufox.utils import validate_config
 
 
@@ -39,8 +40,35 @@ def test_a_removed_key_is_not_type_checked(tmp_path):
     validate_config({"navigator.languages": "not-an-array"}, path=binary)
 
 
-def test_a_build_without_the_voice_grid_warns_and_launches(tmp_path):
+def test_a_build_without_the_voice_grid_warns_and_launches(tmp_path, monkeypatch):
     """A new library launches an older build (#835), but a Linux identity there reports no voices."""
+    monkeypatch.delenv("CAMOUFOX_STRICT_CONFIG", raising=False)
     binary = _browser_with(tmp_path, [{"property": "navigator.userAgent", "type": "str"}])
     with pytest.warns(LeakWarning, match="voices:speechd"):
         validate_config({"voices:speechd": {"languages": [], "variants": []}}, path=binary)
+
+
+def test_an_unknown_key_is_skipped_by_default(tmp_path, monkeypatch, capsys):
+    """Users keep launching an older build: the key is reported, never fatal."""
+    monkeypatch.delenv("CAMOUFOX_STRICT_CONFIG", raising=False)
+    binary = _browser_with(tmp_path, [{"property": "navigator.userAgent", "type": "str"}])
+    validate_config({"fonts:metrics": "windows", "navigator.userAgent": "x"}, path=binary)
+    assert "Skipping unknown patch fonts:metrics" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ["1", "true", "yes"])
+def test_strict_mode_rejects_an_unknown_key(tmp_path, monkeypatch, value):
+    """CI's integration job sets CAMOUFOX_STRICT_CONFIG against the newest release,
+    so the launcher cannot ship a writer for a key the browser does not read."""
+    monkeypatch.setenv("CAMOUFOX_STRICT_CONFIG", value)
+    binary = _browser_with(tmp_path, [{"property": "navigator.userAgent", "type": "str"}])
+    with pytest.raises(UnknownProperty, match="fonts:metrics"):
+        validate_config({"fonts:metrics": "windows", "navigator.userAgent": "x"}, path=binary)
+    assert issubclass(UnknownProperty, KeyError)
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "no"])
+def test_strict_mode_off_values(tmp_path, monkeypatch, value):
+    monkeypatch.setenv("CAMOUFOX_STRICT_CONFIG", value)
+    binary = _browser_with(tmp_path, [{"property": "navigator.userAgent", "type": "str"}])
+    validate_config({"fonts:metrics": "windows"}, path=binary)
