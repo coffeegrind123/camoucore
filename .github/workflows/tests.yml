@@ -48,7 +48,7 @@ jobs:
       - name: Every version file is at one version
         run: python3 scripts/set-version.py --check
       - name: The sources compile on the oldest supported Python
-        run: python3 -m compileall -q python/src
+        run: python3 -m compileall -q python/*/src
       - name: No test input is git-ignored
         run: scripts/check-test-inputs.sh
 
