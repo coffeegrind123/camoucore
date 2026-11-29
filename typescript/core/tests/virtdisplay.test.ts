@@ -33,9 +33,9 @@ afterEach(() => {
 });
 
 describe("screen geometry", () => {
-	it("defaults to 3840x2160x24", () => {
+	it("defaults to the engine's 1x1x24", () => {
 		expect(new VirtualDisplay(PRODUCT).screen).toBe(DEFAULT_SCREEN);
-		expect(DEFAULT_SCREEN).toBe("3840x2160x24");
+		expect(DEFAULT_SCREEN).toBe("1x1x24");
 	});
 
 	it("accepts an explicit constructor override", () => {

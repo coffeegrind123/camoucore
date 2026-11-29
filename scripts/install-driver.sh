@@ -6,7 +6,7 @@
 #
 #   scripts/install-driver.sh <launcher> <python-venv-dir> <npm-target-dir> [python-extras]
 #
-#   launcher         a launcher in camoucore (camoufox, camouwolf): the one
+#   launcher         a launcher in camoucore (camoufox): the one
 #                    whose import, camoucore.<launcher> and camoucore/<launcher>,
 #                    is checked
 #   python-venv-dir  a virtualenv; created when it does not exist. camoucore is

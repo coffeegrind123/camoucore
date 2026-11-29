@@ -3,7 +3,7 @@ What a launcher built on camoucore is: its name, and the engine it drives.
 
 Nothing in camoucore names a launcher. A module that needs a launcher's name
 (its environment variables, its CLI in a message) takes its Product, so
-camoufox and camouwolf can both be imported in one process.
+launchers built on it can be imported in one process.
 """
 
 import os
@@ -18,16 +18,13 @@ from ._warnings import register_internal
 
 @dataclass(frozen=True)
 class Engine:
-    name: Literal['firefox', 'chromium']
+    name: Literal['firefox']
     # Xvfb root geometry for headless="virtual". Firefox reports the claimed
-    # screen and window from its patches, so its root can be 1x1. Chromium's
-    # window size is the window's own (--window-size), so its root has to hold
-    # the largest window an identity can claim.
+    # screen and window from its patches, so its root can be 1x1.
     virtual_screen: str
 
 
 FIREFOX = Engine('firefox', virtual_screen='1x1x24')
-CHROMIUM = Engine('chromium', virtual_screen='3840x2160x24')
 
 
 @dataclass(frozen=True)

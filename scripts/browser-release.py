@@ -6,24 +6,24 @@ the newest browser release of its launcher, and a driver release is stamped with
 that same browser (browser-pin.json), so the packages fetch, by default, the
 build they were tested with.
 
-    scripts/browser-release.py resolve camouwolf [--github-output]
+    scripts/browser-release.py resolve camoufox [--github-output]
         The newest release of the launcher's default browser source (repos.yml
         `default: browser:`), prereleases included: tag, repo, version, build,
         the Linux x86_64 asset's URL and the browser binary's name in it.
         --github-output appends them to $GITHUB_OUTPUT as well.
 
-    scripts/browser-release.py stamp camouwolf --repo CamouBrowser/camouwolf --tag v158.0.8127.36-alpha.1
+    scripts/browser-release.py stamp camoufox --repo coffeegrind123/camoufox-free --tag v159.0.1-beta.35-cg.19
         Write python/<launcher>/src/browser-pin.json, naming the default source
         as the pin's repo_name, so a fetch reads the release from the
         repository it was tested from. The npm
         package ships the same file (its build copies the Python package's data files).
         A development checkout keeps `{}`: nothing pinned.
 
-    scripts/browser-release.py check-schema camouwolf --tag v158.0.8127.36-alpha.1
-        The launcher's copy of the browser's config schema is the file that
-        browser release was built from (camouwolf's tribal rule
-        properties-one-schema): a key in one and not the other is sent and
-        silently ignored. Compares git blob hashes, so nothing is downloaded.
+    scripts/browser-release.py check-schema <launcher> --tag <tag>
+        The launcher's copy of the browser's config schema, for a launcher
+        that ships one (SCHEMA), is the file that browser release was built
+        from: a key in one and not the other is sent and silently ignored.
+        Compares git blob hashes, so nothing is downloaded.
 
 The browsers a driver accepts at all are its CONSTRAINTS (__version__.py and
 __version__.ts) and the ranges in its repos.yml; a stamp outside them is refused
@@ -46,11 +46,11 @@ LAUNCHERS = tuple(sorted(p.parents[1].name for p in PYTHON.glob('*/src/repos.yml
 # The browser binary in a release, for a launcher whose binary is not named
 # after it (a Firefox build ships <name>-bin, for one).
 EXECUTABLES: dict = {"camoufox": "camoufox-bin"}
-# v158.0.8127.36-alpha.1, or a camoufox-free release v159.0.1-beta.35-cg.19,
+# v159.0.1-beta.35, or a camoufox-free release v159.0.1-beta.35-cg.19,
 # whose -cg.N numbers the release and is not part of its assets' build.
 TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)(?:-cg\.\d+)?$')
 # launcher: (its copy, under the package; the file in the browser repository)
-SCHEMA = {'camouwolf': ('data/properties.json', 'browser/settings/properties.json')}
+SCHEMA: dict = {}
 
 
 def package_dir(launcher: str) -> Path:
@@ -111,7 +111,7 @@ def resolve(launcher: str) -> dict:
 def stamp(launcher: str, repo: str, tag: str) -> Path:
     match = TAG_RE.match(tag)
     if not match:
-        sys.exit(f'{tag!r} is not a browser release tag like v158.0.8127.36-alpha.1')
+        sys.exit(f'{tag!r} is not a browser release tag like v159.0.1-beta.35')
     pin = {'tag': tag, 'repo': repo, 'repo_name': source_name(launcher), 'version': match['version'],
            'build': f"{match['prefix']}.{match['n']}"}
     path = package_dir(launcher) / 'browser-pin.json'

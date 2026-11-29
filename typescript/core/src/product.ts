@@ -7,26 +7,21 @@
 import { userCacheDir } from "./host.js";
 
 export interface Engine {
-	readonly name: "firefox" | "chromium";
+	readonly name: "firefox";
 	/**
 	 * Xvfb's screen for headless="virtual" until the launcher fits it to the
-	 * identity. Firefox's window size is spoofed, so a 1x1 root is enough;
-	 * Chromium's window is real and has to fit on the display.
+	 * identity. Firefox's window size is spoofed, so a 1x1 root is enough.
 	 */
 	readonly virtualScreen: string;
 }
 
 export const FIREFOX: Engine = { name: "firefox", virtualScreen: "1x1x24" };
-export const CHROMIUM: Engine = {
-	name: "chromium",
-	virtualScreen: "3840x2160x24",
-};
 
 export class Product {
 	constructor(
-		/** The package and cache name: "camoufox", "camouwolf". */
+		/** The package and cache name: "camoufox". */
 		readonly name: string,
-		/** The name in messages: "Camoufox", "Camouwolf". */
+		/** The name in messages: "Camoufox". */
 		readonly title: string,
 		readonly engine: Engine,
 	) {}
@@ -35,7 +30,7 @@ export class Product {
 		return userCacheDir(this.name);
 	}
 
-	/** This launcher's name for an environment variable: CAMOUWOLF_<key>. */
+	/** This launcher's name for an environment variable: CAMOUFOX_<key>. */
 	envVar(key: string): string {
 		return `${this.name.toUpperCase()}_${key}`;
 	}

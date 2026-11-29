@@ -212,7 +212,7 @@ def unzip(
 def flatten_single_root(extract_path: Union[str, Path]) -> None:
     """Move the contents of an archive's single top-level directory up.
 
-    A release zip can hold one directory (camouwolf-<version>-<release>/); the
+    A release zip can hold one directory (<launcher>-<version>-<release>/); the
     launcher expects the binary and version.json directly in the install
     directory.
     """

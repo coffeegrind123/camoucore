@@ -1,4 +1,4 @@
 /** A launcher for the tests to be: camoucore code never names a real one. */
-import { CHROMIUM, Product } from "../src/product.js";
+import { FIREFOX, Product } from "../src/product.js";
 
-export const PRODUCT = new Product("camoutest", "Camoutest", CHROMIUM);
+export const PRODUCT = new Product("camoutest", "Camoutest", FIREFOX);

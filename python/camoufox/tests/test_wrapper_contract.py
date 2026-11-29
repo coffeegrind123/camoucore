@@ -3,8 +3,6 @@ browser repository's `camoufox` package must contain so that `import camoufox`
 and `camoufox` on the command line keep meaning what they meant before the
 launcher moved into camoucore. This builds that wrapper exactly as documented,
 in a temporary directory, and checks it.
-
-The twin is python/camouwolf/tests/test_wrapper_contract.py.
 """
 
 import json
