@@ -249,3 +249,24 @@ def test_a_caller_s_position_is_kept():
     with host(None):
         config = launch(headless=True, config={**CALLER_SCREEN_NO_POSITION, "window.screenX": 60, "window.screenY": 0})
     assert (config["window.screenX"], config["window.screenY"]) == (60, 0)
+
+
+def test_a_maximized_window_keeps_its_hanging_position():
+    """camoufox-free's window-sizing-claimed-os guard: a fingerprint whose
+    window is stock's maximized one (the available area plus its borders, at
+    -8,-8) with config={'window.devicePixelRatio': 1}. Any window.* key in the
+    config counts as the caller's geometry, and the clamp for a caller's screen
+    moved -8,-8 to 0,0: no longer maximized, off its 1366-wide screen, and the
+    first context drew a larger one."""
+    from camoucore.camoufox.fingerprints import generate_fingerprint
+
+    fp = generate_fingerprint(os="windows")
+    fp["screen"].update(width=1366, height=768, availWidth=1366, availHeight=720, availLeft=0, availTop=0)
+    fp["window"].update(outerWidth=1382, outerHeight=736, screenX=-8, screenY=-8)
+    with host(None):
+        options = utils.launch_options(headless=True, os="windows", fingerprint=fp,
+                                       config={"window.devicePixelRatio": 1}, i_know_what_im_doing=True)
+    config = config_of(options)
+    assert (config["window.screenX"], config["window.screenY"]) == (-8, -8)
+    assert config["window.maximized"] is True
+    assert utils.fit_context_screen(utils.launch_geometry(options), {"noViewport": True}) is None

@@ -1022,6 +1022,40 @@ def follow_baseline_protection(config: Dict[str, Any], target_os: str) -> None:
 WINDOW_FRAME: Dict[str, Dict[str, Dict[str, int]]] = LAUNCHER_CONSTANTS['windowFrame']
 
 
+def _window_frame(config: Dict[str, Any], target_os: str) -> Optional[Dict[str, int]]:
+    """The claimed OS's window frame at the config's scale, or None without one."""
+    table = WINDOW_FRAME.get(target_os)
+    if not table:
+        return None
+    dpr = float(config.get('window.devicePixelRatio') or 1)
+    return table[min(table, key=lambda scale: abs(float(scale) - dpr))]
+
+
+def _maximized_geometry(config: Dict[str, Any], frame: Dict[str, int]) -> Dict[str, int]:
+    """Stock's maximized window on the config's available area: its borders
+    hang off the area's edges."""
+    left, top, width, height = (config.get(f'screen.avail{axis}') or 0 for axis in ('Left', 'Top', 'Width', 'Height'))
+    return {
+        'window.outerWidth': width + frame['left'] + frame['right'],
+        'window.outerHeight': height + frame['borderTop'] + frame['bottom'],
+        'window.screenX': left - frame['left'],
+        'window.screenY': top - frame['borderTop'],
+    }
+
+
+def in_maximized_form(config: Dict[str, Any], target_os: str) -> bool:
+    """Whether the window is already stock's maximized one for the claimed OS:
+    fpgen's record or a caller's. Its position is off the screen on purpose,
+    so no clamp may move it onto the screen."""
+    frame = _window_frame(config, target_os)
+    return bool(
+        frame
+        and (frame['borderTop'] or frame['bottom'])
+        and config.get('screen.availWidth') and config.get('screen.availHeight')
+        and all(config.get(key) == value for key, value in _maximized_geometry(config, frame).items())
+    )
+
+
 def present_window_frame(config: Dict[str, Any], target_os: str, own_geometry: bool) -> None:
     """Report the claimed OS's window frame (window.frameLeft/Top/Right/Bottom).
 
@@ -1035,11 +1069,9 @@ def present_window_frame(config: Dict[str, Any], target_os: str, own_geometry: b
     exactly that draw into a window filling the available area. Geometry
     already in that maximized form is maximized with or without own_geometry.
     """
-    table = WINDOW_FRAME.get(target_os)
-    if not table:
+    frame = _window_frame(config, target_os)
+    if not frame:
         return
-    dpr = float(config.get('window.devicePixelRatio') or 1)
-    frame = table[min(table, key=lambda scale: abs(float(scale) - dpr))]
     top = frame['toolbars']
     avail = [config.get(f'screen.avail{axis}') for axis in ('Left', 'Top', 'Width', 'Height')]
     left, avail_top, width, height = (v if v is not None else 0 for v in avail)
@@ -1052,21 +1084,12 @@ def present_window_frame(config: Dict[str, Any], target_os: str, own_geometry: b
         and config.get('window.screenX', 0) == left
         and config.get('window.screenY', 0) == avail_top
     )
-    maximized_geometry = {
-        'window.outerWidth': width + frame['left'] + frame['right'],
-        'window.outerHeight': height + frame['borderTop'] + frame['bottom'],
-        'window.screenX': left - frame['left'],
-        'window.screenY': avail_top - frame['borderTop'],
-    }
+    maximized_geometry = _maximized_geometry(config, frame)
     # Geometry already in stock's maximized form, fpgen's record or a caller's,
     # is maximized whoever set it. A caller pinning any screen.* or window.*
     # key clears own_geometry, and such a window went out as a normal one
     # hanging off the screen, its content 8px above stock's.
-    already = (
-        (frame['borderTop'] or frame['bottom'])
-        and width and height
-        and all(config.get(key) == value for key, value in maximized_geometry.items())
-    )
+    already = in_maximized_form(config, target_os)
     if maximized or already:
         config.update(maximized_geometry)
         top += frame['borderTop']
