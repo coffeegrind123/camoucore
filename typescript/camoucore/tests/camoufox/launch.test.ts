@@ -1691,6 +1691,67 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["screen.width"]).toBe(1760);
 		});
 
+		// camoufox-free's css-device-size-fractional guard: a caller's 1382x864
+		// screen at 2.5 with a 1280x816 window, and no position.
+		const callerScreenNoPosition = {
+			"window.devicePixelRatio": 2.5,
+			"screen.width": 1382,
+			"screen.height": 864,
+			"screen.availWidth": 1382,
+			"screen.availHeight": 816,
+			"window.outerWidth": 1280,
+			"window.outerHeight": 816,
+		};
+
+		it.each([
+			[2552, 1432],
+			[1529, -7],
+			[979, 20],
+			[-1928, 349],
+		])("a position drawn for fpgen's screen (%i,%i) is moved onto the caller's", async (x, y) => {
+			// fpgen draws the window's position on its own screen, and a caller's
+			// screen kept it. A window off its screen made the browser's first
+			// context claim a larger one that holds it (fitContextScreen), 3840
+			// wide in the guard (test_launch_geometry.py).
+			withDisplay({ maxWidth: 3840, maxHeight: 2400 });
+			const realGenerate = deps.generateFingerprint;
+			deps.generateFingerprint = async (options) => {
+				const fp = (await realGenerate(options)) as Record<string, any>;
+				Object.assign(fp.window, { screenX: x, screenY: y });
+				Object.assign(fp.screen, { availLeft: 0, availTop: 0 });
+				return fp;
+			};
+			const options = await launch({
+				os: "windows",
+				i_know_what_im_doing: true,
+				executable_path: BUNDLE_EXE,
+				headless: false,
+				config: { ...callerScreenNoPosition },
+			});
+			const config = configOf(options);
+			expect(config["window.screenX"]).toBeGreaterThanOrEqual(0);
+			expect(config["window.screenX"]).toBeLessThanOrEqual(1382 - 1280);
+			expect(config["window.screenY"]).toBe(0);
+			const geometry = utils.launchGeometry(options);
+			expect(
+				utils.fitContextScreen(geometry as any, { viewport: null }),
+			).toBeNull();
+		});
+
+		it("a caller's position is kept", async () => {
+			const config = await launchConfig({
+				headless: true,
+				config: {
+					...callerScreenNoPosition,
+					"window.screenX": 60,
+					"window.screenY": 0,
+				},
+			});
+			expect([config["window.screenX"], config["window.screenY"]]).toEqual([
+				60, 0,
+			]);
+		});
+
 		it("headful generated geometry never exceeds the display (15 draws)", async () => {
 			withDisplay({ maxWidth: 1280, maxHeight: 720 });
 			for (let attempt = 0; attempt < 15; attempt++) {

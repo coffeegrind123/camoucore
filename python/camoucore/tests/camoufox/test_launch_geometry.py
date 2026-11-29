@@ -209,3 +209,43 @@ def test_a_zoomed_fpgen_ratio_follows_the_caller_s_render_scale():
     assert config["window.devicePixelRatio"] == 1
     assert opts["firefox_user_prefs"]["layout.css.devPixelsPerPx"] == "1"
     assert config["screen.width"] == round(1760 * drawn)
+
+
+# camoufox-free's css-device-size-fractional guard: a caller's 1382x864 screen at
+# 2.5 with a 1280x816 window, and no position.
+CALLER_SCREEN_NO_POSITION = {
+    "window.devicePixelRatio": 2.5, "screen.width": 1382, "screen.height": 864,
+    "screen.availWidth": 1382, "screen.availHeight": 816, "window.outerWidth": 1280,
+    "window.outerHeight": 816,
+}
+
+
+@pytest.mark.parametrize("drawn", [(2552, 1432), (1529, -7), (979, 20), (-1928, 349)])
+def test_a_position_drawn_for_fpgen_s_screen_is_moved_onto_the_caller_s(drawn):
+    """fpgen draws the window's position on its own screen, and a caller's
+    screen kept it: 1529,-7 put a 1280-wide window past the 1382-wide screen's
+    edge. A window off its screen made the browser's first context claim a
+    larger one that holds it (fit_context_screen), 3840 wide in the guard, so
+    the page never reported the caller's screen."""
+    from camoucore.camoufox.fingerprints import generate_fingerprint
+
+    def drawn_at(**kwargs):
+        fp = generate_fingerprint(**kwargs)
+        fp["window"].update(screenX=drawn[0], screenY=drawn[1])
+        fp["screen"].update(availLeft=0, availTop=0)
+        return fp
+
+    with host(Screen(max_width=3840, max_height=2400)), mock.patch.object(utils, "generate_fingerprint", drawn_at):
+        options = utils.launch_options(headless=False, os="windows", config=dict(CALLER_SCREEN_NO_POSITION),
+                                       i_know_what_im_doing=True)
+    config = config_of(options)
+    assert 0 <= config["window.screenX"] <= 1382 - 1280
+    assert config["window.screenY"] == 0
+    geometry = utils.launch_geometry(options)
+    assert utils.fit_context_screen(geometry, {"noViewport": True}) is None
+
+
+def test_a_caller_s_position_is_kept():
+    with host(None):
+        config = launch(headless=True, config={**CALLER_SCREEN_NO_POSITION, "window.screenX": 60, "window.screenY": 0})
+    assert (config["window.screenX"], config["window.screenY"]) == (60, 0)

@@ -337,13 +337,19 @@ export async function NewContext(
 	}
 
 	const [contextOs, webglConfig] = contextIdentity(browser, os, preset);
+	// A preset keeps its own screen; a drawn identity draws one that holds the
+	// context's pages, on an OS that has one.
+	const [drawOs, screenBound] =
+		preset === undefined || preset === null
+			? contextScreenBound(browser, contextOs, contextOptions)
+			: [contextOs, null];
 	const fp = generateContextFingerprint({
 		preset: preset as any,
-		os: contextOs,
+		os: drawOs,
 		ff_version: ffVersion,
 		webrtc_ip: webrtcIp,
 		webgl_config: webglConfig,
-		screen_bound: contextScreenBound(browser, contextOs, contextOptions),
+		screen_bound: screenBound,
 		launch_cores: (browser as any)._camoufoxLaunchCores,
 		locale: contextOptions.locale,
 	});

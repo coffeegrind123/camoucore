@@ -991,8 +991,10 @@ def draw_screen(os_key: str, floor: Tuple[int, int]) -> Optional[Tuple[int, int]
     conditions = Screen(min_width=floor[0], min_height=floor[1]).as_conditions()
     try:
         screen = _generator().generate(browser='Firefox', os=_FPGEN_OS[os_key], target='screen', **conditions)
-    except Exception as exc:  # fpgen.exceptions.InvalidConstraints
-        if type(exc).__name__ != 'InvalidConstraints':
+    except Exception as exc:
+        # fpgen.exceptions.InvalidConstraints: no screen that large at all, or
+        # its subclass RestrictiveConstraints: only another OS has one.
+        if 'InvalidConstraints' not in {cls.__name__ for cls in type(exc).__mro__}:
             raise
         return None
     return screen['width'], screen['height']
@@ -1781,7 +1783,7 @@ def _build_init_script(values: Dict[str, Any]) -> str:
 
 def generate_context_fingerprint(
     preset: Optional[Dict] = None,
-    os: Optional[str] = None,
+    os: Optional[Any] = None,
     ff_version: Optional[str] = None,
     webrtc_ip: Optional[str] = None,
     timezone: Optional[str] = None,
@@ -1822,7 +1824,8 @@ def generate_context_fingerprint(
         launch_cores = None
 
     def _target_os(current: Dict[str, Any]) -> str:
-        return OS_KEYS.get(os or '') or OS_KEYS[platform_to_os(current.get('navigator.platform', ''))]
+        named = OS_KEYS.get(os) if isinstance(os, str) else None
+        return named or OS_KEYS[platform_to_os(current.get('navigator.platform', ''))]
 
     if preset is not None:
         # Use real fingerprint preset
@@ -2200,8 +2203,10 @@ def generate_fingerprint(
             resolved = [_FPGEN_OS[str(n).lower()] for n in names]
         except KeyError as exc:
             raise ValueError(f'Unknown OS for fingerprint generation: {exc.args[0]!r}') from None
-        # fpgen takes one value or a predicate, not a list of alternatives.
-        conditions['os'] = resolved[0] if len(resolved) == 1 else (lambda v: v in set(resolved))
+        # fpgen takes one value or a predicate, not a list of alternatives, and
+        # hands the predicate the casefolded value ("linux", not "Linux").
+        allowed = {name.casefold() for name in resolved}
+        conditions['os'] = resolved[0] if len(resolved) == 1 else (lambda v: str(v).casefold() in allowed)
     screen_conditions = screen.as_conditions() if screen is not None else {}
     try:
         fingerprint = _generator().generate(browser='Firefox', **conditions, **screen_conditions)

@@ -309,13 +309,17 @@ describe.skipIf(!MODEL.ok)("NewContext identity", () => {
 	it("bounds the screen by the window and the viewport", () => {
 		const { browser } = fakeBrowser();
 		utils.attachViewportFit(browser, LINUX_1366);
-		const bound = utils.contextScreenBound(browser, "windows", {
+		const [os, bound] = utils.contextScreenBound(browser, "windows", {
 			viewport: VIEWPORT,
-		}) as InstanceType<typeof fingerprints.Screen>;
+		}) as [string, InstanceType<typeof fingerprints.Screen>];
+		expect(os).toBe("windows");
 		expect([bound.minWidth, bound.minHeight]).toEqual([1366, 878]);
-		const any = utils.contextScreenBound(browser, null, {}) as InstanceType<
-			typeof fingerprints.Screen
-		>;
+		// Any OS, each of which has a screen that holds it: the largest floor.
+		const [anyOs, any] = utils.contextScreenBound(browser, null, {}) as [
+			null,
+			InstanceType<typeof fingerprints.Screen>,
+		];
+		expect(anyOs).toBeNull();
 		expect([any.minWidth, any.minHeight]).toEqual([1366, 844]);
 	});
 });

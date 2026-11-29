@@ -289,10 +289,12 @@ class TestNewContextIdentity:
 
     def test_the_bound_holds_the_window_and_the_viewport(self):
         browser = utils.attach_viewport_fit(_Browser(), LINUX_1366)
-        bound = utils.context_screen_bound(browser, 'windows', {'viewport': VIEWPORT})
+        os, bound = utils.context_screen_bound(browser, 'windows', {'viewport': VIEWPORT})
+        assert os == 'windows'
         assert (bound.min_width, bound.min_height) == (1366, 830 + 48)
-        # Any OS: the largest floor.
-        bound = utils.context_screen_bound(browser, None, {})
+        # Any OS, each of which has a screen that holds it: the largest floor.
+        os, bound = utils.context_screen_bound(browser, None, {})
+        assert os is None
         assert (bound.min_width, bound.min_height) == (1366, 768 + 76)
 
 

@@ -2054,37 +2054,79 @@ export function viewportScreenBound(
 }
 
 /**
- * A bound on the screen a NewContext() identity draws, so that it holds the
- * context's pages: the viewport the caller asks for, with the recorded chrome
- * around it, and the browser's window, which the pages report as theirs
- * (screenFloor). Without a known OS, the bound holds them for any.
+ * The OS a NewContext() identity may claim, and a bound on the screen it draws
+ * so that the screen holds the context's pages: the viewport the caller asks
+ * for, with the recorded chrome around it, and the browser's window, which the
+ * pages report as theirs (screenFloor).
+ *
+ * The window is process-wide and no context moves it, so the screen has to
+ * hold it where it is. Without a known OS, the identity draws among the OSes
+ * with a recorded screen that does, on a bound that holds it for each. An OS
+ * with none throws: no real device of it can claim that window.
  */
 export function contextScreenBound(
 	browser: any,
 	os: string | null | undefined,
 	contextOptions: Record<string, any>,
-): Screen | null {
+): [string | string[] | null | undefined, Screen | null] {
 	const geometry: Geometry | undefined = browser?.[CAMOUFOX_GEOMETRY];
 	const window = geometry?.window ?? null;
 	const viewport = boxSize(contextOptions.viewport);
-	if (!(viewport || window)) return null;
-	const osKeys: TargetOS[] =
+	if (!(viewport || window)) return [os, null];
+	const named: TargetOS[] | null =
 		os && os in OS_CODE
 			? [OS_CODE[os] as TargetOS]
 			: os && os in OS_NAMES
 				? [os as TargetOS]
-				: (Object.keys(OS_NAMES) as TargetOS[]);
-	const floors = osKeys.map((key) =>
-		screenFloor(
+				: null;
+	const keys = named ?? (Object.keys(OS_NAMES) as TargetOS[]);
+	const floors = new Map(
+		keys.map((key) => [
 			key,
-			viewport && { width: viewport[0], height: viewport[1] },
-			window,
-		),
+			screenFloor(
+				key,
+				viewport && { width: viewport[0], height: viewport[1] },
+				window,
+			),
+		]),
 	);
-	return new Screen({
-		minWidth: Math.max(...floors.map((f) => f[0])),
-		minHeight: Math.max(...floors.map((f) => f[1])),
-	});
+	const holding = keys.filter((key) =>
+		drawScreen(key, floors.get(key) as [number, number]),
+	);
+	if (!holding.length) {
+		const pages: string[] = [];
+		if (window)
+			pages.push(
+				`the browser's window, ${fmtSize([window.width, window.height])} at ` +
+					`${window.x || 0},${window.y || 0}, which every context shares`,
+			);
+		if (viewport)
+			pages.push(`a ${fmtSize(viewport)} viewport in the recorded chrome`);
+		const needs = keys
+			.map(
+				(key) => `${fmtSize(floors.get(key) as number[])} for ${OS_NAMES[key]}`,
+			)
+			.join(", ");
+		throw new Error(
+			`No recorded ${keys.map((key) => OS_NAMES[key]).join(" or ")} screen holds this context's pages ` +
+				`(${pages.join(" and ")}): with the taskbar the browser keeps for the claimed OS, that needs ` +
+				`${needs}. Give the context another OS, or launch the browser with a smaller window.`,
+		);
+	}
+	let drawOs: string | string[] | null | undefined = os;
+	if (!named && holding.length < keys.length)
+		drawOs =
+			holding.length === 1
+				? OS_NAMES[holding[0]]
+				: holding.map((key) => OS_NAMES[key]);
+	const held = holding.map((key) => floors.get(key) as [number, number]);
+	return [
+		drawOs,
+		new Screen({
+			minWidth: Math.max(...held.map((f) => f[0])),
+			minHeight: Math.max(...held.map((f) => f[1])),
+		}),
+	];
 }
 
 /**
@@ -2781,6 +2823,9 @@ async function buildLaunchOptions({
 		"navigator.oscpu",
 	);
 	const userSetScreenWindow = isDomainSet(config, "screen.", "window.");
+	const drawnWindowPosition = new Set(
+		["window.screenX", "window.screenY"].filter((key) => !(key in config)),
+	);
 	const userSetMediaDevices = isDomainSet(config, "mediaDevices:");
 	const userSetFonts = Boolean(fonts?.length) || isDomainSet(config, "fonts");
 	const userSetVoices = isDomainSet(config, "voices", "voices:speechd");
@@ -3024,6 +3069,14 @@ async function buildLaunchOptions({
 		utilsDeps.followBaselineProtection(config, targetOs);
 		utilsDeps.clampWindowDimensions(config);
 		utilsDeps.clampWindowPosition(config);
+	} else {
+		// A caller's screen or window keeps its sizes, but a position the
+		// caller did not set was drawn on fpgen's screen: 1529,-7 put a
+		// 1280-wide window past a caller's 1382-wide screen. It is moved onto
+		// the claimed screen, or every context of the browser, its first one
+		// included, claims a larger screen to hold the window
+		// (fitContextScreen).
+		utilsDeps.clampWindowPosition(config, drawnWindowPosition);
 	}
 
 	// Deliberately NOT setting window.history.length: browser/settings/camoufox.cfg runs
