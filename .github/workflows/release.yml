@@ -1,11 +1,10 @@
 name: release
 
 # A v<version> tag publishes camoucore at that version to PyPI and npm: the
-# core, every launcher (camoucore.<launcher>, camoucore/<launcher>) and, on
-# npm, the MCP server. Each launcher's own browser-pin.json inside it is
-# stamped with the browser release the tests below ran it against: what it
-# fetches when the browser repository's <launcher> package, whose pin wins, is
-# not installed.
+# core and every launcher (camoucore.<launcher>, camoucore/<launcher>). Each
+# launcher's own browser-pin.json inside it is stamped with the browser release
+# the tests below ran it against: what it fetches when the browser
+# repository's <launcher> package, whose pin wins, is not installed.
 #
 # Publishing is OIDC trusted publishing with provenance; RELEASING.md lists the
 # trusted publishers this needs. Re-running a release skips what is already

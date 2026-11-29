@@ -3,12 +3,10 @@
 This repository holds the browser drivers as one package per registry,
 **camoucore** on PyPI and npm: the core every launcher shares, the launchers
 built on it (**camoufox** and **camouwolf**, `camoucore.<launcher>` in Python
-and `camoucore/<launcher>` in npm), each in Python and TypeScript, plus an MCP
-server that drives a launcher's browser (`camoucore/mcp`, run as
-`<launcher> mcp`). The browsers themselves are built in their own
-repositories; each publishes a small `<launcher>` wrapper package around its
-launcher (RELEASING.md, "The wrapper packages"), and their CI installs the
-drivers from here.
+and `camoucore/<launcher>` in npm), each in Python and TypeScript. The
+browsers themselves are built in their own repositories; each publishes a
+small `<launcher>` wrapper package around its launcher (RELEASING.md, "The
+wrapper packages"), and their CI installs the drivers from here.
 
 This is a fork of [CamouBrowser/camoucore](https://github.com/CamouBrowser/camoucore)
 that drives the [camoufox-free](https://github.com/coffeegrind123/camoufox-free)
@@ -61,6 +59,8 @@ sync's pull request, a commit that:
 
 - adds a network call, telemetry, a licence check or a call home of any kind
   (`python/core/tests/test_no_telemetry.py` fails on the known ones);
+- brings back upstream's MCP server (`camoucore/mcp`, `<launcher> mcp`) or its
+  SDK, removed here (`python/core/tests/test_no_mcp_server.py` fails on it);
 - removes or weakens something the camoufox-free browser reads or relies on
   (a config key, a pref, claimed-OS rendering, a data file): upstream's
   33764b0 cut the driver to another browser release's key list and was
@@ -212,9 +212,7 @@ Every line of camoucore runs in every launcher, so:
 - **Python and TypeScript are twins.** A change to one module lands in its
   twin in the same commit. Data files live once, in the Python package
   (`python/core/src/`, a launcher's in `python/<launcher>/src/`); the npm
-  build copies them. The MCP server (`typescript/core/src/mcp/`) has no
-  twin: it is a process, not a library, and a Python launcher's users run it
-  the same way, with `npx <launcher> mcp`.
+  build copies them.
 - **Engine differences live on `Engine`**, as data, not as branches on its name.
 - **Move, don't copy.** Code goes into camoucore when more than one launcher
   carries it, and the launcher copies are deleted in the same change. A
@@ -312,8 +310,7 @@ is in it, and they will not ask what a file was for.
 - **A change to the core runs in every launcher**: run `core/tests` and every
   launcher's suite when you touch it.
 - **One suite per run.** Each part's tests are its own suite (`<part>/tests/`:
-  `core`, one per launcher and, in npm, `mcp` in `core/tests/mcp/`). Python
-  runs one suite per pytest invocation (`cd python && pytest camoufox/tests`),
+  `core` and one per launcher). Python runs one suite per pytest invocation (`cd python && pytest camoufox/tests`),
   since each suite's helpers are imported by bare name, and needs this checkout
   installed (`pip install -e python`; each suite's `conftest.py` refuses
   another); npm runs them as vitest projects (`pnpm test:<suite>`, or
@@ -367,7 +364,7 @@ is in it, and they will not ask what a file was for.
 | Path | What it is |
 |---|---|
 | `python/` | PyPI `camoucore` (`pyproject.toml`). `core/` is the package `camoucore`, each `<launcher>/` the subpackage `camoucore.<launcher>` with its data files; each part has `src/` and `tests/`, a launcher also `docs/` and `scripts/`. |
-| `typescript/` | npm `camoucore` (`package.json`). The same parts: `core/src/` (with `mcp/`, the MCP server), `<launcher>/src/` (`cli.ts` is the bin a wrapper runs), each with `tests/` and `docs/`, a launcher's `scripts/` (goldens, e2e); `scripts/` builds and checks the package. |
+| `typescript/` | npm `camoucore` (`package.json`). The same parts: `core/src/`, `<launcher>/src/` (`cli.ts` is the bin a wrapper runs), each with `tests/`, camoufox also `docs/`, a launcher's `scripts/` (goldens, e2e); `scripts/` builds and checks the package. |
 | `scripts/` | `set-version.py`, `browser-release.py`, `install-driver.sh`, `check-test-inputs.sh`, `smoke/`. |
 | `.github/` | `tests.yml`, `release.yml` and the actions they share. |
 

@@ -36,9 +36,8 @@ PRODUCT = Product('camouwolf', 'Camouwolf', CHROMIUM, package=Path(__file__).par
 
 The TypeScript package (`typescript`, npm `camoucore`) is the twin
 of the Python one, with the same launchers at `camoucore/camoufox` and
-`camoucore/camouwolf`, and an MCP server at `camoucore/mcp`. Its data files
-are this package's; `pnpm build` copies them into its `dist/`, so each exists once
-in the repository.
+`camoucore/camouwolf`. Its data files are this package's; `pnpm build` copies
+them into its `dist/`, so each exists once in the repository.
 
 ## Development
 

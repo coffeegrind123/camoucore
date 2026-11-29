@@ -32,6 +32,15 @@ with its commits; anything not listed is upstream's.
   it back fails.
   ([cbd3760](https://github.com/coffeegrind123/camoucore/commit/cbd3760657fa44ce22046aae81dcec6daaa1eed0), guard
   [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
+- **No MCP server.** Upstream ships an MCP server on npm that lets an agent
+  drive a launcher's browser (`camoucore/mcp`, run as `npx camoufox mcp`). It
+  is removed here, with its SDK, `@modelcontextprotocol/sdk`, whose 17 direct
+  dependencies (express, hono, jose, zod and others) brought 92 packages into
+  every npm install. `<launcher> mcp` is now an unknown command; the launchers
+  and their APIs are unchanged. A test scans both source trees, `package.json`
+  and the lockfile so a sync that brings it back fails.
+  ([a27cfbf](https://github.com/coffeegrind123/camoucore/commit/a27cfbfb6b7f73e1275c518f1695aa96757834e2), guard
+  [test_no_mcp_server.py](python/core/tests/test_no_mcp_server.py))
 
 ### Kept here after upstream removed it
 
@@ -244,15 +253,14 @@ with its commits; anything not listed is upstream's.
 
 ## About CamouCore
 The browser drivers of the Camou browsers, as one package per registry:
-**camoucore** on PyPI and npm. It holds the browser-independent core, the
-launchers built on it, and, on npm, an MCP server.
+**camoucore** on PyPI and npm. It holds the browser-independent core and the
+launchers built on it.
 
 | Python | npm | What it is |
 |---|---|---|
 | `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/README.md) lists the modules. |
 | `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoufox/docs/README.md) lists every launch option; [the npm one](typescript/camoufox/docs/README.md) covers the TypeScript API. |
 | `camoucore.camouwolf` | `camoucore/camouwolf` | The launcher for Camouwolf, an anti-detect Chromium. [Its reference](python/camouwolf/docs/README.md) covers every launch option. |
-| | `camoucore/mcp` | An MCP server that lets an agent drive a launcher's browser, run as `npx camoufox mcp`. [Its README](typescript/core/docs/mcp.md) shows how. |
 
 The package is released at one version ([RELEASING.md](RELEASING.md)), tested
 against each launcher's newest browser release and stamped with it. Users
@@ -290,13 +298,9 @@ pnpm install
 cd typescript
 pnpm typecheck && pnpm check && pnpm build && pnpm check:pack
 CAMOUWOLF_PYTHON=../.venv/bin/python pnpm golden    # re-record camouwolf's committed goldens
-# Every suite (core, camoufox, camouwolf, mcp), or one with pnpm test:<suite>.
+# Every suite (core, camoufox, camouwolf), or one with pnpm test:<suite>.
 # camoufox records its goldens from CAMOUFOX_PYTHON on every run.
 CAMOUFOX_PYTHON=../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
-
-# The MCP server against a real browser: CAMOUCORE_MCP_LAUNCHER=camouwolf and
-# CAMOUWOLF_EXECUTABLE_PATH run its real-browser test
-pnpm test:mcp
 ```
 
 No test downloads a browser: point `<LAUNCHER>_EXECUTABLE_PATH` at one.

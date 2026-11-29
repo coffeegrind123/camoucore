@@ -1,9 +1,8 @@
 # Releasing
 
 One package is released on each registry, PyPI `camoucore` and npm
-`camoucore`. It holds the core, every launcher (`camoucore.camoufox`,
-`camoucore.camouwolf`; npm `camoucore/camoufox`, `camoucore/camouwolf`) and,
-on npm, the MCP server (`camoucore/mcp`).
+`camoucore`. It holds the core and every launcher (`camoucore.camoufox`,
+`camoucore.camouwolf`; npm `camoucore/camoufox`, `camoucore/camouwolf`).
 
 The launchers' public names, `camoufox` and `camouwolf` (the import packages,
 the CLIs, the PyPI and npm packages), belong to the browser repositories
@@ -130,8 +129,7 @@ section and checks it.
   peer dependency (`npm install camoufox playwright-core`).
 - `index.js` (and its `.d.ts`): `export * from "camoucore/camoufox";`
 - The bin `camoufox`, a file holding `import "camoucore/camoufox/cli.js";`.
-  It runs the CLI, and `camoufox mcp ...` serves the browser over MCP
-  (`npx camoufox mcp`); see `typescript/core/docs/mcp.md`.
+  It runs the CLI.
 - `camoufox_pin/browser-pin.json`, exported at
   `"./camoufox_pin/browser-pin.json"`.
 
