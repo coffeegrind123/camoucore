@@ -222,6 +222,11 @@ with its commits; anything not listed is upstream's.
   its professionalism rules, `CONTRIBUTING.md` and the pull request template
   follow, and `scripts/upstream_pr_drift.py` is camoufox-free's drift check
   pointed at this repository's upstream.
+- **CI compiles every part's sources.** Upstream's compile step still names
+  `python/src`, gone since the flattened layout; `compileall` exits 0 on a
+  missing directory, so the step checked nothing. It compiles
+  `python/*/src` here.
+  ([c67db7c](https://github.com/coffeegrind123/camoucore/commit/c67db7ce70258d2a68cdd3dc90fc510a48fb7244))
 
 ## Maintenance
 
