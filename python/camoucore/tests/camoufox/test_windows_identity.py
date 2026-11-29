@@ -161,17 +161,15 @@ def test_caller_scrollbar_style_wins(launch):
     assert prefs[SCROLLBAR_STYLE] == 2
 
 
-def test_a_windows_identity_without_coordinates_never_has_location_on():
-    from camoucore.camoufox.fingerprints import set_location_setting_default
-    seen = set()
-    for salt in range(400):
-        config = {"navigator.userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:158.0)"}
-        set_location_setting_default(config, salt, "win", "lin")
-        seen.add(config["geolocation:systemPermission"])
-    assert seen == {"prompt", "denied"}
-    config = {"geolocation:latitude": 39.7, "geolocation:longitude": -105.0}
-    set_location_setting_default(config, 1, "win", "lin")
-    assert config["geolocation:systemPermission"] == "allowed"
+def test_a_windows_identity_on_linux_sends_no_key_the_browser_lacks(launch):
+    """The OS location setting and the Windows font loader times are keys the
+    camoufox-free browser does not read (its properties.json has none of them),
+    so a Windows identity on a Linux host does not send them."""
+    for config in ({}, {"geolocation:latitude": 39.7, "geolocation:longitude": -105.0}):
+        sent, _ = launch(WIN_UA, config=config)
+        assert not set(sent) & {
+            "geolocation:systemPermission", "fonts:windowsAliasLoadMs", "fonts:windowsCmapLoadMs",
+        }
 
 
 FRAME_KEYS = ("Left", "Top", "Right", "Bottom")

@@ -64,7 +64,9 @@ sync's pull request, a commit that:
 - removes or weakens something the camoufox-free browser reads or relies on
   (a config key, a pref, claimed-OS rendering, a data file): upstream's
   33764b0 cut the driver to another browser release's key list and was
-  reverted here;
+  reverted here, except for the nine keys camoufox-free does not read either
+  (strict config, `CAMOUFOX_STRICT_CONFIG`, checks writes against its
+  `properties.json`);
 - flips a default toward a less stock-like browser;
 - moves code behind a closed or paid component, or changes a licence.
 

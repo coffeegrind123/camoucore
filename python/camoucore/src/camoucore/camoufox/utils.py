@@ -34,8 +34,9 @@ from .exceptions import (
     InvalidPropertyType,
     NonFirefoxFingerprint,
     UnknownIPLocation,
+    UnknownProperty,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
@@ -513,16 +514,32 @@ def _load_properties(path: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
     return {prop['property']: prop for prop in prop_dict}
 
 
+def strict_config() -> bool:
+    """True when CAMOUFOX_STRICT_CONFIG asks validate_config to reject unknown keys."""
+    return (PRODUCT.getenv('STRICT_CONFIG') or '').strip().lower() not in ('', '0', 'false', 'no')
+
+
 def validate_config(config_map: Dict[str, Any], path: Optional[Path] = None) -> None:
     """
     Validates the config map against the build's properties.json, and lifts a
     numeric value below its declared `min` up to it.
+
+    A key the build does not declare is reported and skipped, so a newer library
+    still launches an older build. With CAMOUFOX_STRICT_CONFIG=1 it raises
+    UnknownProperty instead: CI sets it against the newest release, so the
+    launcher cannot ship a writer for a key no released browser reads.
     """
     properties = _load_properties(path=path)
+    strict = strict_config()
 
     for key, value in config_map.items():
         entry = properties.get(key)
         if not entry:
+            if strict:
+                raise UnknownProperty(
+                    f"Unknown property '{key}': this Camoufox build reads no such config key "
+                    f"({PRODUCT.env_var('STRICT_CONFIG')} is set)."
+                )
             if key == 'voices:speechd':
                 LeakWarning.warn(WARNINGS_DATA['voices_unread'])
             print(f'Skipping unknown patch {key} : {value}')
@@ -2588,9 +2605,6 @@ def launch_options(
     apply_display_profile(firefox_user_prefs, _user_pref_keys, display_profile, config,
                           identity_seed(config, _identity_salt), target_os, _host_os_key())
 
-    # When the Windows legacy styled-family aliases land (fonts.detect timing).
-    set_windows_alias_load_default(config, target_os, _host_os_key())
-
     # Scrollbars: a stock Firefox on a GNOME/KDE desktop and on macOS draws
     # overlay scrollbars (no layout gutter, scrollbar-width "auto"). On Windows it
     # follows the OS: Windows 11's default ("Always show scrollbars" off) is
@@ -2852,12 +2866,6 @@ def launch_options(
 
     apply_proxy_dns(proxy_dns, proxy, config, firefox_user_prefs, exit_looked_up=bool(geoip))
     apply_proxy_optimistic_data(proxy_optimistic_data, proxy, firefox_user_prefs)
-
-    # After geoip, which decides whether the machine has IPv6 at all.
-    set_host_ipv6_default(config, _identity_salt)
-
-    # After geoip too: an identity given coordinates has location on.
-    set_location_setting_default(config, _identity_salt, target_os, _host_os_key())
 
     # Set locale
     if locale:

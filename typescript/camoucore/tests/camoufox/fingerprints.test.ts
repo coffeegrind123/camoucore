@@ -1343,48 +1343,12 @@ describe("fromFpgen appVersion", () => {
 	});
 });
 
-describe("per-launch timing draws", () => {
-	it("the Windows alias load time varies per launch, in range; a caller's value is kept", () => {
-		const seen = new Set<number>();
-		for (let i = 0; i < 50; i++) {
-			const c: Record<string, any> = {};
-			fp.setWindowsAliasLoadDefault(c, "win", "lin");
-			const v = c["fonts:windowsAliasLoadMs"];
-			expect(Number.isInteger(v)).toBe(true);
-			expect(v).toBeGreaterThanOrEqual(fp.WINDOWS_ALIAS_LOAD_MS[0]);
-			expect(v).toBeLessThanOrEqual(fp.WINDOWS_ALIAS_LOAD_MS[1]);
-			seen.add(v);
-		}
-		expect(seen.size).toBeGreaterThan(1);
-		const kept: Record<string, any> = { "fonts:windowsAliasLoadMs": 5 };
-		fp.setWindowsAliasLoadDefault(kept, "win", "lin");
-		expect(kept["fonts:windowsAliasLoadMs"]).toBe(5);
-	});
-
-	it("the Windows cmap pass time varies per launch, in range; a caller's value is kept", () => {
-		const seen = new Set<number>();
-		for (let i = 0; i < 50; i++) {
-			const c: Record<string, any> = {};
-			fp.setWindowsAliasLoadDefault(c, "win", "lin");
-			const v = c["fonts:windowsCmapLoadMs"];
-			expect(Number.isInteger(v)).toBe(true);
-			expect(v).toBeGreaterThanOrEqual(fp.WINDOWS_CMAP_LOAD_MS[0]);
-			expect(v).toBeLessThanOrEqual(fp.WINDOWS_CMAP_LOAD_MS[1]);
-			seen.add(v);
-		}
-		expect(seen.size).toBeGreaterThan(1);
-		const kept: Record<string, any> = { "fonts:windowsCmapLoadMs": 7 };
-		fp.setWindowsAliasLoadDefault(kept, "win", "lin");
-		expect(kept["fonts:windowsCmapLoadMs"]).toBe(7);
-		const none: Record<string, any> = {};
-		fp.setWindowsAliasLoadDefault(none, "win", "win");
-		fp.setWindowsAliasLoadDefault(none, "lin", "lin");
-		expect("fonts:windowsCmapLoadMs" in none).toBe(false);
-	});
-
-	it("the audio open delay varies per launch; the device latency follows the identity", () => {
+// Twin of test_fingerprint_fixes.py's TestOutputLatencyDefault and
+// test_draws_no_capture_capabilities: the camoufox-free browser reads no open
+// delay and no per-device capture capabilities, so none is drawn.
+describe("keys the browser does not read are not drawn", () => {
+	it("the device latency follows the identity; no open delay is drawn", () => {
 		const devices = new Set<number>();
-		const delays = new Set<number>();
 		for (let i = 0; i < 50; i++) {
 			const c: Record<string, any> = {
 				"navigator.userAgent": "x",
@@ -1392,9 +1356,23 @@ describe("per-launch timing draws", () => {
 			};
 			fp.setOutputLatencyDefault(c, 7, "win", "lin");
 			devices.add(c["AudioContext:outputLatency"]);
-			delays.add(c["AudioContext:outputLatencyDelayMs"]);
+			expect("AudioContext:outputLatencyDelayMs" in c).toBe(false);
 		}
 		expect(devices.size).toBe(1);
-		expect(delays.size).toBeGreaterThan(1);
+	});
+
+	it("media devices carry no capture capabilities", () => {
+		const unread = [
+			"mediaDevices:webcamMaxWidths",
+			"mediaDevices:webcamMaxHeights",
+			"mediaDevices:webcamMaxFrameRates",
+			"mediaDevices:microphoneChannels",
+		];
+		for (const osKey of ["win", "mac", "lin"]) {
+			for (let seed = 0; seed < 50; seed++) {
+				const d = fp.drawMediaDevices(osKey, seed);
+				expect(unread.filter((k) => k in d)).toEqual([]);
+			}
+		}
 	});
 });

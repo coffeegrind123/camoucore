@@ -13,6 +13,9 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = path.join(HERE, "fixtures", "launch");
+// The bundle's properties.json is the camoufox-free browser's own, byte for
+// byte: the same copy as python/camoucore/tests/camoufox/data/properties.json,
+// whose conftest names the browser commit it was taken from.
 export const BUNDLE = path.join(FIXTURES, "bundle");
 export const BUNDLE_EXE = path.join(BUNDLE, "camoufox-bin");
 

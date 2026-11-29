@@ -34,6 +34,7 @@ import {
 	InvalidPropertyType,
 	NonFirefoxFingerprint,
 	UnknownIPLocation,
+	UnknownProperty,
 } from "./exceptions.js";
 import {
 	BASELINE_TASKBAR_HEIGHT,
@@ -64,11 +65,8 @@ import {
 	Screen,
 	screenFloor,
 	setCpuDefault,
-	setHostIpv6Default,
-	setLocationSettingDefault,
 	setMediaDevicesDefaults,
 	setOutputLatencyDefault,
-	setWindowsAliasLoadDefault,
 	targetOsFromPlatform,
 	voicePool,
 	voicePoolSpeechd,
@@ -801,19 +799,37 @@ function loadProperties(
 	return out;
 }
 
+/** True when CAMOUFOX_STRICT_CONFIG asks validateConfig to reject unknown keys. */
+export function strictConfig(): boolean {
+	const value = (PRODUCT.getenv("STRICT_CONFIG") ?? "").trim().toLowerCase();
+	return !["", "0", "false", "no"].includes(value);
+}
+
 /**
  * Validates the config map against the build's properties.json, and lifts a
  * numeric value below its declared `min` up to it.
+ *
+ * A key the build does not declare is reported and skipped, so a newer library
+ * still launches an older build. With CAMOUFOX_STRICT_CONFIG=1 it throws
+ * UnknownProperty instead: CI sets it against the newest release, so the
+ * launcher cannot ship a writer for a key no released browser reads.
  */
 export function validateConfig(
 	configMap: Record<string, any>,
 	executablePath?: string | null,
 ): void {
 	const properties = loadProperties(executablePath);
+	const strict = strictConfig();
 
 	for (const [key, value] of Object.entries(configMap)) {
 		const entry = properties[key];
 		if (!entry) {
+			if (strict) {
+				throw new UnknownProperty(
+					`Unknown property '${key}': this Camoufox build reads no such config key ` +
+						`(${PRODUCT.envVar("STRICT_CONFIG")} is set).`,
+				);
+			}
 			if (key === "voices:speechd") {
 				LeakWarning.warn(loadWarnings().voices_unread);
 			}
@@ -3112,9 +3128,6 @@ async function buildLaunchOptions({
 		utilsDeps.installDir(),
 	);
 
-	// When the Windows legacy styled-family aliases land (fonts.detect timing).
-	setWindowsAliasLoadDefault(config, targetOs, utilsDeps.hostOsKey());
-
 	// Scrollbars: pin the look-and-feel to the claimed OS so headless == headed
 	// == stock, and for Windows to the version the identity's font draw
 	// presents (Win11 fonts with classic scrollbars is a pair no real machine
@@ -3360,12 +3373,6 @@ async function buildLaunchOptions({
 		pyTruthy(geoip),
 	);
 	applyProxyOptimisticData(proxy_optimistic_data, proxy, firefox_user_prefs);
-
-	// After geoip, which decides whether the machine has IPv6 at all.
-	setHostIpv6Default(config, salt);
-
-	// After geoip too: an identity given coordinates has location on.
-	setLocationSettingDefault(config, salt, targetOs, utilsDeps.hostOsKey());
 
 	// Set locale
 	if (pyTruthy(locale)) {

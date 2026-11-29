@@ -35,20 +35,30 @@ with its commits; anything not listed is upstream's.
 
 ### Kept here after upstream removed it
 
-- **Everything the camoufox-free browser reads.** Upstream's
+- **What the camoufox-free browser reads.** Upstream's
   [33764b0](https://github.com/CamouBrowser/camoucore/commit/33764b0252739f7bdd8ce3b72d7b477673f2bee7) (#15) cut the driver
-  down to what daijro/camoufox v159.0-beta.43 reads: eleven config keys
-  (`fonts:metrics`, `media:hwCodecs`, the `mediaDevices:` limits,
-  `webrtc:hostipv6`, ...), rendering as the claimed OS on a Linux host (font
-  prefs, colour scheme, legacy aliases, codec answers), launch rules, viewport
-  fit, the resumable browser download and `proxy_optimistic_data`. The
-  camoufox-free browser reads all of it, so the cut is reverted. Upstream's
-  strict-config mode, which checked keys against beta.43's list, goes with it.
+  down to what daijro/camoufox v159.0-beta.43 reads: eleven config keys,
+  rendering as the claimed OS on a Linux host (font prefs, colour scheme,
+  legacy aliases, codec answers), launch rules, viewport fit, the resumable
+  browser download and `proxy_optimistic_data`. This fork keeps the rendering,
+  viewport fit, launch rules, resumable download and `proxy_optimistic_data`,
+  and the two cut keys camoufox-free's `properties.json` declares,
+  `fonts:metrics` and `media:hwCodecs`. The other nine (the `mediaDevices:`
+  capture limits and channel counts, `webrtc:hostipv6`,
+  `geolocation:systemPermission`, `AudioContext:outputLatencyDelayMs` and the
+  two Windows font load times) are in neither browser's `properties.json` and
+  are not written. Upstream's strict-config mode is kept, checking against
+  camoufox-free's `properties.json` instead of beta.43's:
+  `CAMOUFOX_STRICT_CONFIG=1` makes an undeclared key raise `UnknownProperty`,
+  and the camoufox unit suite and CI's integration job set it.
   Upstream's follow-up [9c7f289](https://github.com/CamouBrowser/camoucore/commit/9c7f289f1ba5e2c0c3d45d6859414c580df17fc2)
   (only a generated window is clamped) stays, since the camoufox-free browser
   behaves that way; the two restored tests for daijro/camoufox#1136 (open, not
   in the camoufox-free browser) are dropped as upstream dropped their siblings.
-  ([64150de](https://github.com/coffeegrind123/camoucore/commit/64150de67e067d6ceef729c97ba2013f5762d0a8))
+  ([64150de](https://github.com/coffeegrind123/camoucore/commit/64150de67e067d6ceef729c97ba2013f5762d0a8),
+  [aeef973](https://github.com/coffeegrind123/camoucore/commit/aeef973efd5995b2b47fbced6a94b290eb0c6304),
+  [531ee59](https://github.com/coffeegrind123/camoucore/commit/531ee591d5e40106f33242bdb6b619bd44f06429); guard
+  [test_removed_config_keys.py](python/camoucore/tests/camoufox/test_removed_config_keys.py))
 
 ### Ported from camoufox-free's launcher
 
