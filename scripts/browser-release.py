@@ -13,9 +13,9 @@ build they were tested with.
         --github-output appends them to $GITHUB_OUTPUT as well.
 
     scripts/browser-release.py stamp camouwolf --repo CamouBrowser/camouwolf --tag v158.0.8127.36-alpha.1
-        Write python/camoucore/src/camoucore/<launcher>/browser-pin.json, naming
-        the default source as the pin's repo_name, so a fetch reads the release
-        from the repository it was tested from. The npm
+        Write python/<launcher>/src/browser-pin.json, naming the default source
+        as the pin's repo_name, so a fetch reads the release from the
+        repository it was tested from. The npm
         package ships the same file (its build copies the Python package's data files).
         A development checkout keeps `{}`: nothing pinned.
 
@@ -40,9 +40,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# Every subpackage of camoucore with a repos.yml (AGENTS.md, "Adding a launcher").
-PACKAGE = ROOT / 'python' / 'camoucore' / 'src' / 'camoucore'
-LAUNCHERS = tuple(sorted(p.parent.name for p in PACKAGE.glob('*/repos.yml')))
+# Every part of python/ with a repos.yml (AGENTS.md, "Adding a launcher").
+PYTHON = ROOT / 'python'
+LAUNCHERS = tuple(sorted(p.parents[1].name for p in PYTHON.glob('*/src/repos.yml')))
 # The browser binary in a release, for a launcher whose binary is not named
 # after it (a Firefox build ships <name>-bin, for one).
 EXECUTABLES: dict = {"camoufox": "camoufox-bin"}
@@ -54,7 +54,7 @@ SCHEMA = {'camouwolf': ('data/properties.json', 'browser/settings/properties.jso
 
 
 def package_dir(launcher: str) -> Path:
-    return PACKAGE / launcher
+    return PYTHON / launcher / 'src'
 
 
 def source_name(launcher: str) -> str:

@@ -31,7 +31,7 @@ with its commits; anything not listed is upstream's.
   off keeps working. A test scans both source trees so a sync that brings any of
   it back fails.
   ([cbd3760](https://github.com/coffeegrind123/camoucore/commit/cbd3760657fa44ce22046aae81dcec6daaa1eed0), guard
-  [test_no_telemetry.py](python/camoucore/tests/core/test_no_telemetry.py))
+  [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
 
 ### Kept here after upstream removed it
 
@@ -58,7 +58,7 @@ with its commits; anything not listed is upstream's.
   ([64150de](https://github.com/coffeegrind123/camoucore/commit/64150de67e067d6ceef729c97ba2013f5762d0a8),
   [aeef973](https://github.com/coffeegrind123/camoucore/commit/aeef973efd5995b2b47fbced6a94b290eb0c6304),
   [531ee59](https://github.com/coffeegrind123/camoucore/commit/531ee591d5e40106f33242bdb6b619bd44f06429); guard
-  [test_removed_config_keys.py](python/camoucore/tests/camoufox/test_removed_config_keys.py))
+  [test_removed_config_keys.py](python/camoufox/tests/test_removed_config_keys.py))
 - **A context's screen holds the launch window, or the context is refused.**
   The window is process-wide and every page reports where it is, so a
   `NewContext()` identity draws a recorded screen of its OS that holds it
@@ -67,14 +67,14 @@ with its commits; anything not listed is upstream's.
   the TypeScript launcher claimed any screen); a context of no OS draws among
   the OSes that have one. Upstream cut context screen fitting in 33764b0.
   ([22545f7](https://github.com/coffeegrind123/camoucore/commit/22545f7685f46f7e99fa3d0fcc89b62d1adbd3da); test
-  [test_context_geometry.py](python/camoucore/tests/camoufox/test_context_geometry.py))
+  [test_context_geometry.py](python/camoufox/tests/test_context_geometry.py))
 - **A drawn window position stays on a caller's screen.** With a caller's
   screen or window and no position, the position fpgen drew on its own
   screen is moved onto the claimed one, so the launch's contexts do not draw
   a larger screen to hold a window off it. Upstream's 9c7f289 dropped this
   clamp with the rest of daijro/camoufox#1136; sizes are still kept as given.
   ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98); test
-  [test_launch_geometry.py](python/camoucore/tests/camoufox/test_launch_geometry.py))
+  [test_launch_geometry.py](python/camoufox/tests/test_launch_geometry.py))
 
 ### Ported from camoufox-free's launcher
 
@@ -244,10 +244,10 @@ launchers built on it, and, on npm, an MCP server.
 
 | Python | npm | What it is |
 |---|---|---|
-| `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/camoucore/README.md) lists the modules. |
-| `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoucore/docs/camoufox.md) lists every launch option; [the npm one](typescript/camoucore/docs/camoufox.md) covers the TypeScript API. |
-| `camoucore.camouwolf` | `camoucore/camouwolf` | The launcher for Camouwolf, an anti-detect Chromium. [Its reference](python/camoucore/docs/camouwolf.md) covers every launch option. |
-| | `camoucore/mcp` | An MCP server that lets an agent drive a launcher's browser, run as `npx camoufox mcp`. [Its README](typescript/camoucore/docs/mcp.md) shows how. |
+| `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/README.md) lists the modules. |
+| `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoufox/docs/README.md) lists every launch option; [the npm one](typescript/camoufox/docs/README.md) covers the TypeScript API. |
+| `camoucore.camouwolf` | `camoucore/camouwolf` | The launcher for Camouwolf, an anti-detect Chromium. [Its reference](python/camouwolf/docs/README.md) covers every launch option. |
+| | `camoucore/mcp` | An MCP server that lets an agent drive a launcher's browser, run as `npx camoufox mcp`. [Its README](typescript/core/docs/mcp.md) shows how. |
 
 The package is released at one version ([RELEASING.md](RELEASING.md)), tested
 against each launcher's newest browser release and stamped with it. Users
@@ -273,21 +273,21 @@ Python 3.11 or newer, Node 22.15 or newer, pnpm 10 (`corepack enable`).
 ```bash
 # Python: the package, editable; one pytest run per suite
 python3 -m venv .venv
-.venv/bin/pip install -r python/requirements-dev.txt -e 'python/camoucore[geoip]'
-cd python/camoucore
+.venv/bin/pip install -r python/requirements-dev.txt -e 'python[geoip]'
+cd python
 for suite in core camoufox camouwolf; do
-  xvfb-run -a ../../.venv/bin/python -m pytest "tests/$suite" -q
+  xvfb-run -a ../.venv/bin/python -m pytest "$suite/tests" -q
 done
-cd ../..
+cd ..
 
 # TypeScript: one pnpm workspace, one package
 pnpm install
-cd typescript/camoucore
+cd typescript
 pnpm typecheck && pnpm check && pnpm build && pnpm check:pack
-CAMOUWOLF_PYTHON=../../.venv/bin/python pnpm golden    # re-record camouwolf's committed goldens
+CAMOUWOLF_PYTHON=../.venv/bin/python pnpm golden    # re-record camouwolf's committed goldens
 # Every suite (core, camoufox, camouwolf, mcp), or one with pnpm test:<suite>.
 # camoufox records its goldens from CAMOUFOX_PYTHON on every run.
-CAMOUFOX_PYTHON=../../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
+CAMOUFOX_PYTHON=../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
 
 # The MCP server against a real browser: CAMOUCORE_MCP_LAUNCHER=camouwolf and
 # CAMOUWOLF_EXECUTABLE_PATH run its real-browser test

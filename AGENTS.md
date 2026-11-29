@@ -60,7 +60,7 @@ errors, event order, network traffic). Do not take as is, and say so in the
 sync's pull request, a commit that:
 
 - adds a network call, telemetry, a licence check or a call home of any kind
-  (`tests/core/test_no_telemetry.py` fails on the known ones);
+  (`python/core/tests/test_no_telemetry.py` fails on the known ones);
 - removes or weakens something the camoufox-free browser reads or relies on
   (a config key, a pref, claimed-OS rendering, a data file): upstream's
   33764b0 cut the driver to another browser release's key list and was
@@ -211,8 +211,8 @@ Every line of camoucore runs in every launcher, so:
   worded so they read correctly from any launcher.
 - **Python and TypeScript are twins.** A change to one module lands in its
   twin in the same commit. Data files live once, in the Python package
-  (`python/camoucore/src/camoucore/`, a launcher's in its subpackage); the npm
-  build copies them. The MCP server (`typescript/camoucore/src/mcp/`) has no
+  (`python/core/src/`, a launcher's in `python/<launcher>/src/`); the npm
+  build copies them. The MCP server (`typescript/core/src/mcp/`) has no
   twin: it is a process, not a library, and a Python launcher's users run it
   the same way, with `npx <launcher> mcp`.
 - **Engine differences live on `Engine`**, as data, not as branches on its name.
@@ -309,13 +309,15 @@ is in it, and they will not ask what a file was for.
   Typical causes are git-ignored inputs, skipped prerequisites and cold-cache
   races. A fresh clone is a sanity check, not a fix.
 - **Never write a test just to pass, or code just to pass a test.**
-- **A change to the core runs in every launcher**: run `tests/core` and every
+- **A change to the core runs in every launcher**: run `core/tests` and every
   launcher's suite when you touch it.
-- **One suite per run.** Each package's tests are split by suite: `core`, one
-  per launcher and, in npm, `mcp` (`tests/<suite>/`). Python runs one suite per
-  pytest invocation (`pytest tests/camoufox`), since each suite's helpers are
-  imported by bare name; npm runs them as vitest projects
-  (`pnpm test:<suite>`, or `pnpm test` for all).
+- **One suite per run.** Each part's tests are its own suite (`<part>/tests/`:
+  `core`, one per launcher and, in npm, `mcp` in `core/tests/mcp/`). Python
+  runs one suite per pytest invocation (`cd python && pytest camoufox/tests`),
+  since each suite's helpers are imported by bare name, and needs this checkout
+  installed (`pip install -e python`; each suite's `conftest.py` refuses
+  another); npm runs them as vitest projects (`pnpm test:<suite>`, or
+  `pnpm test` for all).
 - **A missing prerequisite fails; it never passes as a skip.** In CI the
   suites fail on one unless `<PRODUCT>_TEST_ALLOW_MISSING` names it.
 - **No test downloads a browser.** Point `<LAUNCHER>_EXECUTABLE_PATH` at one
@@ -325,9 +327,10 @@ is in it, and they will not ask what a file was for.
 - **A TypeScript launcher matches its Python twin**: the Python launcher's
   output over fixed inputs is the golden the TypeScript tests are held to.
   camouwolf commits its goldens (`pnpm golden` re-records
-  `tests/camouwolf/golden/`, and CI fails on a diff); camoufox records them
-  afresh on every vitest run (`tests/camoufox/golden-setup.ts`, into the
-  git-ignored `tests/camoufox/fixtures/`), from `CAMOUFOX_PYTHON`.
+  `typescript/camouwolf/tests/golden/`, and CI fails on a diff); camoufox
+  records them afresh on every vitest run
+  (`typescript/camoufox/tests/golden-setup.ts`, into the git-ignored
+  `typescript/camoufox/tests/fixtures/`), from `CAMOUFOX_PYTHON`.
 
 ## Security
 
@@ -363,8 +366,8 @@ is in it, and they will not ask what a file was for.
 
 | Path | What it is |
 |---|---|
-| `python/camoucore` | PyPI `camoucore`. `src/camoucore/` is the core; `src/camoucore/<launcher>/` is a launcher, with its data files; `tests/core`, `tests/<launcher>`. |
-| `typescript/camoucore` | npm `camoucore`. `src/` is the core, `src/<launcher>/` a launcher (`cli.ts` is the bin a wrapper runs), `src/mcp/` the MCP server; `tests/<suite>/`, `scripts/<launcher>/` (goldens, e2e), `docs/`. |
+| `python/` | PyPI `camoucore` (`pyproject.toml`). `core/` is the package `camoucore`, each `<launcher>/` the subpackage `camoucore.<launcher>` with its data files; each part has `src/` and `tests/`, a launcher also `docs/` and `scripts/`. |
+| `typescript/` | npm `camoucore` (`package.json`). The same parts: `core/src/` (with `mcp/`, the MCP server), `<launcher>/src/` (`cli.ts` is the bin a wrapper runs), each with `tests/` and `docs/`, a launcher's `scripts/` (goldens, e2e); `scripts/` builds and checks the package. |
 | `scripts/` | `set-version.py`, `browser-release.py`, `install-driver.sh`, `check-test-inputs.sh`, `smoke/`. |
 | `.github/` | `tests.yml`, `release.yml` and the actions they share. |
 
@@ -374,16 +377,17 @@ launcher keeps its env vars, cache directory and `Product` name.
 
 ## Adding a launcher
 
-Everything is keyed by launcher name and finds the launchers as the
-subpackages of `python/camoucore/src/camoucore/` that hold a `repos.yml`, so a
-new launcher is its two subpackages and a few data entries:
+Everything is keyed by launcher name and finds the launchers as the parts of
+`python/` with a `src/repos.yml`, so a new launcher is its two parts and a few
+data entries:
 
-1. Bring in `python/camoucore/src/camoucore/<name>/` and
-   `typescript/camoucore/src/<name>/` with their tests (`tests/<name>/` in
-   each), importing the core as `camoucore` in Python and relatively
-   (`../product.js`) in TypeScript. Give the TypeScript side a `cli.ts` bin like the others',
-   and add `"./<name>"` to the package.json `exports` and a `<name>` project
-   to `vitest.config.ts`.
+1. Bring in `python/<name>/` and `typescript/<name>/`, each with `src/` and
+   `tests/`, importing the core as `camoucore` in Python and relatively
+   (`../../core/src/product.js`) in TypeScript. In `python/pyproject.toml`, add
+   `camoucore.<name>` to the setuptools `packages` and `package-dir`. Give the
+   TypeScript side a `cli.ts` bin like the others', and add `"./<name>"` and
+   `"./<name>/*.js"` to the package.json `exports`, `<name>/src/**/*.ts` to
+   `tsconfig.json`, and a `<name>` project to `vitest.config.ts`.
 2. Its `repos.yml` names its default browser source (`default: browser:`),
    an entry naming its browser repository, whose releases carry
    `<name>-<version>-<build>-lin.x86_64.zip`. CI tests against, and the
@@ -392,12 +396,12 @@ new launcher is its two subpackages and a few data entries:
    zip is not named `<name>`, and a `SCHEMA` entry if the driver ships a copy of
    the browser's config schema.
 4. If it commits goldens, give package.json a `golden:<name>` script that
-   writes `tests/<name>/golden/`; CI runs it when present.
+   writes `typescript/<name>/tests/golden/`; CI runs it when present.
 5. Read the browser repository's pin first: `browser_pin.py` and
    `browser-pin.ts` prefer `<name>_pin/browser-pin.json` from that
    repository's `<name>` wrapper (RELEASING.md, "The browser ships first").
 6. List its public modules in RELEASING.md, "The wrapper packages"
-   (`tests/<name>/test_wrapper_contract.py` checks the list), and delete the
+   (`python/<name>/tests/test_wrapper_contract.py` checks the list), and delete the
    launcher's copies of anything camoucore now holds.
 
 CI's matrices, the integration job, the release, `check:pack` and
