@@ -2,8 +2,7 @@ import { defineConfig } from "vitest/config";
 
 /**
  * One project per suite, run together by `pnpm test` or alone with
- * `pnpm test:<suite>`. The mcp suite spawns the built server, so it needs
- * `pnpm build` first.
+ * `pnpm test:<suite>`.
  */
 export default defineConfig({
 	test: {
@@ -33,14 +32,6 @@ export default defineConfig({
 					setupFiles: ["camouwolf/tests/setup.ts"],
 					testTimeout: 30_000,
 					hookTimeout: 30_000,
-				},
-			},
-			{
-				test: {
-					name: "mcp",
-					include: ["core/tests/mcp/*.test.ts"],
-					testTimeout: 120_000,
-					hookTimeout: 120_000,
 				},
 			},
 		],

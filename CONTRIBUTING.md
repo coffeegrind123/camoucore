@@ -38,9 +38,8 @@ code.
 
 **CI runs everything on every pull request.**
 [`.github/workflows/tests.yml`](.github/workflows/tests.yml) runs the static
-checks, every Python and TypeScript suite (core, each launcher, the MCP
-server), the install script, and each launcher against its newest browser
-release.
+checks, every Python and TypeScript suite (core and each launcher), the
+install script, and each launcher against its newest browser release.
 
 While you work, run the suite that covers your change (one suite per run;
 [`AGENTS.md`](AGENTS.md#tests) says why), and every suite when you touch the

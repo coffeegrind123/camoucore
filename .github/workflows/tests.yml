@@ -1,11 +1,10 @@
 name: tests
 
-# The camoucore package in both languages, suite by suite (the core, each
-# launcher, the MCP server), and each launcher against its newest browser
-# release. The browser ships
-# first, then the driver: a driver change that needs a browser change waits for
-# that browser's release, and the integration job says so by failing until it
-# exists.
+# The camoucore package in both languages, suite by suite (the core and each
+# launcher), and each launcher against its newest browser release. The browser
+# ships first, then the driver: a driver change that needs a browser change
+# waits for that browser's release, and the integration job says so by failing
+# until it exists.
 #
 # The launchers are found, not listed: every part of python/ with a
 # src/repos.yml (AGENTS.md, "Adding a launcher").
@@ -154,22 +153,6 @@ jobs:
           WAYLAND_DISPLAY: ""
         run: xvfb-run -a pnpm exec vitest run --project "$SUITE"
 
-  mcp:
-    name: MCP server
-    needs: static
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/node
-      - working-directory: typescript
-        env:
-          # The real-browser half runs in the integration job, which has a browser.
-          CAMOUCORE_TEST_ALLOW_MISSING: CAMOUCORE_MCP_LAUNCHER
-        run: pnpm test:mcp
-
   install-driver:
     name: install-driver.sh ${{ matrix.launcher }}
     # What a browser repository's CI runs when its ci/driver-ref names a ref.
@@ -206,7 +189,7 @@ jobs:
   # -------------------------------------------------------------------------
   integration:
     name: ${{ matrix.launcher }} on its newest browser
-    needs: [static, python, typescript, mcp]
+    needs: [static, python, typescript]
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}
     timeout-minutes: 45
     strategy:
@@ -242,13 +225,6 @@ jobs:
       - name: Test prerequisites
         run: command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb; }
       - uses: ./.github/actions/node
-      - name: The MCP server drives the browser
-        working-directory: typescript
-        env:
-          # Served as the launcher's bin serves it: `<launcher> mcp`.
-          CAMOUCORE_MCP_LAUNCHER: ${{ matrix.launcher }}
-          WAYLAND_DISPLAY: ""
-        run: xvfb-run -a pnpm exec vitest run --project mcp core/tests/mcp/real-browser.test.ts
       - name: The packed drivers, installed clean, launch the browser
         run: |
           scripts/install-driver.sh "$L" "$RUNNER_TEMP/venv" "$RUNNER_TEMP/npm" geoip

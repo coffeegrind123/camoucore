@@ -11,8 +11,8 @@
  *      machine, as an ENOENT from inside dist/;
  *   3. packed and installed into an empty project, it imports at each entry
  *      point; and a throwaway wrapper per launcher, built as RELEASING.md's
- *      "The wrapper packages" says, runs its CLI and `<launcher> mcp`, and its
- *      pin wins over camoucore's.
+ *      "The wrapper packages" says, runs its CLI, and its pin wins over
+ *      camoucore's.
  *
  * Run after `pnpm build`: node scripts/check-pack.mjs
  */
@@ -199,10 +199,6 @@ if (problems.length === 0) {
 		const probe = `
 			const core = await import("camoucore");
 			if (typeof core.Product !== "function") throw new Error("camoucore: no Product");
-			const mcp = await import("camoucore/mcp");
-			for (const name of ["serve", "createServer", "loadLauncher"]) {
-				if (typeof mcp[name] !== "function") throw new Error("camoucore/mcp: no " + name);
-			}
 			const pins = ${JSON.stringify(pins)};
 			for (const launcher of ${JSON.stringify(LAUNCHERS)}) {
 				const impl = await import("camoucore/" + launcher);
@@ -215,9 +211,9 @@ if (problems.length === 0) {
 				if (loadPin()?.tag !== pins[launcher].tag)
 					throw new Error(launcher + ": the wrapper's pin does not win");
 			}
-			console.log("entry points OK:", ["camoucore", "camoucore/mcp", ...${JSON.stringify(LAUNCHERS)}].join(", "));
+			console.log("entry points OK:", ["camoucore", ...${JSON.stringify(LAUNCHERS)}].join(", "));
 			// Every module keeps the deep import it had before the parts got
-			// their own src/ (camoucore/download.js, camoucore/mcp/cli.js,
+			// their own src/ (camoucore/download.js,
 			// camoucore/camoufox/browser-pin.js): resolved, not run, since some
 			// are CLIs.
 			for (const [spec, file] of ${JSON.stringify(deepImports)}) {
@@ -239,16 +235,6 @@ if (problems.length === 0) {
 			});
 			if (help.status !== 0 || !help.stdout.includes("fetch"))
 				problems.push(`${launcher} --help failed: ${help.stderr}`);
-			// A stray positional: the server refuses with its usage before
-			// loading anything, so this needs no browser.
-			const mcp = spawnSync(bin, ["mcp", "extra"], {
-				cwd: project,
-				encoding: "utf8",
-			});
-			if (mcp.status !== 2 || !mcp.stderr.includes(`usage: ${launcher} mcp`))
-				problems.push(
-					`${launcher} mcp did not reach the MCP server: ${mcp.stderr}`,
-				);
 		}
 	} catch (err) {
 		problems.push(`clean install failed: ${err.message}`);

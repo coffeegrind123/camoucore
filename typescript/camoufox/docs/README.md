@@ -417,8 +417,7 @@ and `from_options` (an object from `launchOptions()` to use as is).
 
 ## CLI
 
-`npx camoufox <command>`. The commands match the Python package's, and
-`npx camoufox mcp` runs the MCP server ([core/docs/mcp.md](../../core/docs/mcp.md)).
+`npx camoufox <command>`. The commands match the Python package's.
 
 | Command | Options | What it does |
 |---|---|---|
