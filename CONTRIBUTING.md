@@ -48,6 +48,6 @@ core:
 
 | You changed | Run |
 |---|---|
-| `python/camoucore/src/camoucore/<launcher>/` | `pytest tests/<launcher>` |
-| the core (`python/camoucore/src/camoucore/*.py`) | `pytest tests/core`, then every launcher's suite |
-| `typescript/camoucore/src/` | `pnpm test:<suite>` and `pnpm check` |
+| `python/<launcher>/` | `pytest <launcher>/tests`, from `python/` |
+| the core (`python/core/`) | `pytest core/tests`, then every launcher's suite |
+| `typescript/<part>/` | `pnpm test:<suite>` and `pnpm check`, from `typescript/` |

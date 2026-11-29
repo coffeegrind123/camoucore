@@ -69,7 +69,7 @@ A browser repository's `<launcher>` package (PyPI and npm) is the launcher
 under its own name. It carries no launcher code: everything resolves to the
 one copy in camoucore, so `import camoufox.sync_api` and
 `camoucore.camoufox.sync_api` are the same module object.
-`tests/<launcher>/test_wrapper_contract.py` builds this wrapper from this
+`python/<launcher>/tests/test_wrapper_contract.py` builds this wrapper from this
 section and checks it.
 
 ### PyPI
@@ -131,7 +131,7 @@ section and checks it.
 - `index.js` (and its `.d.ts`): `export * from "camoucore/camoufox";`
 - The bin `camoufox`, a file holding `import "camoucore/camoufox/cli.js";`.
   It runs the CLI, and `camoufox mcp ...` serves the browser over MCP
-  (`npx camoufox mcp`); see `typescript/camoucore/docs/mcp.md`.
+  (`npx camoufox mcp`); see `typescript/core/docs/mcp.md`.
 - `camoufox_pin/browser-pin.json`, exported at
   `"./camoufox_pin/browser-pin.json"`.
 
