@@ -59,6 +59,22 @@ with its commits; anything not listed is upstream's.
   [aeef973](https://github.com/coffeegrind123/camoucore/commit/aeef973efd5995b2b47fbced6a94b290eb0c6304),
   [531ee59](https://github.com/coffeegrind123/camoucore/commit/531ee591d5e40106f33242bdb6b619bd44f06429); guard
   [test_removed_config_keys.py](python/camoucore/tests/camoufox/test_removed_config_keys.py))
+- **A context's screen holds the launch window, or the context is refused.**
+  The window is process-wide and every page reports where it is, so a
+  `NewContext()` identity draws a recorded screen of its OS that holds it
+  there. An OS with no such screen raises a `ValueError` naming the window
+  and the screen it needs, where fpgen raised `RestrictiveConstraints` (and
+  the TypeScript launcher claimed any screen); a context of no OS draws among
+  the OSes that have one. Upstream cut context screen fitting in 33764b0.
+  ([22545f7](https://github.com/coffeegrind123/camoucore/commit/22545f7685f46f7e99fa3d0fcc89b62d1adbd3da); test
+  [test_context_geometry.py](python/camoucore/tests/camoufox/test_context_geometry.py))
+- **A drawn window position stays on a caller's screen.** With a caller's
+  screen or window and no position, the position fpgen drew on its own
+  screen is moved onto the claimed one, so the launch's contexts do not draw
+  a larger screen to hold a window off it. Upstream's 9c7f289 dropped this
+  clamp with the rest of daijro/camoufox#1136; sizes are still kept as given.
+  ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98); test
+  [test_launch_geometry.py](python/camoucore/tests/camoufox/test_launch_geometry.py))
 
 ### Ported from camoufox-free's launcher
 
