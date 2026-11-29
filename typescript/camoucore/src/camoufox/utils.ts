@@ -2823,6 +2823,9 @@ async function buildLaunchOptions({
 		"navigator.oscpu",
 	);
 	const userSetScreenWindow = isDomainSet(config, "screen.", "window.");
+	const drawnWindowPosition = new Set(
+		["window.screenX", "window.screenY"].filter((key) => !(key in config)),
+	);
 	const userSetMediaDevices = isDomainSet(config, "mediaDevices:");
 	const userSetFonts = Boolean(fonts?.length) || isDomainSet(config, "fonts");
 	const userSetVoices = isDomainSet(config, "voices", "voices:speechd");
@@ -3066,6 +3069,14 @@ async function buildLaunchOptions({
 		utilsDeps.followBaselineProtection(config, targetOs);
 		utilsDeps.clampWindowDimensions(config);
 		utilsDeps.clampWindowPosition(config);
+	} else {
+		// A caller's screen or window keeps its sizes, but a position the
+		// caller did not set was drawn on fpgen's screen: 1529,-7 put a
+		// 1280-wide window past a caller's 1382-wide screen. It is moved onto
+		// the claimed screen, or every context of the browser, its first one
+		// included, claims a larger screen to hold the window
+		// (fitContextScreen).
+		utilsDeps.clampWindowPosition(config, drawnWindowPosition);
 	}
 
 	// Deliberately NOT setting window.history.length: browser/settings/camoufox.cfg runs

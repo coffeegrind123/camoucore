@@ -2365,6 +2365,7 @@ def launch_options(
     _user_set_navigator = is_domain_set(config, 'navigator.')
     _user_set_arch = is_domain_set(config, 'navigator.platform', 'navigator.oscpu')
     _user_set_screen_window = is_domain_set(config, 'screen.', 'window.')
+    _user_window_position = {key for key in ('window.screenX', 'window.screenY') if key in config}
     _user_set_media_devices = is_domain_set(config, 'mediaDevices:')
     _user_set_fonts = bool(fonts) or is_domain_set(config, 'fonts')
     _user_set_voices = is_domain_set(config, 'voices', 'voices:speechd')
@@ -2544,6 +2545,14 @@ def launch_options(
         follow_baseline_protection(config, target_os)
         clamp_window_dimensions(config)
         clamp_window_position(config)
+    else:
+        # A caller's screen or window keeps its sizes, but a position the
+        # caller did not set was drawn on fpgen's screen: 1529,-7 put a
+        # 1280-wide window past a caller's 1382-wide screen. It is moved onto
+        # the claimed screen, or every context of the browser, its first one
+        # included, claims a larger screen to hold the window
+        # (fit_context_screen).
+        clamp_window_position(config, {'window.screenX', 'window.screenY'} - _user_window_position)
 
     # Deliberately NOT setting window.history.length. It used to be pinned to a
     # random 1-5 because browser.sessionhistory.max_entries=0 left the real
