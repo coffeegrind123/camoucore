@@ -32,6 +32,15 @@ with its commits; anything not listed is upstream's.
   it back fails.
   ([cbd3760](https://github.com/coffeegrind123/camoucore/commit/cbd3760657fa44ce22046aae81dcec6daaa1eed0), guard
   [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
+- **No MCP server.** Upstream ships an MCP server on npm that lets an agent
+  drive a launcher's browser (`camoucore/mcp`, run as `npx camoufox mcp`). It
+  is removed here, with its SDK, `@modelcontextprotocol/sdk`, whose 17 direct
+  dependencies (express, hono, jose, zod and others) brought 92 packages into
+  every npm install. `<launcher> mcp` is now an unknown command; the launchers
+  and their APIs are unchanged. A test scans both source trees, `package.json`
+  and the lockfile so a sync that brings it back fails.
+  ([a27cfbf](https://github.com/coffeegrind123/camoucore/commit/a27cfbfb6b7f73e1275c518f1695aa96757834e2), guard
+  [test_no_mcp_server.py](python/core/tests/test_no_mcp_server.py))
 
 ### Kept here after upstream removed it
 
