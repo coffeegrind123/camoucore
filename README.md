@@ -41,6 +41,16 @@ with its commits; anything not listed is upstream's.
   and the lockfile so a sync that brings it back fails.
   ([a27cfbf](https://github.com/coffeegrind123/camoucore/commit/a27cfbfb6b7f73e1275c518f1695aa96757834e2), guard
   [test_no_mcp_server.py](python/core/tests/test_no_mcp_server.py))
+- **No Camouwolf.** Upstream also ships Camouwolf, a Chromium anti-detect
+  launcher, in the same package (`camoucore.camouwolf`, `camoucore/camouwolf`).
+  This fork maintains only the camoufox-free browser, so the launcher, its
+  tests, goldens and data, its packaging entries and the Chromium-only core
+  code (the `CHROMIUM` engine) are removed; `Product` and `Engine` stay, with
+  Firefox the one engine. camoufox's launcher and APIs are unchanged. A test
+  scans both trees, `package.json` and `pyproject.toml` so a sync that brings
+  it back fails.
+  ([89763d3](https://github.com/coffeegrind123/camoucore/commit/89763d3376b5f146d61cccb56cf5589b1da8d39d), guard
+  [test_no_camouwolf.py](python/core/tests/test_no_camouwolf.py))
 
 ### Kept here after upstream removed it
 
