@@ -131,3 +131,93 @@ describe.skipIf(!MODEL.ok)("an explicit no-viewport", () => {
 		expect(seen.options?.deviceScaleFactor).toBe(1);
 	});
 });
+
+// A Windows launch's window, drawn by fpgen on a 3840x2160 screen: 1288x705 at
+// 1275,1407 (camoufox-free CI, context-locale-follows). The window is
+// process-wide and no context moves it, so a context's screen must hold it
+// there: its bottom edge, 2112, plus the taskbar the browser keeps for the
+// claimed OS. macOS keeps 76 px, and no recorded macOS screen is 2188 tall.
+const LOW_WINDOW = {
+	os: "win" as const,
+	screen: [3840, 2160] as [number, number],
+	window: { x: 1275, y: 1407, width: 1288, height: 705 },
+};
+// A window no recorded screen of any OS holds with macOS's taskbar (4000x3076),
+// but a Windows one does (4096x3072 holds 3000 + 48).
+const TALL_WINDOW = {
+	os: "win" as const,
+	screen: [4096, 3072] as [number, number],
+	window: { x: 0, y: 0, width: 4000, height: 3000 },
+};
+
+function launched(geometry: Record<string, any>) {
+	const fake = fakeBrowser(null);
+	fake.browser[Symbol.for("camoufox.geometry")] = geometry;
+	return fake;
+}
+
+function claimedScreen(script: string | undefined): [number, number] {
+	const match = /setScreenDimensions\((\d+), (\d+)[,)]/.exec(
+		script ?? "",
+	) as RegExpExecArray;
+	return [Number(match[1]), Number(match[2])];
+}
+
+describe.skipIf(!MODEL.ok)("a context's screen holds the launch window", () => {
+	for (const os of ["windows", "linux"] as const) {
+		it(`draws a ${os} screen that holds it`, async () => {
+			const floor = fingerprints.screenFloor(
+				os === "windows" ? "win" : "lin",
+				null,
+				LOW_WINDOW.window,
+			);
+			for (let i = 0; i < 5; i++) {
+				const { browser, seen } = launched(LOW_WINDOW);
+				await NewContext(browser, { os });
+				const [width, height] = claimedScreen(seen.script);
+				expect(width).toBeGreaterThanOrEqual(floor[0]);
+				expect(height).toBeGreaterThanOrEqual(floor[1]);
+			}
+		});
+	}
+
+	it("refuses an OS with no recorded screen that holds it", async () => {
+		// fpgen named some other OS's screen in a RestrictiveConstraints, which
+		// generateFingerprint() took as a bound to drop.
+		const { browser } = launched(LOW_WINDOW);
+		await expect(NewContext(browser, { os: "macos" })).rejects.toThrow(
+			/macos.*1288x705 at 1275,1407.*2563x2188/,
+		);
+	});
+
+	it("draws a context of no OS on one that holds it", async () => {
+		// The bound for every OS at once (macOS's taskbar) matched no recorded
+		// screen, so fpgen dropped it and the context claimed any screen.
+		for (let i = 0; i < 5; i++) {
+			const { browser, seen } = launched(TALL_WINDOW);
+			await NewContext(browser);
+			expect(seen.options?.userAgent).toContain("Windows");
+			const [width, height] = claimedScreen(seen.script);
+			expect(width).toBeGreaterThanOrEqual(4000);
+			expect(height).toBeGreaterThanOrEqual(3000 + 48);
+		}
+	});
+
+	it("draws among the OSes that hold it", async () => {
+		// Two OSes hold it, so the draw takes a list of them.
+		for (let i = 0; i < 5; i++) {
+			const { browser, seen } = launched(LOW_WINDOW);
+			await NewContext(browser);
+			const userAgent = seen.options?.userAgent ?? "";
+			expect(userAgent).not.toContain("Macintosh");
+			const floor = fingerprints.screenFloor(
+				userAgent.includes("Windows") ? "win" : "lin",
+				null,
+				LOW_WINDOW.window,
+			);
+			const [width, height] = claimedScreen(seen.script);
+			expect(width).toBeGreaterThanOrEqual(floor[0]);
+			expect(height).toBeGreaterThanOrEqual(floor[1]);
+		}
+	});
+});

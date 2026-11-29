@@ -2040,7 +2040,7 @@ export function generateContextFingerprint({
 	launch_cores,
 }: {
 	preset?: Preset | null;
-	os?: string | null;
+	os?: string | readonly string[] | null;
 	ff_version?: string | null;
 	webrtc_ip?: string | null;
 	timezone?: string | null;
@@ -2063,7 +2063,7 @@ export function generateContextFingerprint({
 	let webgl: Record<string, any>;
 	let resolvedPreset: Preset;
 	const targetOsFor = (current: Config): TargetOS =>
-		OS_TO_KEY[os ?? ""] ??
+		(typeof os === "string" ? OS_TO_KEY[os] : undefined) ??
 		OS_TO_KEY[
 			targetOsFromPlatform(pyStr(get(current, "navigator.platform", "")))
 		];
@@ -2533,12 +2533,8 @@ export function generateFingerprint({
 			if (!v) throw new Error(`Unknown OS for fingerprint generation: '${n}'`);
 			return v;
 		});
-		// fpgen takes one value or a predicate, not a list of alternatives.
-		// DIVERGENCE from Python: fpgen hands a predicate the CASEFOLDED value
-		// ("linux"), so Python's `lambda v: v in set(resolved)` compares it with
-		// "Linux" and never matches -- os=['linux', 'windows'] always raises
-		// InvalidConstraints there. The comparison here is casefolded, so a
-		// list of OSes works.
+		// fpgen takes one value or a predicate, not a list of alternatives, and
+		// hands the predicate the casefolded value ("linux", not "Linux").
 		const allowed = new Set(resolved.map((r) => r.toLowerCase()));
 		conditions.os =
 			resolved.length === 1

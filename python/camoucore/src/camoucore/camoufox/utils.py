@@ -1705,21 +1705,47 @@ def viewport_screen_bound(
     )
 
 
-def context_screen_bound(browser: Any, os: Optional[str], context_kwargs: Dict[str, Any]) -> Optional[Screen]:
-    """A bound on the screen a NewContext() identity draws, so that it holds
-    the context's pages: the viewport the caller asks for, with the recorded
-    chrome around it, and the browser's window, which the pages report as
-    theirs (screen_floor). Without a known OS, the bound holds them for any."""
+def context_screen_bound(
+    browser: Any, os: Optional[str], context_kwargs: Dict[str, Any]
+) -> Tuple[Optional[ListOrString], Optional[Screen]]:
+    """The OS a NewContext() identity may claim, and a bound on the screen it
+    draws so that the screen holds the context's pages: the viewport the caller
+    asks for, with the recorded chrome around it, and the browser's window,
+    which the pages report as theirs (screen_floor).
+
+    The window is process-wide and no context moves it, so the screen has to
+    hold it where it is. Without a known OS, the identity draws among the OSes
+    with a recorded screen that does, on a bound that holds it for each. An OS
+    with none raises ValueError: no real device of it can claim that window.
+    """
     geometry = _geometry_of(getattr(browser, '_impl_obj', browser))
     window = geometry.get('window') if geometry else None
     viewport = None if context_kwargs.get('no_viewport') else _size(context_kwargs.get('viewport'))
     if not (viewport or window):
-        return None
-    os_keys = [OS_KEYS[os]] if os in OS_KEYS else [os] if os in OS_NAMES else list(OS_NAMES)
-    floors = [
-        screen_floor(key, viewport and {'width': viewport[0], 'height': viewport[1]}, window) for key in os_keys
-    ]
-    return Screen(min_width=max(f[0] for f in floors), min_height=max(f[1] for f in floors))
+        return os, None
+    named = [OS_KEYS[os]] if os in OS_KEYS else [os] if os in OS_NAMES else None
+    floors = {
+        key: screen_floor(key, viewport and {'width': viewport[0], 'height': viewport[1]}, window)
+        for key in named or OS_NAMES
+    }
+    holding = [key for key, floor in floors.items() if draw_screen(key, floor)]
+    if not holding:
+        pages = []
+        if window:
+            pages.append(f"the browser's window, {_fmt((window['width'], window['height']))} at "
+                         f"{window.get('x') or 0},{window.get('y') or 0}, which every context shares")
+        if viewport:
+            pages.append(f'a {_fmt(viewport)} viewport in the recorded chrome')
+        needs = ', '.join(f'{_fmt(floor)} for {OS_NAMES[key]}' for key, floor in floors.items())
+        raise ValueError(
+            f'No recorded {" or ".join(OS_NAMES[key] for key in floors)} screen holds this context\'s pages '
+            f'({" and ".join(pages)}): with the taskbar the browser keeps for the claimed OS, that needs '
+            f'{needs}. Give the context another OS, or launch the browser with a smaller window.'
+        )
+    if named is None and len(holding) < len(floors):
+        os = OS_NAMES[holding[0]] if len(holding) == 1 else [OS_NAMES[key] for key in holding]
+    return os, Screen(min_width=max(floors[key][0] for key in holding),
+                      min_height=max(floors[key][1] for key in holding))
 
 
 def hand_over_context_geometry(browser: Any, fingerprint: Dict[str, Any]) -> None:

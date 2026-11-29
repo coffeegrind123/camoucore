@@ -271,9 +271,12 @@ def NewContext(
         )
 
     os, webgl_config = context_identity(browser, os, preset)
+    # A preset keeps its own screen; a drawn identity draws one that holds the
+    # context's pages, on an OS that has one.
+    draw_os, screen_bound = (os, None) if preset is not None else context_screen_bound(browser, os, context_kwargs)
     fp = generate_context_fingerprint(
-        preset=preset, os=os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
-        screen_bound=context_screen_bound(browser, os, context_kwargs),
+        preset=preset, os=draw_os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
+        screen_bound=screen_bound,
         launch_cores=getattr(browser, '_camoufox_launch_cores', None),
         locale=context_kwargs.get('locale'),
     )
