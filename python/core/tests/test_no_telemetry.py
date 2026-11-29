@@ -36,7 +36,7 @@ def source_files():
 def test_the_source_trees_are_found():
     # A negative scan is only as good as its control: the trees must exist and hold code.
     parts = {(base.parent.parent.name, base.parent.name) for base in SOURCES}
-    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoufox', 'camouwolf')} <= parts
+    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoufox')} <= parts
     files = list(source_files())
     assert any(p.name == 'settings.py' for p in files)
     assert any(p.name == 'settings.ts' for p in files)

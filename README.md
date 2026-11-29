@@ -147,7 +147,7 @@ with its commits; anything not listed is upstream's.
   hardware from the claimed GPU's vendor, leaves the canvas uncovered, gives
   WebGPU the host's adapter and, for a Windows identity off Windows, reports
   Windows' D3D12 adapter limits (`webGpu:limits`). `passthrough=True` refuses
-  it, and Camouwolf refuses it as Camoufox's option.
+  it.
   ([e22e98d](https://github.com/coffeegrind123/camoucore/commit/e22e98d611bd2eb565e55ef9a57c405421669bc4),
   [9764207](https://github.com/coffeegrind123/camoucore/commit/9764207cdc9a90b8bf719865ed72a262e633f64b); from
   [aaf96d7](https://github.com/coffeegrind123/camoufox-free/commit/aaf96d7a94641757d88fff876dcd8b17d13b689a),
@@ -252,19 +252,18 @@ with its commits; anything not listed is upstream's.
   [AGENTS.md](AGENTS.md) the rules for changing anything here.
 
 ## About CamouCore
-The browser drivers of the Camou browsers, as one package per registry:
-**camoucore** on PyPI and npm. It holds the browser-independent core and the
-launchers built on it.
+The browser driver of Camoufox, as one package per registry: **camoucore** on
+PyPI and npm. It holds the browser-independent core and the launcher built on
+it.
 
 | Python | npm | What it is |
 |---|---|---|
 | `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/README.md) lists the modules. |
 | `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoufox/docs/README.md) lists every launch option; [the npm one](typescript/camoufox/docs/README.md) covers the TypeScript API. |
-| `camoucore.camouwolf` | `camoucore/camouwolf` | The launcher for Camouwolf, an anti-detect Chromium. [Its reference](python/camouwolf/docs/README.md) covers every launch option. |
 
 The package is released at one version ([RELEASING.md](RELEASING.md)), tested
-against each launcher's newest browser release and stamped with it. Users
-install a launcher through its browser repository's package
+against the launcher's newest browser release and stamped with it. Users
+install the launcher through its browser repository's package
 (`pip install -U "camoufox[geoip]"`, `npm install camoufox playwright-core`),
 a small wrapper that pins one camoucore release and the browser built with it,
 so the import package and CLI are named after the launcher
@@ -275,9 +274,9 @@ so the import package and CLI are named after the launcher
 
 A bug in a launch option, the identity a launcher draws, or the Python or npm
 API belongs here. A bug in what the browser itself reports, renders or leaks
-belongs in that browser's repository
+belongs in the browser's repository
 ([camoufox-free](https://github.com/coffeegrind123/camoufox-free) for this
-fork's Camoufox, [camouwolf](https://github.com/CamouBrowser/camouwolf)).
+fork's Camoufox).
 
 ## Development
 
@@ -288,7 +287,7 @@ Python 3.11 or newer, Node 22.15 or newer, pnpm 10 (`corepack enable`).
 python3 -m venv .venv
 .venv/bin/pip install -r python/requirements-dev.txt -e 'python[geoip]'
 cd python
-for suite in core camoufox camouwolf; do
+for suite in core camoufox; do
   xvfb-run -a ../.venv/bin/python -m pytest "$suite/tests" -q
 done
 cd ..
@@ -297,8 +296,7 @@ cd ..
 pnpm install
 cd typescript
 pnpm typecheck && pnpm check && pnpm build && pnpm check:pack
-CAMOUWOLF_PYTHON=../.venv/bin/python pnpm golden    # re-record camouwolf's committed goldens
-# Every suite (core, camoufox, camouwolf), or one with pnpm test:<suite>.
+# Every suite (core, camoufox), or one with pnpm test:<suite>.
 # camoufox records its goldens from CAMOUFOX_PYTHON on every run.
 CAMOUFOX_PYTHON=../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
 ```

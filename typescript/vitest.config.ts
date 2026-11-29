@@ -25,15 +25,6 @@ export default defineConfig({
 					hookTimeout: 30_000,
 				},
 			},
-			{
-				test: {
-					name: "camouwolf",
-					include: ["camouwolf/tests/*.test.ts"],
-					setupFiles: ["camouwolf/tests/setup.ts"],
-					testTimeout: 30_000,
-					hookTimeout: 30_000,
-				},
-			},
 		],
 	},
 });

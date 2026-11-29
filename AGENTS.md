@@ -1,12 +1,12 @@
 # AGENTS.md
 
-This repository holds the browser drivers as one package per registry,
-**camoucore** on PyPI and npm: the core every launcher shares, the launchers
-built on it (**camoufox** and **camouwolf**, `camoucore.<launcher>` in Python
-and `camoucore/<launcher>` in npm), each in Python and TypeScript. The
-browsers themselves are built in their own repositories; each publishes a
-small `<launcher>` wrapper package around its launcher (RELEASING.md, "The
-wrapper packages"), and their CI installs the drivers from here.
+This repository holds the browser driver as one package per registry,
+**camoucore** on PyPI and npm: the core every launcher shares and the launcher
+built on it (**camoufox**, `camoucore.<launcher>` in Python and
+`camoucore/<launcher>` in npm), each in Python and TypeScript. The browser
+itself is built in its own repository, which publishes a small `<launcher>`
+wrapper package around its launcher (RELEASING.md, "The wrapper packages");
+its CI installs the driver from here.
 
 This is a fork of [CamouBrowser/camoucore](https://github.com/CamouBrowser/camoucore)
 that drives the [camoufox-free](https://github.com/coffeegrind123/camoufox-free)
@@ -61,6 +61,9 @@ sync's pull request, a commit that:
   (`python/core/tests/test_no_telemetry.py` fails on the known ones);
 - brings back upstream's MCP server (`camoucore/mcp`, `<launcher> mcp`) or its
   SDK, removed here (`python/core/tests/test_no_mcp_server.py` fails on it);
+- brings back upstream's Camouwolf launcher or the Chromium engine in the
+  core: this fork maintains only the camoufox-free browser
+  (`python/core/tests/test_no_camouwolf.py` fails on it);
 - removes or weakens something the camoufox-free browser reads or relies on
   (a config key, a pref, claimed-OS rendering, a data file): upstream's
   33764b0 cut the driver to another browser release's key list and was
@@ -323,9 +326,7 @@ is in it, and they will not ask what a file was for.
   with `WAYLAND_DISPLAY=""`.
 - **A TypeScript launcher matches its Python twin**: the Python launcher's
   output over fixed inputs is the golden the TypeScript tests are held to.
-  camouwolf commits its goldens (`pnpm golden` re-records
-  `typescript/camouwolf/tests/golden/`, and CI fails on a diff); camoufox
-  records them afresh on every vitest run
+  camoufox records them afresh on every vitest run
   (`typescript/camoufox/tests/golden-setup.ts`, into the git-ignored
   `typescript/camoufox/tests/fixtures/`), from `CAMOUFOX_PYTHON`.
 

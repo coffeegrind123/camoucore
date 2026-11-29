@@ -1,14 +1,14 @@
 # Releasing
 
 One package is released on each registry, PyPI `camoucore` and npm
-`camoucore`. It holds the core and every launcher (`camoucore.camoufox`,
-`camoucore.camouwolf`; npm `camoucore/camoufox`, `camoucore/camouwolf`).
+`camoucore`. It holds the core and every launcher (`camoucore.camoufox`;
+npm `camoucore/camoufox`).
 
-The launchers' public names, `camoufox` and `camouwolf` (the import packages,
-the CLIs, the PyPI and npm packages), belong to the browser repositories
-(daijro/camoufox, CamouBrowser/camouwolf). Each publishes a small wrapper
-package that depends on exactly one `camoucore` release and ships the
-browser pin; "The wrapper packages" below says what it contains.
+The launcher's public name, `camoufox` (the import package, the CLI, the PyPI
+and npm packages), belongs to the browser repository (daijro/camoufox). It
+publishes a small wrapper package that depends on exactly one `camoucore`
+release and ships the browser pin; "The wrapper packages" below says what it
+contains.
 
 ## The browser ships first
 
@@ -104,7 +104,6 @@ section and checks it.
 
   ```text
   camoufox: __version__ addons async_api browser_pin coherence defaults display_profile driver_defaults exceptions fingerprints gpudisplay host_rendering humanize ip multiversion pkgman product server sync_api utils webgl
-  camouwolf: __version__ addons async_api browser_pin clienthints coherence driver_defaults exceptions fingerprints gpudisplay host_rendering humanize multiversion pkgman product server switches sync_api utils webgl
   ```
 
   Do not alias the package itself (`sys.modules["camoufox"] = ...`): Python

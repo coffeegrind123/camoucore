@@ -1,16 +1,14 @@
 # CamouCore
 
-The [Camoufox](https://github.com/daijro/camoufox) (Firefox) and
-[Camouwolf](https://github.com/CamouBrowser/camouwolf) (Chromium) launchers,
-`camoucore.camoufox` and `camoucore.camouwolf`, and the browser-independent
-core they share. A launcher keeps only what its engine needs and takes
-everything else from the core, so the two launchers cannot drift apart.
+The [Camoufox](https://github.com/daijro/camoufox) (Firefox) launcher,
+`camoucore.camoufox`, and the browser-independent core it is built on. A
+launcher keeps only what its engine needs and takes everything else from the
+core.
 
-Install a launcher through its browser's package, which wraps it under its own
-name and pins the browser built with it: `pip install -U "camoufox[geoip]"`,
-`pip install -U "camouwolf[geoip]"`. The launchers' references are
-[camoufox's](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md)
-and [camouwolf's](https://github.com/CamouBrowser/camoucore/blob/main/python/camouwolf/docs/README.md).
+Install the launcher through its browser's package, which wraps it under its
+own name and pins the browser built with it: `pip install -U "camoufox[geoip]"`.
+The launcher's reference is
+[camoufox's](https://github.com/CamouBrowser/camoucore/blob/main/python/camoufox/docs/README.md).
 
 The core's modules:
 
@@ -29,19 +27,19 @@ A launcher declares itself once, in its subpackage's `product.py`
 
 ```python
 from pathlib import Path
-from camoucore import CHROMIUM, Product
+from camoucore import FIREFOX, Product
 
-PRODUCT = Product('camouwolf', 'Camouwolf', CHROMIUM, package=Path(__file__).parent)
+PRODUCT = Product('camoufox', 'Camoufox', FIREFOX, package=Path(__file__).parent)
 ```
 
 The TypeScript package (`typescript`, npm `camoucore`) is the twin
-of the Python one, with the same launchers at `camoucore/camoufox` and
-`camoucore/camouwolf`. Its data files are this package's; `pnpm build` copies
-them into its `dist/`, so each exists once in the repository.
+of the Python one, with the same launcher at `camoucore/camoufox`. Its data
+files are this package's; `pnpm build` copies them into its `dist/`, so each
+exists once in the repository.
 
 ## Development
 
 This package is developed in the
 [camoucore repository](https://github.com/CamouBrowser/camoucore), beside its
 TypeScript twin; its README has the commands. Each suite runs on its own, from `python/`:
-`pytest core/tests`, `pytest camoufox/tests`, `pytest camouwolf/tests`.
+`pytest core/tests`, `pytest camoufox/tests`.

@@ -1,3 +1,3 @@
-from .product import CHROMIUM, FIREFOX, Engine, Product
+from .product import FIREFOX, Engine, Product
 
-__all__ = ['CHROMIUM', 'FIREFOX', 'Engine', 'Product']
+__all__ = ['FIREFOX', 'Engine', 'Product']

@@ -8,7 +8,7 @@ description: >-
 
 inputs:
   launcher:
-    description: The launcher, e.g. camouwolf
+    description: The launcher, e.g. camoufox
     required: true
   rate-limit:
     description: curl --limit-rate for the download
@@ -17,7 +17,7 @@ inputs:
 
 outputs:
   tag:
-    description: The release tag, e.g. v158.0.8127.36-alpha.1
+    description: The release tag, e.g. v159.0.1-beta.35-cg.19
     value: ${{ steps.resolve.outputs.tag }}
   repo:
     description: The repository it was released from

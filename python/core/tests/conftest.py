@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from camoucore import CHROMIUM, Product
+from camoucore import FIREFOX, Product
 
 TESTS_DIR = Path(__file__).resolve().parent
 
@@ -28,7 +28,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 os.environ['PYTHONPATH'] = os.pathsep.join(filter(None, (str(TESTS_DIR), os.environ.get('PYTHONPATH'))))
 
 # A launcher for the tests to be: camoucore code never names a real one.
-PRODUCT = Product('camoutest', 'Camoutest', CHROMIUM, package=TESTS_DIR / 'launcher')
+PRODUCT = Product('camoutest', 'Camoutest', FIREFOX, package=TESTS_DIR / 'launcher')
 
 
 @pytest.fixture(autouse=True)
