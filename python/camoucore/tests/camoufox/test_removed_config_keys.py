@@ -13,6 +13,7 @@ import json
 
 import pytest
 
+from camoucore.camoufox import utils
 from camoucore.camoufox._warnings import LeakWarning
 from camoucore.camoufox.exceptions import UnknownProperty
 from camoucore.camoufox.utils import validate_config
@@ -72,3 +73,33 @@ def test_strict_mode_off_values(tmp_path, monkeypatch, value):
     monkeypatch.setenv("CAMOUFOX_STRICT_CONFIG", value)
     binary = _browser_with(tmp_path, [{"property": "navigator.userAgent", "type": "str"}])
     validate_config({"fonts:metrics": "windows"}, path=binary)
+
+
+# The keys the launcher wrote that the camoufox-free browser does not read
+# (absent from its properties.json); a CI run of that browser logged
+# "Skipping unknown patch" for each.
+UNREAD_KEYS = (
+    "AudioContext:outputLatencyDelayMs", "fonts:windowsAliasLoadMs", "fonts:windowsCmapLoadMs",
+    "geolocation:systemPermission", "mediaDevices:microphoneChannels",
+    "mediaDevices:webcamMaxFrameRates", "mediaDevices:webcamMaxHeights",
+    "mediaDevices:webcamMaxWidths", "webrtc:hostipv6",
+)
+
+
+@pytest.mark.parametrize("os_name", ["windows", "macos", "linux"])
+@pytest.mark.parametrize("host", ["lin", "win", "mac"])
+def test_no_launch_writes_a_key_the_browser_lacks(monkeypatch, os_name, host):
+    """Real draws on every host, validated strictly (conftest sets
+    CAMOUFOX_STRICT_CONFIG) against the camoufox-free browser's properties.json,
+    the snapshot in tests/camoufox/data: a writer for any other key raises
+    UnknownProperty."""
+    monkeypatch.setattr(utils, "_host_os_key", lambda: host)
+    monkeypatch.setattr(utils, "add_default_addons", lambda *args, **kwargs: None)
+    monkeypatch.setattr(utils, "installed_verstr", lambda: "159.0.1-beta.35")
+    monkeypatch.setattr(utils, "launch_path", lambda: "/test/camoufox")
+    sent = {}
+    monkeypatch.setattr(utils, "get_env_vars", lambda config, *a, **k: sent.update(config) or {})
+    for _ in range(5):
+        sent.clear()
+        utils.launch_options(os=os_name, i_know_what_im_doing=True, headless=True)
+        assert sent and not set(UNREAD_KEYS) & set(sent)

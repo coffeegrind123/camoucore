@@ -36,7 +36,7 @@ from .exceptions import (
     UnknownIPLocation,
     UnknownProperty,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_host_ipv6_default, set_output_latency_default, set_windows_alias_load_default, set_location_setting_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
@@ -2605,9 +2605,6 @@ def launch_options(
     apply_display_profile(firefox_user_prefs, _user_pref_keys, display_profile, config,
                           identity_seed(config, _identity_salt), target_os, _host_os_key())
 
-    # When the Windows legacy styled-family aliases land (fonts.detect timing).
-    set_windows_alias_load_default(config, target_os, _host_os_key())
-
     # Scrollbars: a stock Firefox on a GNOME/KDE desktop and on macOS draws
     # overlay scrollbars (no layout gutter, scrollbar-width "auto"). On Windows it
     # follows the OS: Windows 11's default ("Always show scrollbars" off) is
@@ -2869,12 +2866,6 @@ def launch_options(
 
     apply_proxy_dns(proxy_dns, proxy, config, firefox_user_prefs, exit_looked_up=bool(geoip))
     apply_proxy_optimistic_data(proxy_optimistic_data, proxy, firefox_user_prefs)
-
-    # After geoip, which decides whether the machine has IPv6 at all.
-    set_host_ipv6_default(config, _identity_salt)
-
-    # After geoip too: an identity given coordinates has location on.
-    set_location_setting_default(config, _identity_salt, target_os, _host_os_key())
 
     # Set locale
     if locale:

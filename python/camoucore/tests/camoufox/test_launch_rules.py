@@ -100,6 +100,9 @@ def test_build_without_launch_json_gets_nothing(tmp_path, monkeypatch):
 def test_launch_options_applies_the_rules_of_the_supplied_build(build, monkeypatch):
     """End to end through launch_options: the build's rules reach the prefs
     handed to Playwright, and the build's own schema validates the config."""
+    # The build's schema declares a handful of keys, so the rest of the drawn
+    # identity is skipped as on an older build, not rejected.
+    monkeypatch.delenv("CAMOUFOX_STRICT_CONFIG", raising=False)
     monkeypatch.setattr(utils, "_host_os_key", lambda: "lin")
     sent = {}
     monkeypatch.setattr(utils, "get_env_vars", lambda config, *a, **k: sent.update(config) or {})

@@ -36,6 +36,14 @@ def properties_of_this_checkout(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def strict_config(monkeypatch):
+    """Every launch in this suite validates strictly against the snapshot, so a
+    writer for a key the browser does not read fails here, not only in the
+    integration job. A test of the lenient default unsets it."""
+    monkeypatch.setenv('CAMOUFOX_STRICT_CONFIG', '1')
+
+
+@pytest.fixture(autouse=True)
 def no_user_defaults(monkeypatch, tmp_path):
     """Launches in this suite read the packaged defaults alone, not the
     defaults file of whoever runs it. The tests of that file set their own."""

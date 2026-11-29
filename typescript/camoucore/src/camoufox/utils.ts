@@ -65,11 +65,8 @@ import {
 	Screen,
 	screenFloor,
 	setCpuDefault,
-	setHostIpv6Default,
-	setLocationSettingDefault,
 	setMediaDevicesDefaults,
 	setOutputLatencyDefault,
-	setWindowsAliasLoadDefault,
 	targetOsFromPlatform,
 	voicePool,
 	voicePoolSpeechd,
@@ -3131,9 +3128,6 @@ async function buildLaunchOptions({
 		utilsDeps.installDir(),
 	);
 
-	// When the Windows legacy styled-family aliases land (fonts.detect timing).
-	setWindowsAliasLoadDefault(config, targetOs, utilsDeps.hostOsKey());
-
 	// Scrollbars: pin the look-and-feel to the claimed OS so headless == headed
 	// == stock, and for Windows to the version the identity's font draw
 	// presents (Win11 fonts with classic scrollbars is a pair no real machine
@@ -3379,12 +3373,6 @@ async function buildLaunchOptions({
 		pyTruthy(geoip),
 	);
 	applyProxyOptimisticData(proxy_optimistic_data, proxy, firefox_user_prefs);
-
-	// After geoip, which decides whether the machine has IPv6 at all.
-	setHostIpv6Default(config, salt);
-
-	// After geoip too: an identity given coordinates has location on.
-	setLocationSettingDefault(config, salt, targetOs, utilsDeps.hostOsKey());
 
 	// Set locale
 	if (pyTruthy(locale)) {
