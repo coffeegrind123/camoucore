@@ -232,6 +232,23 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **A drawn context is repaired like a launch.** A context drew its own GPU
+  but skipped the whole-identity repairs `launch_options()` applies, so an Apple
+  Silicon context reported colorDepth 24 where a relaunch reports 30. Ported
+  from introvert's
+  [222c5a4](https://github.com/introvert/camoufox/commit/222c5a4c59a38c0c5e5d20f3a649952258eb5043).
+  ([e0d95e8](https://github.com/coffeegrind123/camoucore/commit/e0d95e8167c9ad0116f911da5bc943d72b70b08c))
+- **No AMD iGPU beside a core count only Intel reports.** A 10-core host paired
+  a Radeon iGPU with 10 cores, which no AMD CPU ships; with `pin_cpu_cores` an
+  AMD `cpu` raised on about 40% of launches; a refusal now says where the count
+  came from. Ported from lang315's
+  [bdb6901](https://github.com/lang315/camoufox/commit/bdb6901664dd5ad7148060e6572a0632bbafd3f0),
+  [061e2cc](https://github.com/lang315/camoufox/commit/061e2ccc563c7519c866afa4be5b2e21bd1fba2c) and
+  [7b12955](https://github.com/lang315/camoufox/commit/7b12955bab55b632271c9f4f063386895db049c5).
+  ([34412c8](https://github.com/coffeegrind123/camoucore/commit/34412c8d168b0bebc3bffbdadd016717da1b43ff))
+- **Downloads ride out a longer outage.** A 429, 5xx or dropped connection is
+  retried after 5, 10, 20 and 40 s instead of 1 and 2 s. Ported from lang315's
+  [d6eb472](https://github.com/lang315/camoufox/commit/d6eb4724eca24fa5fe53cba5e3f1531e0bbe03c1). ([5f5eb00](https://github.com/coffeegrind123/camoucore/commit/5f5eb00c3c54e52e856e902d8562557ad510ceb0))
 - **The host GPU probe keeps out of the caller's debug log.** The probe's
   child interpreter inherited Playwright's `DEBUG_FILE`, and each driver opens
   that file for writing, so the probe browser's lines overwrote the caller's.
