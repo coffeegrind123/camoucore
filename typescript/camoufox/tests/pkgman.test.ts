@@ -237,16 +237,23 @@ describe("webdl network failures", () => {
 			.mockRejectedValueOnce(closed)
 			.mockResolvedValueOnce(new Response("mmdb"));
 		vi.stubGlobal("fetch", fetchMock);
-		const body = await webdl(
-			"https://example.test/a.zip",
-			undefined,
-			false,
-			null,
-			{
-				progressCallback: () => {},
-			},
-		);
-		expect(body.toString()).toBe("mmdb");
+		// The first retry waits 5 s: run it on fake timers.
+		vi.useFakeTimers();
+		try {
+			const outcome = webdl(
+				"https://example.test/a.zip",
+				undefined,
+				false,
+				null,
+				{
+					progressCallback: () => {},
+				},
+			);
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect((await outcome).toString()).toBe("mmdb");
+		} finally {
+			vi.useRealTimers();
+		}
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
