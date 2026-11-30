@@ -11,7 +11,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from ._warnings import WARNINGS_DATA, FallbackWarning, _warn_from_caller
 from . import coherence
-from .coherence import cores_fit_cpu, hardware_cpu, intel_mac_cores
+from .coherence import cores_fit_cpu, hardware_cpu, intel_mac_conditions, intel_mac_cores
 from camoucore.ip import valid_ipv4, validate_ip
 from .pkgman import LAUNCHER_CONSTANTS, load_yaml
 
@@ -940,6 +940,18 @@ def fix_navigator_arch(config: Dict[str, Any], target_os: str) -> None:
 X86_INTEL_SHARE: float = LAUNCHER_CONSTANTS['x86IntelShare']
 
 
+def claimed_cpu_arch(config: Dict[str, Any], target_os: str) -> str:
+    """The CPU architecture the identity claims: its cpu:arch, else the one its GPU or core count implies, else x86."""
+    return config.get('cpu:arch') or hardware_cpu(config, target_os)[0] or 'x86'
+
+
+def cpu_mismatch(cpu_arch: str, why: str) -> ValueError:
+    return ValueError(
+        f'This browser computes as an {cpu_arch} CPU (its launch\'s general.cpu_identity), so its contexts '
+        f'must claim one, and {why}. Launch a separate browser for an identity with another CPU.'
+    )
+
+
 def set_cpu_default(config: Dict[str, Any], target_os: str, salt: int = 0) -> None:
     """Fill in the identity's CPU (cpu:arch, cpu:manufacturer).
 
@@ -954,8 +966,8 @@ def set_cpu_default(config: Dict[str, Any], target_os: str, salt: int = 0) -> No
     manufacturer unset: every ARM64 CPU computes alike. Run after the GPU and
     navigator.hardwareConcurrency are final. Keys the caller set are kept.
     """
-    arch, maker = hardware_cpu(config, target_os)
-    arch = config.get('cpu:arch') or arch or 'x86'
+    maker = hardware_cpu(config, target_os)[1]
+    arch = claimed_cpu_arch(config, target_os)
     config.setdefault('cpu:arch', arch)
     if 'cpu:manufacturer' in config or arch != config['cpu:arch']:
         return
@@ -1838,6 +1850,7 @@ def generate_context_fingerprint(
     webgl_config: Optional[Tuple[str, str]] = None,
     screen_bound: Optional[Screen] = None,
     launch_cores: Optional[int] = None,
+    cpu_arch: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Generate fingerprint values for a single per-context identity.
@@ -1864,6 +1877,10 @@ def generate_context_fingerprint(
             utils). A page can count the cores with workers whatever the
             context claims (fix_hardware_concurrency), so a context reports the
             launch's.
+        cpu_arch: The CPU architecture the browser computes as (utils.launch_cpu_arch):
+            general.cpu_identity is a launch pref, so every context's canvas, audio,
+            Opus, wasm and NaNs are that CPU's. A drawn OS and GPU are ones it runs;
+            an identity that claims another raises ValueError. None: the host's.
     """
     # Only a real count counts: a mock or a missing value leaves the draw.
     if not (isinstance(launch_cores, int) and not isinstance(launch_cores, bool) and launch_cores > 0):
@@ -1899,7 +1916,14 @@ def generate_context_fingerprint(
             config.update(webgl_fp)
     else:
         # Fall back to synthetic generation
-        fp = generate_fingerprint(os=os, screen=screen_bound)
+        if os is None and cpu_arch:
+            # Not at the top: camoufox.webgl imports this module.
+            from .webgl import draw_os_for_cpu
+
+            os = draw_os_for_cpu(cpu_arch)
+        # An x86 Mac is an Intel Mac: a screen and cores one has, so its GPU fits.
+        machine = intel_mac_conditions() if cpu_arch == 'x86' and os == 'macos' else None
+        fp = generate_fingerprint(os=os, screen=screen_bound, machine=machine)
         config = from_fpgen(fp, ff_version)
         # fpgen's Linux pool now and then pairs the Linux UA with a Windows
         # platform and oscpu. launch_options() corrects that; this path did
@@ -1948,10 +1972,18 @@ def generate_context_fingerprint(
                 # Not at the top: camoufox.webgl imports this module.
                 from .webgl import sample_webgl_for_screen
 
-                webgl_fp = sample_webgl_for_screen(
-                    _target_os(config), config.get('screen.width'), config.get('screen.height'),
-                    cores=config.get('navigator.hardwareConcurrency'),
-                )
+                try:
+                    webgl_fp = sample_webgl_for_screen(
+                        _target_os(config), config.get('screen.width'), config.get('screen.height'),
+                        cores=config.get('navigator.hardwareConcurrency'),
+                        cpu={'cpu:arch': cpu_arch} if cpu_arch else None,
+                    )
+                except ValueError as exc:
+                    if not cpu_arch:
+                        raise
+                    raise cpu_mismatch(
+                        cpu_arch, f'no {_target_os(config)} GPU fpgen recorded can stand beside it ({exc})'
+                    ) from exc
                 webgl_fp.pop('webGl2Enabled')
                 config.update(webgl_fp)
 
@@ -1989,6 +2021,11 @@ def generate_context_fingerprint(
             **preset,
             'webgl': {**preset.get('webgl', {}), **webgl},
         }
+
+    if cpu_arch:
+        claimed = claimed_cpu_arch(config, _target_os(config))
+        if claimed != cpu_arch:
+            raise cpu_mismatch(cpu_arch, f'this identity claims an {claimed} CPU')
 
     # The whole-identity repairs launch_options() applies (coherence.apply),
     # once the GPU is final, so a drawn context reports what a relaunch with
@@ -2255,6 +2292,7 @@ def generate_fingerprint(
     window: Optional[Tuple[int, int]] = None,
     screen: Optional[Screen] = None,
     os: Optional[Any] = None,
+    machine: Optional[Dict[str, Any]] = None,
     **conditions: Any,
 ) -> Dict[str, Any]:
     """
@@ -2263,6 +2301,8 @@ def generate_fingerprint(
     `screen` bounds the generated screen; `window` overrides the outer window
     size afterwards. `os` is Camoufox's name for the platform ('linux', 'macos',
     'windows', or several); anything else is passed to fpgen as a condition.
+    `machine` adds conditions a machine imposes (coherence.intel_mac_conditions);
+    its screen predicate holds together with the bound's.
     """
     if os:
         names = [os] if isinstance(os, str) else list(os)
@@ -2275,6 +2315,17 @@ def generate_fingerprint(
         allowed = {name.casefold() for name in resolved}
         conditions['os'] = resolved[0] if len(resolved) == 1 else (lambda v: str(v).casefold() in allowed)
     screen_conditions = screen.as_conditions() if screen is not None else {}
+    # `machine`: fpgen conditions a machine imposes (coherence.intel_mac_conditions),
+    # whose screen predicate must hold beside the bound's: one predicate per node
+    # (see Screen.as_conditions).
+    for key, test in (machine or {}).items():
+        if key == 'screen' and 'screen' in screen_conditions:
+            bound = screen_conditions['screen']
+            screen_conditions['screen'] = lambda s, test=test, bound=bound: test(s) and bound(s)
+        elif key == 'screen':
+            screen_conditions['screen'] = test
+        else:
+            conditions[key] = test
     try:
         fingerprint = _generator().generate(browser='Firefox', **conditions, **screen_conditions)
     except Exception as exc:  # fpgen.exceptions.InvalidConstraints

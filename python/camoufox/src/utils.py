@@ -818,6 +818,16 @@ def cpu_identity_pref(config: Dict[str, Any]) -> int:
     return table.get(f'x86/{maker}', 0) if arch in ('x86', None) else 0
 
 
+def launch_cpu_arch(from_options: Dict[str, Any]) -> Optional[str]:
+    """The CPU architecture a browser launched with these options computes as,
+    from its general.cpu_identity, or None when it computes as the host (0)."""
+    pref = (from_options.get('firefox_user_prefs') or {}).get('general.cpu_identity')
+    return next(
+        (key.split('/')[0] for key, value in LAUNCHER_CONSTANTS['cpuIdentityPref'].items() if pref and value == pref),
+        None,
+    )
+
+
 def launch_cpu_identity_pref(config: Dict[str, Any], caller_named_cpu: bool) -> int:
     """general.cpu_identity the launcher sends by default.
 
