@@ -185,3 +185,13 @@ def test_a_context_of_no_os_draws_among_those_that_hold_the_window():
         floor = screen_floor("win" if "Windows" in user_agent else "lin", None, LOW_WINDOW["window"])
         width, height = _claimed_screen(browser)
         assert width >= floor[0] and height >= floor[1], ((width, height), floor)
+
+
+def test_a_context_identity_is_as_coherent_as_a_launch():
+    # A context drew its own GPU but skipped the whole-identity repairs a launch
+    # applies (coherence.apply), so an Apple Silicon context reported the drawn
+    # colour depth of 24 where a relaunch with its identity reports 30.
+    for _ in range(20):
+        script = generate_context_fingerprint(
+            os="macos", webgl_config=("Apple", "Apple M1, or similar"))["init_script"]
+        assert "setScreenColorDepth(30)" in script

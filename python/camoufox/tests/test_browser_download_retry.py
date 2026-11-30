@@ -45,4 +45,4 @@ def test_a_5xx_browser_download_is_retried(monkeypatch):
 
     assert pkgman.webdl(URL, bar=False, buffer=BytesIO()).read() == b"zip"
     assert len(calls) == 2
-    assert sleeps == [1]
+    assert sleeps == [5]

@@ -221,3 +221,18 @@ describe.skipIf(!MODEL.ok)("a context's screen holds the launch window", () => {
 		}
 	});
 });
+
+describe("context coherence", () => {
+	it("a context identity is as coherent as a launch", () => {
+		// A context drew its own GPU but skipped the whole-identity repairs a
+		// launch applies (coherence.apply), so an Apple Silicon context reported
+		// the drawn colour depth of 24 where a relaunch reports 30.
+		for (let i = 0; i < 20; i++) {
+			const { init_script } = fingerprints.generateContextFingerprint({
+				os: "macos",
+				webgl_config: ["Apple", "Apple M1, or similar"],
+			});
+			expect(init_script).toContain("setScreenColorDepth(30)");
+		}
+	});
+});

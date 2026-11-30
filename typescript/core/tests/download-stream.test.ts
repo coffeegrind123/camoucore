@@ -59,15 +59,58 @@ it("a network failure names the URL and its cause", async () => {
 	const { port } = server.address() as net.AddressInfo;
 	await new Promise((resolve) => server.close(resolve));
 	const url = `http://127.0.0.1:${port}/geoip.zip`;
-	await expect(webdl(url, "x", false)).rejects.toThrow(
-		`Could not download ${url}: fetch failed (ECONNREFUSED`,
-	);
+	// Each refused attempt is real I/O; only the retry sleeps (75 s in all)
+	// are faked, and advanced while the attempts fail.
+	vi.useFakeTimers({ toFake: ["setTimeout"] });
+	try {
+		let message: string | undefined;
+		webdl(url, "x", false).then(
+			() => {
+				message = "resolved";
+			},
+			(error: Error) => {
+				message = error.message;
+			},
+		);
+		for (let i = 0; i < 200 && message === undefined; i++) {
+			await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(40_000);
+		}
+		expect(message).toContain(
+			`Could not download ${url}: fetch failed (ECONNREFUSED`,
+		);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 describe("webdl network failures", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
+
+	/** webdl() with its retry delays (75 s in all) run on fake timers. */
+	async function fetchWithRetries(): Promise<string> {
+		vi.useFakeTimers();
+		try {
+			const outcome = webdl(
+				"https://example.test/a.zip",
+				undefined,
+				false,
+				null,
+				{
+					progressCallback: () => {},
+				},
+			).then(
+				(body) => body.toString(),
+				(error: Error) => error.message,
+			);
+			await vi.advanceTimersByTimeAsync(75_000);
+			return await outcome;
+		} finally {
+			vi.useRealTimers();
+		}
+	}
 
 	it("retries a request that failed before any response", async () => {
 		const closed = Object.assign(new TypeError("fetch failed"), {
@@ -78,37 +121,30 @@ describe("webdl network failures", () => {
 			.mockRejectedValueOnce(closed)
 			.mockResolvedValueOnce(new Response("mmdb"));
 		vi.stubGlobal("fetch", fetchMock);
-		const body = await webdl(
-			"https://example.test/a.zip",
-			undefined,
-			false,
-			null,
-			{
-				progressCallback: () => {},
-			},
-		);
-		expect(body.toString()).toBe("mmdb");
+		expect(await fetchWithRetries()).toBe("mmdb");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
-	it.each([429, 500, 503])("retries a %i answer", async (status) => {
+	it.each([429, 500, 503, 504])("retries a %i answer", async (status) => {
 		// A single GitHub 500 once failed the fpgen model install in CI.
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValueOnce(new Response("", { status }))
 			.mockResolvedValueOnce(new Response("model"));
 		vi.stubGlobal("fetch", fetchMock);
-		const body = await webdl(
-			"https://example.test/a.zip",
-			undefined,
-			false,
-			null,
-			{
-				progressCallback: () => {},
-			},
-		);
-		expect(body.toString()).toBe("model");
+		expect(await fetchWithRetries()).toBe("model");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("rides out four 504s in a row", async () => {
+		// GitHub's release-asset host answered 504 for longer than 3 s.
+		const fetchMock = vi.fn();
+		for (let i = 0; i < 4; i++)
+			fetchMock.mockResolvedValueOnce(new Response("", { status: 504 }));
+		fetchMock.mockResolvedValueOnce(new Response("model"));
+		vi.stubGlobal("fetch", fetchMock);
+		expect(await fetchWithRetries()).toBe("model");
+		expect(fetchMock).toHaveBeenCalledTimes(5);
 	});
 
 	it("raises the last 5xx once the retries are spent", async () => {
@@ -130,9 +166,9 @@ describe("webdl network failures", () => {
 				() => "resolved",
 				(error: Error) => error.message,
 			);
-			await vi.advanceTimersByTimeAsync(3000);
+			await vi.advanceTimersByTimeAsync(75_000);
 			expect(await outcome).toContain("502 Server Error");
-			expect(fetchMock).toHaveBeenCalledTimes(3);
+			expect(fetchMock).toHaveBeenCalledTimes(5);
 		} finally {
 			vi.useRealTimers();
 		}
