@@ -25,7 +25,9 @@ export function githubHeaders(url: string): Record<string, string> {
 }
 
 /** Delays before each retry of a request that failed or got a transient answer. */
-const NETWORK_RETRY_DELAYS_MS = [1000, 2000];
+// GitHub's release-asset host has answered 504 for longer than 3 s: about
+// 75 s across four retries, as Python's DOWNLOAD_RETRY_DELAYS.
+const NETWORK_RETRY_DELAYS_MS = [5000, 10000, 20000, 40000];
 
 /**
  * fetch(), retried when the request fails without any response or gets a 429

@@ -25,7 +25,8 @@ import {
 	normalizeLocale,
 	verifyLocale,
 } from "../../core/src/locales.js";
-import { hardwareCpu, intelMacCores } from "./coherence.js";
+import * as coherence from "./coherence.js";
+import { coresFitCpu, hardwareCpu, intelMacCores } from "./coherence.js";
 import { LAUNCHER_CONSTANTS, LOCAL_DATA, loadDataFile } from "./paths.js";
 import {
 	comparePyStr,
@@ -1012,11 +1013,47 @@ export function fixHardwareConcurrency(
 		Number.isInteger(drawn) &&
 		drawn >= 1
 	) {
-		const allowed = table(Math.min(drawn, cap));
+		// A count only Intel reports is no count for a CPU the caller named
+		// that is not Intel: snapped into one it reports, not refused later.
+		const arch = config["cpu:arch"];
+		const maker = config["cpu:manufacturer"];
+		const capped = table(Math.min(drawn, cap));
+		const fitting = capped.filter((c) => coresFitCpu(c, arch, maker));
+		const allowed = fitting.length ? fitting : capped;
 		config["navigator.hardwareConcurrency"] = allowed[allowed.length - 1];
 		return;
 	}
 	config["navigator.hardwareConcurrency"] = hostValue;
+}
+
+/**
+ * Where navigator.hardwareConcurrency came from and what changes it, for a
+ * refusal that names the count. Mirrors fixHardwareConcurrency.
+ *
+ * @param canPinHost overrides cpu_affinity.supported() (tests).
+ */
+export function coreCountNote(
+	userSet: boolean,
+	pinCpuCores: boolean,
+	canPinHost: boolean = cpuAffinitySupported(),
+): string {
+	if (userSet) {
+		return "You set that count; set one an AMD CPU reports, or pass an Intel cpu.";
+	}
+	let fix: string;
+	if (!canPinHost) {
+		fix =
+			"This host cannot pin the browser to fewer cores, so pass an Intel cpu (or none)";
+	} else if (pinCpuCores) {
+		return "pin_cpu_cores kept the count this identity drew; pass an Intel cpu (or none).";
+	} else {
+		fix =
+			"Pass pin_cpu_cores=True to draw a count and pin the browser to it, or pass an Intel cpu (or none)";
+	}
+	return (
+		"That is this host's logical core count: a page times parallel workers and measures it, " +
+		`so the launcher reports no other. ${fix}, or run on a host whose count an AMD CPU reports.`
+	);
 }
 
 /** Force navigator.platform AND navigator.oscpu to match the UA's arch (Linux). */
@@ -2104,6 +2141,9 @@ export function generateContextFingerprint({
 			targetOsFromPlatform(pyStr(get(current, "navigator.platform", "")))
 		];
 
+	// A recorded preset is a real machine: only a drawn identity is repaired.
+	const drawn = isNone(preset);
+
 	if (!isNone(preset)) {
 		const p = preset as Preset;
 		config = fromPreset(p, ff_version);
@@ -2245,6 +2285,27 @@ export function generateContextFingerprint({
 		resolvedPreset = {
 			...resolvedPreset,
 			webgl: { ...resolvedPreset.webgl, ...webgl },
+		};
+	}
+
+	// The whole-identity repairs launchOptions applies (coherence.apply), once
+	// the GPU is final, so a drawn context reports what a relaunch with its
+	// identity does: an Apple Silicon context drew colorDepth 24 where a
+	// relaunch reports 30. The launch's cores still win, since a page counts
+	// them with workers whatever the context claims.
+	if (drawn) {
+		coherence.apply(config, targetOsFor(config));
+		if (launchCores) config["navigator.hardwareConcurrency"] = launchCores;
+		// The init script reads these two records, not config.
+		nav = {
+			...nav,
+			hardwareConcurrency: config["navigator.hardwareConcurrency"],
+		};
+		screen = {
+			...screen,
+			width: config["screen.width"],
+			height: config["screen.height"],
+			colorDepth: config["screen.colorDepth"],
 		};
 	}
 

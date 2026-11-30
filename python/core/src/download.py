@@ -48,7 +48,9 @@ def rprint(msg: str, fg: Optional[str] = None, nl: bool = True) -> None:
 ProgressCallback: TypeAlias = 'Callable[[int, int], None]'
 
 # Seconds to wait before each retry of a download that failed transiently.
-DOWNLOAD_RETRY_DELAYS = (1, 2)
+# GitHub's release-asset host has answered 504 for longer than 3 s: about
+# 75 s across four retries. Any 4xx but 429 still fails at once.
+DOWNLOAD_RETRY_DELAYS = (5, 10, 20, 40)
 
 
 def get_with_retry(url: str, headers: Dict[str, str]) -> requests.Response:

@@ -10,7 +10,8 @@ from random import Random, choice, randrange
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from ._warnings import WARNINGS_DATA, FallbackWarning, _warn_from_caller
-from .coherence import hardware_cpu, intel_mac_cores
+from . import coherence
+from .coherence import cores_fit_cpu, hardware_cpu, intel_mac_cores
 from camoucore.ip import valid_ipv4, validate_ip
 from .pkgman import LAUNCHER_CONSTANTS, load_yaml
 
@@ -878,12 +879,34 @@ def fix_hardware_concurrency(
     if pinnable and isinstance(drawn, int) and drawn >= 1:
         # The draw is kept for diversity, snapped down into the table and capped
         # by the host so pinning can honour it.
-        allowed = table(min(drawn, cap))
+        # A count only Intel reports is no count for a CPU the caller named
+        # that is not Intel: snapped into one it reports, not refused later.
+        arch, maker = config.get('cpu:arch'), config.get('cpu:manufacturer')
+        allowed = [c for c in table(min(drawn, cap)) if cores_fit_cpu(c, arch, maker)] or table(min(drawn, cap))
         # The floor is the table's even on a 1-3 core host: reporting the host's
         # own 1, 2 or 3 would contradict the drawn GPU (see the table above).
         config['navigator.hardwareConcurrency'] = allowed[-1]
         return
     config['navigator.hardwareConcurrency'] = host_value
+
+
+def core_count_note(user_set: bool, pin_cpu_cores: bool) -> str:
+    """Where navigator.hardwareConcurrency came from and what changes it, for a
+    refusal that names the count. Mirrors fix_hardware_concurrency."""
+    from camoucore.cpu_affinity import supported
+
+    if user_set:
+        return 'You set that count; set one an AMD CPU reports, or pass an Intel cpu.'
+    if not supported():
+        fix = 'This host cannot pin the browser to fewer cores, so pass an Intel cpu (or none)'
+    elif pin_cpu_cores:
+        return 'pin_cpu_cores kept the count this identity drew; pass an Intel cpu (or none).'
+    else:
+        fix = 'Pass pin_cpu_cores=True to draw a count and pin the browser to it, or pass an Intel cpu (or none)'
+    return (
+        "That is this host's logical core count: a page times parallel workers and measures it, "
+        f'so the launcher reports no other. {fix}, or run on a host whose count an AMD CPU reports.'
+    )
 
 
 def fix_navigator_arch(config: Dict[str, Any], target_os: str) -> None:
@@ -1850,6 +1873,9 @@ def generate_context_fingerprint(
         named = OS_KEYS.get(os) if isinstance(os, str) else None
         return named or OS_KEYS[platform_to_os(current.get('navigator.platform', ''))]
 
+    # A recorded preset is a real machine: only a drawn identity is repaired.
+    drawn = preset is None
+
     if preset is not None:
         # Use real fingerprint preset
         config = from_preset(preset, ff_version)
@@ -1962,6 +1988,24 @@ def generate_context_fingerprint(
         preset = {
             **preset,
             'webgl': {**preset.get('webgl', {}), **webgl},
+        }
+
+    # The whole-identity repairs launch_options() applies (coherence.apply),
+    # once the GPU is final, so a drawn context reports what a relaunch with
+    # its identity does: an Apple Silicon context drew colorDepth 24 where a
+    # relaunch reports 30. The launch's cores still win, since a page counts
+    # them with workers whatever the context claims.
+    if drawn:
+        coherence.apply(config, _target_os(config))
+        if launch_cores:
+            config['navigator.hardwareConcurrency'] = launch_cores
+        # The init script reads these two records, not config.
+        nav = {**nav, 'hardwareConcurrency': config.get('navigator.hardwareConcurrency')}
+        screen = {
+            **screen,
+            'width': config.get('screen.width'),
+            'height': config.get('screen.height'),
+            'colorDepth': config.get('screen.colorDepth'),
         }
 
     # Inject explicit timezone/locale into config (takes priority over preset)
