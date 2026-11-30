@@ -285,6 +285,25 @@ class TestWebGpu:
 
         assert webgpu(options) == (exposed, exposed)
 
+    @pytest.mark.parametrize("os_name, enabled", [("windows", True), ("macos", True), ("linux", False)])
+    def test_external_textures_follow_the_claimed_os(self, os_name, enabled):
+        """GPUDevice.importExternalTexture exists where dom.webgpu.external-texture
+        .enabled does: Firefox 159 defaults it on for Windows and macOS builds,
+        off for Linux. On a Linux host a Windows identity lacked the method a
+        stock Windows Firefox has (parity lab, 2026-11-30)."""
+        with on_host(HOST_GPU):
+            options, _ = launch(os=os_name)
+
+        assert options["firefox_user_prefs"]["dom.webgpu.external-texture.enabled"] is enabled
+        webgpu_on = options["firefox_user_prefs"]["dom.webgpu.enabled"]
+        assert options["firefox_user_prefs"]["dom.webgpu.service-workers.enabled"] is bool(webgpu_on)
+
+    def test_a_callers_external_texture_pref_is_kept(self):
+        prefs = {"dom.webgpu.external-texture.enabled": False}
+        set_webgpu(prefs, "win", WINDOWS_GPU, None)
+
+        assert prefs["dom.webgpu.external-texture.enabled"] is False
+
 
 def test_the_probe_ignores_what_the_launcher_adds_to_the_environment():
     """host_identity probes with the launch's env and prefs, which carry
@@ -525,7 +544,9 @@ class TestGpuPassthrough:
         assert placeholder(options)
         assert webgpu(options) == (True, True)
         assert "webGpu:limits" not in config
-        assert "dom.webgpu.external-texture.enabled" not in options["firefox_user_prefs"]
+        # The surface is the claimed OS's either way; only the adapter is blocked.
+        assert options["firefox_user_prefs"]["dom.webgpu.external-texture.enabled"] is True
+        assert options["firefox_user_prefs"]["dom.webgpu.service-workers.enabled"] is True
         assert probes == []
 
     def test_a_windows_identity_off_windows_reports_d3d12_adapter_limits(self):

@@ -241,6 +241,12 @@ with its commits; anything not listed is upstream's.
   [25c4bac](https://github.com/lang315/camoufox/commit/25c4bac978bd94f5543aa7f10df5efb2f48e5531).
   ([10c8136](https://github.com/coffeegrind123/camoucore/commit/10c81369967b72b08a492b2d79ef49381bc7ae21),
   [9175b3a](https://github.com/coffeegrind123/camoucore/commit/9175b3aa2b41d94af9a6291b9b1707d16e7f9340))
+- **The claimed OS's WebGPU surface, with or without an adapter.** Firefox
+  exposes `GPUDevice.importExternalTexture` on Windows and macOS and
+  `navigator.gpu` in service workers wherever WebGPU is on; both were set only
+  for a passed-through adapter, so a Windows identity on a Linux host lacked a
+  method stock Windows Firefox has.
+  ([c67f3a7](https://github.com/coffeegrind123/camoucore/commit/c67f3a71465defda65ebcb79a5f798a2926279cb))
 - **A drawn context is repaired like a launch.** A context drew its own GPU
   but skipped the whole-identity repairs `launch_options()` applies, so an Apple
   Silicon context reported colorDepth 24 where a relaunch reports 30. Ported

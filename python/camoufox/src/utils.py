@@ -3178,14 +3178,11 @@ def launch_options(
         firefox_user_prefs, target_os, (config.get('webGl:vendor'), config.get('webGl:renderer')), host, gpu_passthrough
     )
     # A passed-through adapter reports the limits of the host's wgpu backend,
-    # not of D3D12 on the Windows Firefox the identity claims, and a release
-    # build off Windows leaves out GPUExternalTexture and navigator.gpu in
-    # service workers, which Windows ships on (StaticPrefList.yaml). Only the
-    # camoufox-free browser reads webGpu:limits (webgpu-limits-spoofing.patch).
+    # not of D3D12 on the Windows Firefox the identity claims (set_webgpu sets
+    # the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+    # browser reads webGpu:limits (webgpu-limits-spoofing.patch).
     if gpu_passthrough and target_os == 'win' and _host_os_key() != 'win' and firefox_user_prefs['dom.webgpu.enabled']:
         config.setdefault('webGpu:limits', dict(WINDOWS_WEBGPU_LIMITS))
-        firefox_user_prefs.setdefault('dom.webgpu.external-texture.enabled', True)
-        firefox_user_prefs.setdefault('dom.webgpu.service-workers.enabled', True)
 
     # Cache previous pages, requests, etc (uses more memory)
     if enable_cache:

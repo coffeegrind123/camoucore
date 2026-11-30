@@ -109,6 +109,13 @@ def set_webgpu(
     reads it. Prefs the caller set are kept.
     """
     enabled = prefs.setdefault('dom.webgpu.enabled', target_os == 'win' or (target_os == 'mac' and gpu[0] == 'Apple'))
+    # The rest of the surface as the claimed OS's build has it, whichever host
+    # runs the browser and whether or not an adapter is passed through: Firefox
+    # 159 exposes navigator.gpu in service workers wherever WebGPU is on, and
+    # GPUDevice.importExternalTexture on Windows and macOS only
+    # (StaticPrefList.yaml). Off Windows a Windows identity lacked both.
+    prefs.setdefault('dom.webgpu.service-workers.enabled', bool(enabled))
+    prefs.setdefault('dom.webgpu.external-texture.enabled', target_os in ('win', 'mac'))
     if enabled:
         own_adapter = gpu_passthrough or (renders_on_hardware(host) and gpu == host)
         prefs.setdefault(WEBGPU_BLOCKLIST_PREF, FEATURE_STATUS_OK if own_adapter else FEATURE_BLOCKED_DEVICE)
