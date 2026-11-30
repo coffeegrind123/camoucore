@@ -5,6 +5,7 @@
  */
 
 import {
+	generate,
 	lookupPossibilities,
 	type TraceResult,
 	traceWithEvidence,
@@ -335,6 +336,35 @@ export function webglForGpu(
 }
 
 /** The claimed CPU's [cpu:arch, cpu:manufacturer] (webgl._cpu_pair). */
+/**
+ * An OS for an identity with this CPU architecture, drawn as fpgen weighs
+ * Firefox's OSes, among those with a recorded GPU that can stand beside it.
+ */
+export function drawOsForCpu(cpuArch: string): string {
+	const fits = new Set<string>(
+		(
+			[
+				["macos", "mac"],
+				["windows", "win"],
+				["linux", "lin"],
+			] as const
+		)
+			.filter(([, key]) =>
+				firefoxGpus(key).some(
+					([, r]) =>
+						!isSoftwareRenderer(r) && gpuFitsCpu(r, key, cpuArch, null),
+				),
+			)
+			.map(([name]) => name),
+	);
+	return String(
+		generate(
+			{ browser: "Firefox", os: (v: unknown) => fits.has(String(v)) },
+			{ target: "os" },
+		),
+	).toLowerCase();
+}
+
 function cpuPair(
 	cpu: Record<string, any> | null | undefined,
 ): [unknown, unknown] {

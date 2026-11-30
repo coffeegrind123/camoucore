@@ -239,6 +239,15 @@ with its commits; anything not listed is upstream's.
   [introvert/camoufox](https://github.com/introvert/camoufox/commit/ddf2c7d4dedf611829a4a9f7233d17858f4d457b)
   (upstream [#1150](https://github.com/daijro/camoufox/pull/1150), open).
   ([818157d](https://github.com/coffeegrind123/camoucore/commit/818157d5711b226c8546c56efdcec9f17c42ec15))
+- **A context claims the CPU its browser computes as.** `general.cpu_identity`
+  is a launch pref, so every context's canvas, audio, Opus, wasm and NaNs are
+  the launch's CPU's; a context drew its identity without regard to it. With a
+  launch that emulates a CPU, contexts now draw an OS and GPU that CPU runs, and
+  one claiming the other architecture raises. Ported from lang315's
+  [b02a3e0](https://github.com/lang315/camoufox/commit/b02a3e0019178676fc8d442adc9910c83db04de3) and
+  [25c4bac](https://github.com/lang315/camoufox/commit/25c4bac978bd94f5543aa7f10df5efb2f48e5531).
+  ([10c8136](https://github.com/coffeegrind123/camoucore/commit/10c81369967b72b08a492b2d79ef49381bc7ae21),
+  [9175b3a](https://github.com/coffeegrind123/camoucore/commit/9175b3aa2b41d94af9a6291b9b1707d16e7f9340))
 - **The claimed OS's WebGPU surface, with or without an adapter.** Firefox
   exposes `GPUDevice.importExternalTexture` on Windows and macOS and
   `navigator.gpu` in service workers wherever WebGPU is on; both were set only
