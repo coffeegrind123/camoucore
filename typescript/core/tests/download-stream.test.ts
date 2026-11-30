@@ -59,9 +59,29 @@ it("a network failure names the URL and its cause", async () => {
 	const { port } = server.address() as net.AddressInfo;
 	await new Promise((resolve) => server.close(resolve));
 	const url = `http://127.0.0.1:${port}/geoip.zip`;
-	await expect(webdl(url, "x", false)).rejects.toThrow(
-		`Could not download ${url}: fetch failed (ECONNREFUSED`,
-	);
+	// Each refused attempt is real I/O; only the retry sleeps (75 s in all)
+	// are faked, and advanced while the attempts fail.
+	vi.useFakeTimers({ toFake: ["setTimeout"] });
+	try {
+		let message: string | undefined;
+		webdl(url, "x", false).then(
+			() => {
+				message = "resolved";
+			},
+			(error: Error) => {
+				message = error.message;
+			},
+		);
+		for (let i = 0; i < 200 && message === undefined; i++) {
+			await new Promise((resolve) => setImmediate(resolve));
+			await vi.advanceTimersByTimeAsync(40_000);
+		}
+		expect(message).toContain(
+			`Could not download ${url}: fetch failed (ECONNREFUSED`,
+		);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 describe("webdl network failures", () => {
