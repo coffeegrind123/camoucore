@@ -11,6 +11,7 @@ WebGPU hands the page the host's adapter, so the identity gets it only when it
 claims the host's GPU.
 """
 
+import itertools
 import json
 import os
 import re
@@ -138,6 +139,9 @@ def host_gpu(
 
 
 _PROBED: Dict[Tuple[Any, ...], Optional[Gpu]] = {}
+# Numbers each probe's own DEBUG_FILE, so a second probe in one process
+# (raw and sanitized) does not truncate the first one's log.
+_PROBE_LOGS = itertools.count(1)
 
 
 def _host_gpu(
@@ -166,6 +170,12 @@ def _probe_host_gpu(
     # PYTHONPATH names the directory holding camoucore when it is installed
     # there; an editable install maps it in the child's interpreter as here.
     child_env = dict(os.environ)
+    # The child's Playwright driver opens DEBUG_FILE for writing as the
+    # caller's driver already did, so in one file they write over each other's
+    # lines. The probe logs to its own file beside the caller's.
+    if child_env.get('DEBUG_FILE'):
+        log = Path(child_env['DEBUG_FILE'])
+        child_env['DEBUG_FILE'] = str(log.with_name(f'{log.stem}.host-gpu-probe-{next(_PROBE_LOGS)}{log.suffix}'))
     holder = Path(__file__).resolve().parents[2]
     if (holder / 'camoucore').is_dir():
         child_env['PYTHONPATH'] = os.pathsep.join(filter(None, (str(holder), child_env.get('PYTHONPATH'))))

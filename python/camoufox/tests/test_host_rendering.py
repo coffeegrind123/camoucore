@@ -330,6 +330,31 @@ def process_is_running(pid):
     return True
 
 
+def test_the_probe_logs_beside_the_callers_debug_file(tmp_path, monkeypatch):
+    """The probe starts a Playwright driver of its own, in a child process
+    that inherits the caller's environment. Playwright's DEBUG_FILE is opened
+    for writing by each driver that reads it, so with the caller's file the two
+    drivers wrote over each other's lines in one log. The probe gets its own
+    file beside it; the caller's is left to the caller's driver."""
+    session_log = tmp_path / "session.log"
+    monkeypatch.setenv("DEBUG", "pw:browser")
+    monkeypatch.setenv("DEBUG_FILE", str(session_log))
+    monkeypatch.setattr(host_rendering, "_PROBED", {})
+    seen = {}
+
+    def popen(args, env=None, **kwargs):
+        seen.update(env)
+        raise OSError("no browser here")
+
+    monkeypatch.setattr(host_rendering.subprocess, "Popen", popen)
+    with pytest.raises(OSError):
+        host_gpu("/bin/camoufox", True, {}, {})
+    assert seen["DEBUG_FILE"] != str(session_log)
+    assert os.path.dirname(seen["DEBUG_FILE"]) == str(tmp_path)
+    assert seen["DEBUG"] == "pw:browser"
+    assert os.environ["DEBUG_FILE"] == str(session_log), "the caller's own environment is untouched"
+
+
 def test_the_host_gpu_probe_reports_why_the_browser_did_not_start(monkeypatch):
     monkeypatch.setattr(host_rendering, "_PROBED", {})
     failed = r"(?s)Host GPU probe failed while launching /nonexistent/firefox.*Failed to launch"
