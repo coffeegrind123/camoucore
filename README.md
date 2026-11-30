@@ -232,6 +232,12 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **The claimed OS's WebGPU surface, with or without an adapter.** Firefox
+  exposes `GPUDevice.importExternalTexture` on Windows and macOS and
+  `navigator.gpu` in service workers wherever WebGPU is on; both were set only
+  for a passed-through adapter, so a Windows identity on a Linux host lacked a
+  method stock Windows Firefox has.
+  ([c67f3a7](https://github.com/coffeegrind123/camoucore/commit/c67f3a71465defda65ebcb79a5f798a2926279cb))
 - **A drawn context is repaired like a launch.** A context drew its own GPU
   but skipped the whole-identity repairs `launch_options()` applies, so an Apple
   Silicon context reported colorDepth 24 where a relaunch reports 30. Ported

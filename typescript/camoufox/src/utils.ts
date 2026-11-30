@@ -3818,10 +3818,9 @@ async function buildLaunchOptions({
 		Boolean(gpu_passthrough),
 	);
 	// A passed-through adapter reports the limits of the host's wgpu backend,
-	// not of D3D12 on the Windows Firefox the identity claims, and a release
-	// build off Windows leaves out GPUExternalTexture and navigator.gpu in
-	// service workers, which Windows ships on (StaticPrefList.yaml). Only the
-	// camoufox-free browser reads webGpu:limits (webgpu-limits-spoofing.patch).
+	// not of D3D12 on the Windows Firefox the identity claims (setWebgpu sets
+	// the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+	// browser reads webGpu:limits (webgpu-limits-spoofing.patch).
 	if (
 		gpu_passthrough &&
 		targetOs === "win" &&
@@ -3831,8 +3830,6 @@ async function buildLaunchOptions({
 		if (!("webGpu:limits" in config)) {
 			config["webGpu:limits"] = { ...WINDOWS_WEBGPU_LIMITS };
 		}
-		firefox_user_prefs["dom.webgpu.external-texture.enabled"] ??= true;
-		firefox_user_prefs["dom.webgpu.service-workers.enabled"] ??= true;
 	}
 
 	// Cache previous pages, requests, etc (uses more memory)

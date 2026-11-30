@@ -353,6 +353,25 @@ describe.skipIf(!MODEL.ok)("WebGPU", () => {
 
 		expect(webgpu(options)).toEqual([exposed, exposed]);
 	});
+
+	it.each([
+		["windows", true],
+		["macos", true],
+		["linux", false],
+	])("external textures follow the claimed OS (%s)", async (os, enabled) => {
+		// GPUDevice.importExternalTexture exists where
+		// dom.webgpu.external-texture.enabled does: Firefox 159 defaults it on
+		// for Windows and macOS builds, off for Linux. On a Linux host a Windows
+		// identity lacked the method a stock Windows Firefox has.
+		onHost(HOST_GPU);
+		const { options } = await launch({ os });
+		const prefs = options.firefoxUserPrefs;
+
+		expect(prefs["dom.webgpu.external-texture.enabled"]).toBe(enabled);
+		expect(prefs["dom.webgpu.service-workers.enabled"]).toBe(
+			Boolean(prefs["dom.webgpu.enabled"]),
+		);
+	});
 });
 
 it("the probe ignores what the launcher adds to the environment", async () => {
@@ -667,9 +686,13 @@ describe.skipIf(!MODEL.ok)("gpu_passthrough", () => {
 		expect(placeholder(options)).toBe(true);
 		expect(webgpu(options)).toEqual([true, true]);
 		expect("webGpu:limits" in config).toBe(false);
+		// The surface is the claimed OS's either way; only the adapter is blocked.
 		expect(
-			"dom.webgpu.external-texture.enabled" in options.firefoxUserPrefs,
-		).toBe(false);
+			options.firefoxUserPrefs["dom.webgpu.external-texture.enabled"],
+		).toBe(true);
+		expect(options.firefoxUserPrefs["dom.webgpu.service-workers.enabled"]).toBe(
+			true,
+		);
 		expect(probes).toEqual([]);
 	});
 
