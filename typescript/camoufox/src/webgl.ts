@@ -351,17 +351,17 @@ export function drawOsForCpu(cpuArch: string): string {
 		)
 			.filter(([, key]) =>
 				firefoxGpus(key).some(
-					([, r]) => !isSoftwareRenderer(r) && gpuFitsCpu(r, key, cpuArch, null),
+					([, r]) =>
+						!isSoftwareRenderer(r) && gpuFitsCpu(r, key, cpuArch, null),
 				),
 			)
 			.map(([name]) => name),
 	);
 	return String(
-		generate({
-			browser: "Firefox",
-			target: "os",
-			os: (v: unknown) => fits.has(String(v)),
-		}),
+		generate(
+			{ browser: "Firefox", os: (v: unknown) => fits.has(String(v)) },
+			{ target: "os" },
+		),
 	).toLowerCase();
 }
 

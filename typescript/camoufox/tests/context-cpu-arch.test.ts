@@ -19,7 +19,7 @@ const archOf = (script: string, targetOs: string) =>
 	"x86";
 
 const osOf = (script: string) =>
-	({ Win32: "win", MacIntel: "mac" } as Record<string, string>)[
+	(({ Win32: "win", MacIntel: "mac" }) as Record<string, string>)[
 		/setNavigatorPlatform\("([^"]+)"\)/.exec(script)?.[1] ?? ""
 	] ?? "lin";
 

@@ -2704,7 +2704,8 @@ export function generateFingerprint({
 	if (machineScreen) {
 		conditions.screen = machineScreen;
 		const bound = screenConditions.screen;
-		if (bound) screenConditions = { screen: (s) => machineScreen(s) && bound(s) };
+		if (bound)
+			screenConditions = { screen: (s) => machineScreen(s) && bound(s) };
 	}
 	let fingerprint: Record<string, any>;
 	try {
