@@ -26,7 +26,12 @@ import {
 	verifyLocale,
 } from "../../core/src/locales.js";
 import * as coherence from "./coherence.js";
-import { coresFitCpu, hardwareCpu, intelMacCores } from "./coherence.js";
+import {
+	coresFitCpu,
+	hardwareCpu,
+	intelMacConditions,
+	intelMacCores,
+} from "./coherence.js";
 import { LAUNCHER_CONSTANTS, LOCAL_DATA, loadDataFile } from "./paths.js";
 import {
 	comparePyStr,
@@ -43,7 +48,12 @@ import {
 	ValueError,
 } from "./pycompat.js";
 import { FallbackWarning, loadWarnings, warn } from "./warnings.js";
-import { sampleWebglForScreen, type TargetOS, webglForGpu } from "./webgl.js";
+import {
+	drawOsForCpu,
+	sampleWebglForScreen,
+	type TargetOS,
+	webglForGpu,
+} from "./webgl.js";
 
 export type { TargetOS } from "./webgl.js";
 
@@ -1589,17 +1599,29 @@ export const X86_INTEL_SHARE: number = LAUNCHER_CONSTANTS.x86IntelShare;
  * manufacturer unset: every ARM64 CPU computes alike. Run after the GPU and
  * navigator.hardwareConcurrency are final. Keys the caller set are kept.
  */
+/** The CPU architecture the identity claims: its cpu:arch, else the one its GPU or core count implies, else x86. */
+export function claimedCpuArch(config: Config, targetOs: string): string {
+	return (
+		(pyTruthy(config["cpu:arch"]) ? config["cpu:arch"] : null) ||
+		hardwareCpu(config, targetOs)[0] ||
+		"x86"
+	);
+}
+
+function cpuMismatch(cpuArch: string, why: string): ValueError {
+	return new ValueError(
+		`This browser computes as an ${cpuArch} CPU (its launch's general.cpu_identity), so its contexts ` +
+			`must claim one, and ${why}. Launch a separate browser for an identity with another CPU.`,
+	);
+}
+
 export function setCpuDefault(
 	config: Config,
 	targetOs: string,
 	salt: number | bigint = 0,
 ): void {
-	let [arch, maker]: [string | null, string | null] = hardwareCpu(
-		config,
-		targetOs,
-	);
-	arch =
-		(pyTruthy(config["cpu:arch"]) ? config["cpu:arch"] : null) || arch || "x86";
+	let maker: string | null = hardwareCpu(config, targetOs)[1];
+	const arch = claimedCpuArch(config, targetOs);
 	if (!("cpu:arch" in config)) config["cpu:arch"] = arch;
 	if ("cpu:manufacturer" in config || arch !== config["cpu:arch"]) return;
 	if (!maker && arch === "x86") {
@@ -2099,6 +2121,11 @@ export function targetOsFromPlatform(plat: string): SupportedOS {
  * @param launch_cores The launch's navigator.hardwareConcurrency (launchCores
  *   in utils). A page can count the cores with workers whatever the context
  *   claims (fixHardwareConcurrency), so a context reports the launch's.
+ * @param cpu_arch The CPU architecture the browser computes as
+ *   (utils.launchCpuArch): general.cpu_identity is a launch pref, so every
+ *   context's canvas, audio, Opus, wasm and NaNs are that CPU's. A drawn OS and
+ *   GPU are ones it runs; an identity that claims another throws ValueError.
+ *   null: the host's.
  */
 export function generateContextFingerprint({
 	preset,
@@ -2111,6 +2138,7 @@ export function generateContextFingerprint({
 	webgl_config,
 	screen_bound,
 	launch_cores,
+	cpu_arch,
 }: {
 	preset?: Preset | null;
 	os?: string | readonly string[] | null;
@@ -2122,6 +2150,7 @@ export function generateContextFingerprint({
 	webgl_config?: [string, string] | null;
 	screen_bound?: Screen | null;
 	launch_cores?: number | null;
+	cpu_arch?: string | null;
 } = {}): ContextFingerprint {
 	// Only a real count counts: a missing value leaves the draw.
 	const launchCores =
@@ -2174,9 +2203,13 @@ export function generateContextFingerprint({
 			Object.assign(config, webglFp);
 		}
 	} else {
+		if (!os && cpu_arch) os = drawOsForCpu(cpu_arch);
+		// An x86 Mac is an Intel Mac: a screen and cores one has, so its GPU fits.
+		const intelMac = cpu_arch === "x86" && os === "macos";
 		const fp = generateFingerprint({
 			os: os ?? undefined,
 			screen: screen_bound ?? undefined,
+			machine: intelMac ? intelMacConditions() : null,
 		});
 		config = fromFpgen(fp, ff_version);
 		// fpgen's Linux pool now and then pairs the Linux UA with a Windows
@@ -2242,13 +2275,23 @@ export function generateContextFingerprint({
 			// geometry, then keep the GPU consistent with the resulting screen.
 			raiseScreenToModernFloor(config);
 			if (!webgl_config) {
-				const webglFp = sampleWebglForScreen(
-					targetOsFor(config),
-					config["screen.width"],
-					config["screen.height"],
-					undefined,
-					config["navigator.hardwareConcurrency"],
-				);
+				let webglFp: ReturnType<typeof sampleWebglForScreen>;
+				try {
+					webglFp = sampleWebglForScreen(
+						targetOsFor(config),
+						config["screen.width"],
+						config["screen.height"],
+						undefined,
+						config["navigator.hardwareConcurrency"],
+						cpu_arch ? { "cpu:arch": cpu_arch } : null,
+					);
+				} catch (e) {
+					if (!cpu_arch || !isPyError(e, "ValueError")) throw e;
+					throw cpuMismatch(
+						cpu_arch,
+						`no ${targetOsFor(config)} GPU fpgen recorded can stand beside it (${(e as Error).message})`,
+					);
+				}
 				delete webglFp.webGl2Enabled;
 				Object.assign(config, webglFp);
 			}
@@ -2286,6 +2329,12 @@ export function generateContextFingerprint({
 			...resolvedPreset,
 			webgl: { ...resolvedPreset.webgl, ...webgl },
 		};
+	}
+
+	if (cpu_arch) {
+		const claimed = claimedCpuArch(config, targetOsFor(config));
+		if (claimed !== cpu_arch)
+			throw cpuMismatch(cpu_arch, `this identity claims an ${claimed} CPU`);
 	}
 
 	// The whole-identity repairs launchOptions applies (coherence.apply), once
@@ -2605,6 +2654,11 @@ export interface GenerateFingerprintOptions {
 	screen?: Screen | null;
 	/** Camoufox OS name(s): 'linux', 'macos', 'windows' (or lin/mac/win). */
 	os?: string | readonly string[] | null;
+	/**
+	 * fpgen conditions a machine imposes (coherence.intelMacConditions); its
+	 * screen predicate holds together with the bound's.
+	 */
+	machine?: Record<string, (value: any) => boolean> | null;
 	/** Any other fpgen conditions. */
 	[condition: string]: any;
 }
@@ -2621,6 +2675,7 @@ export function generateFingerprint({
 	window,
 	screen,
 	os,
+	machine,
 	...conditions
 }: GenerateFingerprintOptions = {}): Record<string, any> {
 	if (os?.length) {
@@ -2638,7 +2693,19 @@ export function generateFingerprint({
 				? resolved[0]
 				: (v: unknown) => allowed.has(String(v).toLowerCase());
 	}
-	const screenConditions = screen ? screen.asConditions() : {};
+	let screenConditions: Record<string, (value: any) => boolean> = screen
+		? screen.asConditions()
+		: {};
+	// `machine`: fpgen conditions a machine imposes. Its screen predicate joins
+	// the bound's (one predicate per node, see Screen.asConditions) and, unlike
+	// the bound, is never dropped.
+	const { screen: machineScreen, ...machineRest } = machine ?? {};
+	Object.assign(conditions, machineRest);
+	if (machineScreen) {
+		conditions.screen = machineScreen;
+		const bound = screenConditions.screen;
+		if (bound) screenConditions = { screen: (s) => machineScreen(s) && bound(s) };
+	}
 	let fingerprint: Record<string, any>;
 	try {
 		fingerprint = generate({

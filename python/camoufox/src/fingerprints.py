@@ -2315,19 +2315,19 @@ def generate_fingerprint(
         allowed = {name.casefold() for name in resolved}
         conditions['os'] = resolved[0] if len(resolved) == 1 else (lambda v: str(v).casefold() in allowed)
     screen_conditions = screen.as_conditions() if screen is not None else {}
-    # `machine`: fpgen conditions a machine imposes (coherence.intel_mac_conditions),
-    # whose screen predicate must hold beside the bound's: one predicate per node
-    # (see Screen.as_conditions).
-    for key, test in (machine or {}).items():
-        if key == 'screen' and 'screen' in screen_conditions:
-            bound = screen_conditions['screen']
-            screen_conditions['screen'] = lambda s, test=test, bound=bound: test(s) and bound(s)
-        elif key == 'screen':
-            screen_conditions['screen'] = test
-        else:
-            conditions[key] = test
+    # `machine`: fpgen conditions a machine imposes (coherence.intel_mac_conditions).
+    # Its screen predicate joins the bound's (one predicate per node, see
+    # Screen.as_conditions) and, unlike the bound, is never dropped.
+    machine = dict(machine or {})
+    machine_screen = machine.pop('screen', None)
+    conditions.update(machine)
+    if machine_screen is not None:
+        conditions['screen'] = machine_screen
+        bound = screen_conditions.get('screen')
+        if bound is not None:
+            screen_conditions = {'screen': lambda s: machine_screen(s) and bound(s)}
     try:
-        fingerprint = _generator().generate(browser='Firefox', **conditions, **screen_conditions)
+        fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
     except Exception as exc:  # fpgen.exceptions.InvalidConstraints
         if not screen_conditions or type(exc).__name__ != 'InvalidConstraints':
             raise

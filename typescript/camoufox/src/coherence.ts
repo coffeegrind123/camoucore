@@ -188,6 +188,18 @@ function intelMacMisfit(
 }
 
 /**
+ * fpgen conditions for a Mac with an Intel CPU: a screen and core count some
+ * Intel Mac has, so an Intel Mac GPU can be drawn beside them.
+ */
+export function intelMacConditions(): Record<string, (value: any) => boolean> {
+	return {
+		screen: (s) => !APPLE_SILICON_PANELS.has(`${s?.width}x${s?.height}`),
+		"navigator.hardwareConcurrency": (cores) =>
+			INTEL_MAC_DGPU_CORES.has(Number(cores)),
+	};
+}
+
+/**
  * Why no machine with this GPU's CPU vendor reports this core count. An AMD
  * iGPU means an AMD CPU, and fpgen records none of them at a count only
  * Intel's hybrids report (INTEL_ONLY_CORE_COUNTS).
