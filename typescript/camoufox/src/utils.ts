@@ -1552,6 +1552,18 @@ const WINDOW_DIM_KEYS = [
  * process has one core count, which a page measures with workers whatever a
  * context claims (fixHardwareConcurrency), so NewContext reports it too.
  */
+/**
+ * The CPU architecture a browser launched with these options computes as, from
+ * its general.cpu_identity, or null when it computes as the host (0).
+ */
+export function launchCpuArch(fromOptions: Record<string, any>): string | null {
+	const pref = fromOptions.firefoxUserPrefs?.["general.cpu_identity"];
+	if (!pref) return null;
+	const table: Record<string, number> = LAUNCHER_CONSTANTS.cpuIdentityPref;
+	const key = Object.keys(table).find((k) => table[k] === pref);
+	return key ? key.split("/")[0] : null;
+}
+
 export function launchCores(fromOptions: Record<string, any>): number | null {
 	const blob = camouConfigBlob(fromOptions);
 	let config: unknown;

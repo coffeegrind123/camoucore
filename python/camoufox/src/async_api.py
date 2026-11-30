@@ -29,6 +29,7 @@ from .utils import (
     hand_over_context_geometry,
     host_identity,
     launch_cores,
+    launch_cpu_arch,
     launch_geometry,
     launch_options,
     launch_os,
@@ -245,6 +246,7 @@ async def _launch(
     )
     browser._camoufox_host_identity = identity
     browser._camoufox_launch_cores = launch_cores(from_options)
+    browser._camoufox_cpu_arch = launch_cpu_arch(from_options)
     browser._camoufox_passthrough = passthrough
     return await async_attach_vd(browser, virtual_display)
 
@@ -318,6 +320,7 @@ async def AsyncNewContext(
         lambda: generate_context_fingerprint(
             preset=preset, os=draw_os, ff_version=ff_version, webrtc_ip=webrtc_ip, webgl_config=webgl_config,
             screen_bound=screen_bound, launch_cores=getattr(browser, '_camoufox_launch_cores', None),
+            cpu_arch=vars(browser).get('_camoufox_cpu_arch'),
             locale=context_kwargs.get('locale'),
         ),
     )

@@ -48,6 +48,7 @@ import {
 	hostIdentity,
 	type LaunchOptions,
 	launchCores,
+	launchCpuArch,
 	launchGeometry,
 	launchOptions,
 	launchOs,
@@ -249,6 +250,7 @@ async function launchWith(
 	attachDriverDefaults(browser);
 	(browser as any)._camoufoxHostIdentity = identity;
 	(browser as any)._camoufoxLaunchCores = launchCores(fromOptions);
+	(browser as any)._camoufoxCpuArch = launchCpuArch(fromOptions);
 	return attachVirtualDisplay(browser, virtualDisplay);
 }
 
@@ -355,6 +357,9 @@ export async function NewContext(
 		webgl_config: webglConfig,
 		screen_bound: screenBound,
 		launch_cores: (browser as any)._camoufoxLaunchCores,
+		cpu_arch: Object.hasOwn(browser, "_camoufoxCpuArch")
+			? (browser as any)._camoufoxCpuArch
+			: null,
 		locale: contextOptions.locale,
 	});
 
