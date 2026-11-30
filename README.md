@@ -230,6 +230,15 @@ with its commits; anything not listed is upstream's.
   found). ([bddb3b9](https://github.com/coffeegrind123/camoucore/commit/bddb3b9d90443c5568628e1e39cd1d52e9ef1573); from
   [6d6892e](https://github.com/coffeegrind123/camoufox-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
 
+### Other launcher fixes
+
+- **The host GPU probe keeps out of the caller's debug log.** The probe's
+  child interpreter inherited Playwright's `DEBUG_FILE`, and each driver opens
+  that file for writing, so the probe browser's lines overwrote the caller's.
+  The probe now logs to a numbered file beside it
+  (`<stem>.host-gpu-probe-N<suffix>`).
+  ([617cc26](https://github.com/coffeegrind123/camoucore/commit/617cc261587f1423878ae26329f28efbc11a5993))
+
 ### Build, releases and defaults
 
 - **No releases from this fork's workflow.** The release workflow is disabled
