@@ -10,6 +10,7 @@ from random import Random, choice, randrange
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from ._warnings import WARNINGS_DATA, FallbackWarning, _warn_from_caller
+from . import coherence
 from .coherence import hardware_cpu, intel_mac_cores
 from camoucore.ip import valid_ipv4, validate_ip
 from .pkgman import LAUNCHER_CONSTANTS, load_yaml
@@ -1850,6 +1851,9 @@ def generate_context_fingerprint(
         named = OS_KEYS.get(os) if isinstance(os, str) else None
         return named or OS_KEYS[platform_to_os(current.get('navigator.platform', ''))]
 
+    # A recorded preset is a real machine: only a drawn identity is repaired.
+    drawn = preset is None
+
     if preset is not None:
         # Use real fingerprint preset
         config = from_preset(preset, ff_version)
@@ -1962,6 +1966,24 @@ def generate_context_fingerprint(
         preset = {
             **preset,
             'webgl': {**preset.get('webgl', {}), **webgl},
+        }
+
+    # The whole-identity repairs launch_options() applies (coherence.apply),
+    # once the GPU is final, so a drawn context reports what a relaunch with
+    # its identity does: an Apple Silicon context drew colorDepth 24 where a
+    # relaunch reports 30. The launch's cores still win, since a page counts
+    # them with workers whatever the context claims.
+    if drawn:
+        coherence.apply(config, _target_os(config))
+        if launch_cores:
+            config['navigator.hardwareConcurrency'] = launch_cores
+        # The init script reads these two records, not config.
+        nav = {**nav, 'hardwareConcurrency': config.get('navigator.hardwareConcurrency')}
+        screen = {
+            **screen,
+            'width': config.get('screen.width'),
+            'height': config.get('screen.height'),
+            'colorDepth': config.get('screen.colorDepth'),
         }
 
     # Inject explicit timezone/locale into config (takes priority over preset)

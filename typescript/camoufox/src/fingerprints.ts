@@ -25,6 +25,7 @@ import {
 	normalizeLocale,
 	verifyLocale,
 } from "../../core/src/locales.js";
+import * as coherence from "./coherence.js";
 import { hardwareCpu, intelMacCores } from "./coherence.js";
 import { LAUNCHER_CONSTANTS, LOCAL_DATA, loadDataFile } from "./paths.js";
 import {
@@ -2104,6 +2105,9 @@ export function generateContextFingerprint({
 			targetOsFromPlatform(pyStr(get(current, "navigator.platform", "")))
 		];
 
+	// A recorded preset is a real machine: only a drawn identity is repaired.
+	const drawn = isNone(preset);
+
 	if (!isNone(preset)) {
 		const p = preset as Preset;
 		config = fromPreset(p, ff_version);
@@ -2245,6 +2249,27 @@ export function generateContextFingerprint({
 		resolvedPreset = {
 			...resolvedPreset,
 			webgl: { ...resolvedPreset.webgl, ...webgl },
+		};
+	}
+
+	// The whole-identity repairs launchOptions applies (coherence.apply), once
+	// the GPU is final, so a drawn context reports what a relaunch with its
+	// identity does: an Apple Silicon context drew colorDepth 24 where a
+	// relaunch reports 30. The launch's cores still win, since a page counts
+	// them with workers whatever the context claims.
+	if (drawn) {
+		coherence.apply(config, targetOsFor(config));
+		if (launchCores) config["navigator.hardwareConcurrency"] = launchCores;
+		// The init script reads these two records, not config.
+		nav = {
+			...nav,
+			hardwareConcurrency: config["navigator.hardwareConcurrency"],
+		};
+		screen = {
+			...screen,
+			width: config["screen.width"],
+			height: config["screen.height"],
+			colorDepth: config["screen.colorDepth"],
 		};
 	}
 
