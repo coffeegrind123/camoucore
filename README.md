@@ -232,6 +232,12 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **The claimed OS's WebGPU surface, with or without an adapter.** Firefox
+  exposes `GPUDevice.importExternalTexture` on Windows and macOS and
+  `navigator.gpu` in service workers wherever WebGPU is on; both were set only
+  for a passed-through adapter, so a Windows identity on a Linux host lacked a
+  method stock Windows Firefox has.
+  ([c67f3a7](https://github.com/coffeegrind123/camoucore/commit/c67f3a71465defda65ebcb79a5f798a2926279cb))
 - **The host GPU probe keeps out of the caller's debug log.** The probe's
   child interpreter inherited Playwright's `DEBUG_FILE`, and each driver opens
   that file for writing, so the probe browser's lines overwrote the caller's.
