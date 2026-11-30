@@ -109,6 +109,20 @@ export function setWebgpu(
 		prefs["dom.webgpu.enabled"] =
 			targetOs === "win" || (targetOs === "mac" && gpu[0] === "Apple");
 	}
+	// The rest of the surface as the claimed OS's build has it, whichever host
+	// runs the browser and whether or not an adapter is passed through: Firefox
+	// 159 exposes navigator.gpu in service workers wherever WebGPU is on, and
+	// GPUDevice.importExternalTexture on Windows and macOS only
+	// (StaticPrefList.yaml). Off Windows a Windows identity lacked both.
+	if (!("dom.webgpu.service-workers.enabled" in prefs)) {
+		prefs["dom.webgpu.service-workers.enabled"] = Boolean(
+			prefs["dom.webgpu.enabled"],
+		);
+	}
+	if (!("dom.webgpu.external-texture.enabled" in prefs)) {
+		prefs["dom.webgpu.external-texture.enabled"] =
+			targetOs === "win" || targetOs === "mac";
+	}
 	if (prefs["dom.webgpu.enabled"] && !(WEBGPU_BLOCKLIST_PREF in prefs)) {
 		const ownAdapter =
 			gpuPassthrough ||
