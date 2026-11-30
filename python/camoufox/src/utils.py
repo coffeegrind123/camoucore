@@ -36,7 +36,7 @@ from .exceptions import (
     UnknownIPLocation,
     UnknownProperty,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, core_count_note, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
@@ -3102,7 +3102,9 @@ def launch_options(
     # caller named that the GPU contradicts (a preset's, webgl_config's, the
     # host's) is no machine at all.
     if cpu is not None:
-        _conflict = coherence.cpu_conflict(config, target_os)
+        _conflict = coherence.cpu_conflict(
+            config, target_os, core_count_note(_user_set_navigator, bool(pin_cpu_cores))
+        )
         if _conflict:
             raise ValueError(f'cpu={cpu!r}: {_conflict}')
     set_cpu_default(config, target_os, _identity_salt)
