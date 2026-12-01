@@ -2256,7 +2256,11 @@ def launch_options(
             a page timing N parallel workers then measures the number it was
             told. OFF by default -- it costs real CPU and serializes concurrent
             launches. Without it the host's own (snapped) count is reported,
-            which is equally coherent, just less diverse.
+            which is equally coherent, just less diverse. The snap can land
+            below the host's count (24 cores report 16): the browser is still
+            pinned to the reported count then, with or without this option,
+            since unpinned a page would measure more cores than it is told
+            (daijro/camoufox#1084).
         display_profile (Optional[Union[bytes, str, Path, bool]]):
             The display's ICC colour profile, which ICC-tagged images are converted to
             (a page reads it from their decoded pixels): ICC bytes or a path, e.g. one
