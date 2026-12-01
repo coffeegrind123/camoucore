@@ -142,7 +142,8 @@ with its commits; anything not listed is upstream's.
   caller names (`cpu=`, or `cpu:arch` / `cpu:manufacturer` in config) always
   gets the emulation, and `cpuIdentityArmWhenDrawn` in
   `launcher-constants.json` forces it on any build.
-  ([5d0a688](https://github.com/coffeegrind123/camoucore/commit/5d0a68842104d6ae341b678e50ac721961c6f77a); from
+  ([5d0a688](https://github.com/coffeegrind123/camoucore/commit/5d0a68842104d6ae341b678e50ac721961c6f77a),
+  [cb47f2b](https://github.com/coffeegrind123/camoucore/commit/cb47f2b0347a184a2122bf97401bcf9642e24369); from
   [c072827](https://github.com/coffeegrind123/camoufox-free/commit/c0728275f5bee2bc7a16c71d0a810ebb3cb114c1))
 - **One GPU per launch and per context.** An explicit `webgl_config` beside a
   preset kept the preset's vendor and renderer over the other GPU's measured
