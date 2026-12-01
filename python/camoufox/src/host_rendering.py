@@ -75,6 +75,14 @@ Gpu = Tuple[str, str]
 # GL initialization inside getContext() forever, which used to block every launch.
 HOST_GPU_PROBE_TIMEOUT_S = 30.0
 
+# The probe's browser claims Windows: camoufox-free exposes
+# WEBGL_provoking_vertex under a Windows or macOS identity wherever the GL backs
+# it (webgl-validate-claimed-limits.patch), and every recorded Windows and macOS
+# device lists it, so the reading has to show whether this host can. Only the
+# platform is claimed: no WebGL tables, so no limit is clamped, and the GPU and
+# limits read are the host's. A Linux identity never lists the extension.
+PROBE_IDENTITY = {'CAMOU_CONFIG_1': '{"navigator.platform": "Win32"}'}
+
 # Reads the GPU, and per context the limits webgl.HOST_LIMITS lists and the
 # extensions, into the page's own document as JSON. It runs as a page script:
 # ranges and viewport dims are typed arrays, which Juggler's isolated world
@@ -283,7 +291,7 @@ def _read_host(
         browser = playwright.firefox.launch(
             executable_path=executable_path,
             headless=headless,
-            env=env,
+            env={**env, **PROBE_IDENTITY},
             # The launch forces WebGL on, which can choose another device.
             firefox_user_prefs={**prefs, 'webgl.force-enabled': True},
         )

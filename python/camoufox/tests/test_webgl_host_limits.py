@@ -242,6 +242,36 @@ class TestProbe:
         assert host_rendering.host_webgl('/x/camoufox', True, {}, {}) == LLVMPIPE
         assert len(launches) == 1
 
+    def test_the_probe_launch_claims_windows(self, monkeypatch):
+        # So the reading shows the provoking vertex camoufox-free exposes to a
+        # Windows or macOS identity; no WebGL table, so no limit is clamped.
+        launched = {}
+
+        class Page:
+            def set_content(self, html): pass
+            def add_script_tag(self, content): pass
+            def evaluate(self, js): return json.dumps({'gpu': None, 'webgl': None})
+
+        class Browser:
+            def new_page(self): return Page()
+            def close(self): pass
+
+        class Firefox:
+            def launch(self, **kwargs):
+                launched.update(kwargs)
+                return Browser()
+
+        class Playwright:
+            firefox = Firefox()
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+
+        import playwright.sync_api
+        monkeypatch.setattr(playwright.sync_api, 'sync_playwright', lambda: Playwright())
+        host_rendering._read_host('/x/camoufox', True, {'DISPLAY': ':1'}, {})
+        assert launched['env'] == {'DISPLAY': ':1', 'CAMOU_CONFIG_1': '{"navigator.platform": "Win32"}'}
+        assert json.loads(launched['env']['CAMOU_CONFIG_1']) == {'navigator.platform': 'Win32'}
+
     def test_the_probe_reads_every_checked_limit(self):
         script = host_rendering.read_host_script()
         listed = json.loads(script.split('const pnames = ', 1)[1].split(';', 1)[0])
