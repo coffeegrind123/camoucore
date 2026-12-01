@@ -8,6 +8,7 @@ import { HIT_TEST_JS, SCROLL_PLAN_JS } from "@jwriter20/myuri";
 import { firefox } from "playwright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+	adaptPageFn,
 	attach as attachHumanize,
 	clock,
 	FRAME_ORIGIN,
@@ -19,6 +20,12 @@ import {
 import { myuri, raw } from "../src/humanize.js";
 
 const HIT_TEST = String(HIT_TEST_JS);
+// What myuri's host sends: its page functions with the realm guard (#1143).
+const HIT_TEST_ADAPTED = String(adaptPageFn(HIT_TEST_JS));
+const SCROLL_PLAN = [
+	String(SCROLL_PLAN_JS),
+	String(adaptPageFn(SCROLL_PLAN_JS)),
+];
 const BOX = { x: 40, y: 120, width: 200, height: 24 };
 
 /** A value as Playwright's protocol serializes it. */
@@ -63,13 +70,13 @@ function client({
 		if (method === "screenshot") return { binary: "" };
 		if (method !== "evaluateExpression") return {};
 		// The hit test answers null, or why a press would miss.
-		if (params.expression === HIT_TEST)
+		if ([HIT_TEST, HIT_TEST_ADAPTED].includes(params.expression))
 			return {
 				value: serialized(lands ? null : "<div> intercepts pointer events"),
 			};
 		// The field, in view in the top window.
 		if (params.expression === FRAME_ORIGIN) return { value: serialized(null) };
-		if (params.expression === String(SCROLL_PLAN_JS))
+		if (SCROLL_PLAN.includes(params.expression))
 			return {
 				value: serialized({
 					inView: true,
@@ -292,7 +299,7 @@ describe("myuri on the real client", () => {
 		await frame.click("#a");
 		expect(seen).toHaveLength(1);
 		expect(inBox(seen[0])).toBe(true);
-		expect(calls()).toContain(HIT_TEST);
+		expect(calls()).toContain(HIT_TEST_ADAPTED);
 		expect(input).toEqual([
 			["mouse.move", ...seen[0]],
 			["mouse.down"],

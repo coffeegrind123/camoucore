@@ -232,6 +232,13 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **A myuri click inside an offset iframe lands.** myuri's frame walk compared
+  windows in Juggler's isolated realm, where a frame's own window compares
+  unequal, so the frame's offset was added twice and the click missed silently
+  (0 of 3 on a test page; 3 of 3 with the fix). Ported from
+  [introvert/camoufox](https://github.com/introvert/camoufox/commit/ddf2c7d4dedf611829a4a9f7233d17858f4d457b)
+  (upstream [#1150](https://github.com/daijro/camoufox/pull/1150), open).
+  ([818157d](https://github.com/coffeegrind123/camoucore/commit/818157d5711b226c8546c56efdcec9f17c42ec15))
 - **A context claims the CPU its browser computes as.** `general.cpu_identity`
   is a launch pref, so every context's canvas, audio, Opus, wasm and NaNs are
   the launch's CPU's; a context drew its identity without regard to it. With a
