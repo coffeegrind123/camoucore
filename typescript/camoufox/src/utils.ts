@@ -453,6 +453,8 @@ export const utilsDeps = {
 	effectiveVersionMin,
 	resolvedPlaywrightVersionStr,
 	getPath,
+	armEmulationFast: (executablePath?: string | null): boolean =>
+		armEmulationFast(executablePath),
 	launchPath,
 	selectedLaunchPath,
 	identitySalt,
@@ -1194,22 +1196,50 @@ export function cpuIdentityPref(config: Record<string, any>): number {
 }
 
 /**
+ * True when the build says its ARM64 emulation runs near native speed:
+ * "armEmulation": "fast" in the capabilities.json it ships. A build without
+ * the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+ * slower than native on canvas blends.
+ */
+export function armEmulationFast(executablePath?: string | null): boolean {
+	const capFile = executablePath
+		? buildFile(executablePath, "capabilities.json")
+		: utilsDeps.getPath("capabilities.json");
+	let text: string;
+	try {
+		text = fs.readFileSync(capFile, "utf-8");
+	} catch (e: any) {
+		if (e?.code === "ENOENT") return false;
+		throw e;
+	}
+	const capabilities = JSON.parse(text);
+	return (
+		capabilities !== null &&
+		typeof capabilities === "object" &&
+		!Array.isArray(capabilities) &&
+		capabilities.armEmulation === "fast"
+	);
+}
+
+/**
  * general.cpu_identity the launcher sends by default.
  *
- * The ARM64 emulation computes ARM's bits but runs 6-87x slower than native
- * (canvas blends), which a page can time. Until it is fast, an ARM CPU the
- * launcher drew (every Apple-GPU Mac) computes as the host; one the caller
- * named still gets the emulation. cpuIdentityArmWhenDrawn turns it back on.
+ * An ARM CPU the launcher drew (every Apple-GPU Mac) gets the ARM64
+ * emulation when the build runs it fast (`armFast`, read only then), and
+ * otherwise computes as the host: a slow emulation is a timing tell, and
+ * computing as the host is the older mismatch. One the caller named always
+ * gets it; cpuIdentityArmWhenDrawn forces it for drawn ones on any build.
  */
 export function launchCpuIdentityPref(
 	config: Record<string, any>,
 	callerNamedCpu: boolean,
+	armFast: () => boolean = () => false,
 ): number {
 	const pref = cpuIdentityPref(config);
 	if (pref !== LAUNCHER_CONSTANTS.cpuIdentityPref.arm || callerNamedCpu) {
 		return pref;
 	}
-	return LAUNCHER_CONSTANTS.cpuIdentityArmWhenDrawn ? pref : 0;
+	return LAUNCHER_CONSTANTS.cpuIdentityArmWhenDrawn || armFast() ? pref : 0;
 }
 
 /**
@@ -3764,6 +3794,7 @@ async function buildLaunchOptions({
 		(cpu !== undefined && cpu !== null) ||
 			callerKeys.has("cpu:arch") ||
 			callerKeys.has("cpu:manufacturer"),
+		() => utilsDeps.armEmulationFast(executable_path),
 	);
 	if (cpuPref && !("general.cpu_identity" in firefox_user_prefs)) {
 		firefox_user_prefs["general.cpu_identity"] = cpuPref;

@@ -8,6 +8,10 @@
  * cpu-probe). The CPU is part of the identity: drawn once with it, consistent
  * with its GPU and OS, and sent to the browser as general.cpu_identity.
  */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as coherence from "../src/coherence.js";
 import {
@@ -18,6 +22,7 @@ import {
 import { LAUNCHER_CONSTANTS } from "../src/paths.js";
 import { ValueError } from "../src/pycompat.js";
 import {
+	armEmulationFast,
 	cpuIdentityPref,
 	launchCpuIdentityPref,
 	osForCpu,
@@ -373,14 +378,65 @@ describe("the pref", () => {
 		expect(cpuIdentityPref({})).toBe(0);
 	});
 
-	// The ARM64 emulation is 6-87x slower than native, a timing tell, so the
-	// launcher does not choose it on its own until it is fast.
+	// A build whose ARM64 emulation is fast says so; on any other the
+	// emulation runs 6-87x slower than native, a timing tell, and a drawn ARM
+	// CPU computes as the host.
 	const appleArm = { "cpu:arch": "arm", "cpu:manufacturer": "apple" };
 
-	it("a drawn ARM CPU computes as the host", () => {
+	it("a drawn ARM CPU computes as ARM on a fast build", () => {
 		expect(LAUNCHER_CONSTANTS.cpuIdentityArmWhenDrawn).toBe(false);
+		expect(launchCpuIdentityPref(appleArm, false, () => true)).toBe(3);
+		expect(launchCpuIdentityPref(appleArm, false, () => false)).toBe(0);
 		expect(launchCpuIdentityPref(appleArm, false)).toBe(0);
 		expect(launchCpuIdentityPref(appleArm, true)).toBe(3);
+	});
+
+	it("asks the build only about a drawn ARM CPU", () => {
+		const ask = () => {
+			throw new Error("asked the build about ARM for a non-ARM or named CPU");
+		};
+		expect(
+			launchCpuIdentityPref(
+				{ "cpu:arch": "x86", "cpu:manufacturer": "intel" },
+				false,
+				ask,
+			),
+		).toBe(1);
+		expect(launchCpuIdentityPref(appleArm, true, ask)).toBe(3);
+	});
+
+	const build = (capabilities: string | null) => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "camoufox-caps-"));
+		if (capabilities !== null) {
+			fs.writeFileSync(path.join(dir, "capabilities.json"), capabilities);
+		}
+		return path.join(dir, "camoufox-bin");
+	};
+
+	it("a build says its ARM emulation is fast", () => {
+		expect(armEmulationFast(build('{"armEmulation": "fast"}'))).toBe(true);
+	});
+
+	it.each([
+		null,
+		"{}",
+		'{"armEmulation": "slow"}',
+		"[]",
+	])("a build that does not say so is slow (%s)", (capabilities) => {
+		expect(armEmulationFast(build(capabilities))).toBe(false);
+	});
+
+	it("a macOS app bundle says so from Resources", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "camoufox-caps-"));
+		const macos = path.join(dir, "Camoufox.app", "Contents", "MacOS");
+		const resources = path.join(dir, "Camoufox.app", "Contents", "Resources");
+		fs.mkdirSync(macos, { recursive: true });
+		fs.mkdirSync(resources, { recursive: true });
+		fs.writeFileSync(
+			path.join(resources, "capabilities.json"),
+			'{"armEmulation": "fast"}',
+		);
+		expect(armEmulationFast(path.join(macos, "camoufox"))).toBe(true);
 	});
 
 	it("a drawn x86 vendor is still sent", () => {

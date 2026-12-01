@@ -828,18 +828,37 @@ def launch_cpu_arch(from_options: Dict[str, Any]) -> Optional[str]:
     )
 
 
-def launch_cpu_identity_pref(config: Dict[str, Any], caller_named_cpu: bool) -> int:
+def arm_emulation_fast(path: Optional[Path] = None) -> bool:
+    """True when the build says its ARM64 emulation runs near native speed:
+    "armEmulation": "fast" in the capabilities.json it ships. A build without
+    the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+    slower than native on canvas blends."""
+    cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
+    try:
+        with open(cap_file, 'rb') as f:
+            capabilities = orjson.loads(f.read())
+    except FileNotFoundError:
+        return False
+    return isinstance(capabilities, dict) and capabilities.get('armEmulation') == 'fast'
+
+
+def launch_cpu_identity_pref(
+    config: Dict[str, Any],
+    caller_named_cpu: bool,
+    arm_fast: Callable[[], bool] = lambda: False,
+) -> int:
     """general.cpu_identity the launcher sends by default.
 
-    The ARM64 emulation computes ARM's bits but runs 6-87x slower than native
-    (canvas blends), which a page can time. Until it is fast, an ARM CPU the
-    launcher drew (every Apple-GPU Mac) computes as the host; one the caller
-    named still gets the emulation. cpuIdentityArmWhenDrawn turns it back on.
+    An ARM CPU the launcher drew (every Apple-GPU Mac) gets the ARM64
+    emulation when the build runs it fast (`arm_fast`, read only then), and
+    otherwise computes as the host: a slow emulation is a timing tell, and
+    computing as the host is the older mismatch. One the caller named always
+    gets it; cpuIdentityArmWhenDrawn forces it for drawn ones on any build.
     """
     pref = cpu_identity_pref(config)
     if pref != LAUNCHER_CONSTANTS['cpuIdentityPref']['arm'] or caller_named_cpu:
         return pref
-    return pref if LAUNCHER_CONSTANTS['cpuIdentityArmWhenDrawn'] else 0
+    return pref if LAUNCHER_CONSTANTS['cpuIdentityArmWhenDrawn'] or arm_fast() else 0
 
 
 def vpx_realtime_only(config: Dict[str, Any], target_os: str) -> bool:
@@ -3135,7 +3154,10 @@ def launch_options(
     # CPU does (cpu-identity.patch). A build without the patch ignores the pref
     # and computes as the host does.
     _cpu_pref = launch_cpu_identity_pref(
-        config, cpu is not None or bool({'cpu:arch', 'cpu:manufacturer'} & _caller_keys))
+        config,
+        cpu is not None or bool({'cpu:arch', 'cpu:manufacturer'} & _caller_keys),
+        lambda: arm_emulation_fast(executable_path),
+    )
     if _cpu_pref:
         firefox_user_prefs.setdefault('general.cpu_identity', _cpu_pref)
     if vpx_realtime_only(config, target_os):
