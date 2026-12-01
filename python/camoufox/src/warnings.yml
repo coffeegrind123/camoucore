@@ -84,6 +84,17 @@ viewport_window_clamped: >-
 block_webgl: >-
     Disabling WebGL is not recommended. Many WAFs will check if WebGL is enabled.
 
+cpu_pin_failed: >-
+    The browser could not be pinned to {cores} cores, so it runs on every core of
+    this machine while navigator.hardwareConcurrency reports {cores}: a page timing
+    parallel workers measures more cores than the browser claims.
+
+webgl_host_limits: >-
+    This machine's WebGL honours none of the recorded devices the identity's GPU could
+    claim, so it claims limits or extensions the host refuses: {refused}. The getters
+    report the claimed values, but a page allocating, linking or drawing at one fails
+    here where the claimed device succeeds.
+
 canvas_noise: >-
     Canvas and WebGL readback return random data, as privacy.resistFingerprinting
     does in LibreWolf, Tor Browser and Mullvad Browser. Stock Firefox does not

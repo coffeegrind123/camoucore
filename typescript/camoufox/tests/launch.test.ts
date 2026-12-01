@@ -2267,6 +2267,23 @@ describe("cpu_affinity", () => {
 		},
 	);
 
+	it("a pin that did not take warns, unless the caller knows (#1085)", async () => {
+		const { warnings: caught } = await warnings.recordWarnings(async () =>
+			utils.warnUnpinned(4, false),
+		);
+		expect(
+			caught.some(
+				(w) =>
+					w.category === "LeakWarning" &&
+					w.message.includes("pinned to 4 cores"),
+			),
+		).toBe(true);
+		const { warnings: none } = await warnings.recordWarnings(async () =>
+			utils.warnUnpinned(4, true),
+		);
+		expect(none).toEqual([]);
+	});
+
 	it("an unpinned launch waits for a pinned one to spawn and restore", async () => {
 		const order: string[] = [];
 		const pinned = cpuAffinity.withPinLock(async () => {

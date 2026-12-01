@@ -1,0 +1,360 @@
+/**
+ * An identity claims only WebGL limits and extensions the host's WebGL honours
+ * (camoucore#12). Twin of python/camoufox/tests/test_webgl_host_limits.py,
+ * reading its fixtures: what the host probe read from Firefox 159 under Xvfb
+ * (2026-12-01) on Mesa llvmpipe (LLVM 20.1.2), and on Mesa's d3d12 driver over
+ * WSL's GPU (an RTX 4090).
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+	configOf,
+	HOME,
+	quietly,
+	restoreDeps,
+	stubHost,
+	utils,
+	warnings,
+} from "./launch-host.js";
+
+const { generateContextFingerprint, isSoftwareRenderer } = await import(
+	"../src/fingerprints.js"
+);
+const { readHostScript } = await import("../src/host_rendering.js");
+const {
+	HOST_LIMITS,
+	HostRefusesDevice,
+	firefoxGpus,
+	recordedDevices,
+	refusedLimits,
+	sampleWebglForScreen,
+	webglForGpu,
+	withHostLimits,
+} = await import("../src/webgl.js");
+type HostWebGl = import("../src/webgl.js").HostWebGl;
+// Imported after launch-host, which has to set the cache directory first.
+const { MODEL } = await import("./fpgen-setup.js");
+
+const DATA = path.resolve(
+	path.dirname(fileURLToPath(import.meta.url)),
+	"../../../python/camoufox/tests/data",
+);
+const read = (name: string): HostWebGl =>
+	JSON.parse(fs.readFileSync(path.join(DATA, name), "utf8"));
+const LLVMPIPE = read("host-webgl-llvmpipe.json");
+const D3D12_WSL = read("host-webgl-d3d12-wsl.json");
+const GTX_980: [string, string] = [
+	"NVIDIA Corporation",
+	"NVIDIA GeForce GTX 980, or similar",
+];
+const LLVMPIPE_GPU: [string, string] = ["Mesa", "llvmpipe, or similar"];
+const deps = utils.utilsDeps;
+
+afterEach(() => restoreDeps());
+
+/** A host whose limits are exactly one recorded device's: that device fits. */
+function only(host: HostWebGl, fits: Record<string, any>): HostWebGl {
+	const out: HostWebGl = JSON.parse(JSON.stringify(host));
+	for (const ctx of ["webGl", "webGl2"]) {
+		const parameters = fits[`${ctx}:parameters`];
+		const reading = out[ctx];
+		if (!reading || !parameters || !Object.keys(parameters).length) continue;
+		for (const [pname, value] of Object.entries(parameters)) {
+			if (HOST_LIMITS.has(Number(pname)))
+				reading.parameters[pname] = Number(value);
+		}
+		reading.supportedExtensions = [...fits[`${ctx}:supportedExtensions`]];
+	}
+	return out;
+}
+
+function firstHardware(os: string): Record<string, any> {
+	for (const [v, r] of [...firefoxGpus(os)].sort()) {
+		if (isSoftwareRenderer(r)) continue;
+		return recordedDevices(os, v, r)[0];
+	}
+	throw new Error(`no ${os} hardware device`);
+}
+
+describe.skipIf(!MODEL.ok)("refusedLimits", () => {
+	it("the GTX 980 claims what llvmpipe refuses", () => {
+		const refused = recordedDevices("lin", ...GTX_980)
+			.flatMap((device) => refusedLimits(device, LLVMPIPE))
+			.join(" ");
+		for (const limit of [
+			"MAX_TEXTURE_SIZE 32768 > 16384",
+			"MAX_3D_TEXTURE_SIZE 16384 > 2048",
+			"MAX_SAMPLES 32 > 4",
+		])
+			expect(refused).toContain(limit);
+	});
+
+	it("the host's own GPU was recorded on another driver", () => {
+		const refusals = recordedDevices("lin", ...LLVMPIPE_GPU).map((d) =>
+			refusedLimits(d, LLVMPIPE),
+		);
+		expect(refusals.every((r) => r.length > 0)).toBe(true);
+		expect(refusals.some((r) => r.includes("webGl2 MAX_SAMPLES 8 > 4"))).toBe(
+			true,
+		);
+	});
+
+	it("withHostLimits claims the host's reading", () => {
+		for (const device of recordedDevices("lin", ...LLVMPIPE_GPU)) {
+			const claimed = withHostLimits(device, LLVMPIPE);
+			expect(refusedLimits(claimed, LLVMPIPE)).toEqual([]);
+			expect(claimed["webGl2:parameters"]["36183"]).toBe(4);
+			expect(claimed["webGl:supportedExtensions"]).toEqual(
+				LLVMPIPE.webGl?.supportedExtensions,
+			);
+		}
+	});
+
+	it("a smaller alignment than the host's is refused", () => {
+		const device = {
+			"webGl2:parameters": { "35380": 32 },
+			"webGl:parameters": { "3379": 1 },
+		};
+		expect(refusedLimits(device, D3D12_WSL)).toEqual([
+			"webGl2 UNIFORM_BUFFER_OFFSET_ALIGNMENT 32 < 256",
+		]);
+		expect(refusedLimits(device, LLVMPIPE)).toEqual([]);
+	});
+
+	it("a range wider than the host's is refused", () => {
+		expect(
+			refusedLimits({ "webGl:parameters": { "33901": [1, 2047] } }, LLVMPIPE),
+		).toEqual(["webGl ALIASED_POINT_SIZE_RANGE [1, 2047] outside [1, 256]"]);
+	});
+
+	it("an extension the host lacks is refused", () => {
+		const device = {
+			"webGl:parameters": { "3379": 1 },
+			"webGl:supportedExtensions": ["WEBGL_provoking_vertex"],
+		};
+		expect(refusedLimits(device, LLVMPIPE)).toEqual([
+			"webGl WEBGL_provoking_vertex",
+		]);
+	});
+
+	it("a context the host cannot make is refused", () => {
+		expect(
+			refusedLimits(
+				{ "webGl2:parameters": { "3379": 1 } },
+				{ webGl: LLVMPIPE.webGl, webGl2: null },
+			),
+		).toEqual(["webGl2 context"]);
+	});
+});
+
+describe.skipIf(!MODEL.ok)("the draw", () => {
+	it("a named GPU the host refuses throws with what it refuses", () => {
+		let caught: unknown;
+		try {
+			webglForGpu("lin", ...GTX_980, undefined, LLVMPIPE);
+		} catch (error) {
+			caught = error;
+		}
+		expect(caught).toBeInstanceOf(HostRefusesDevice);
+		expect(
+			(caught as InstanceType<typeof HostRefusesDevice>).refused.length,
+		).toBeGreaterThan(0);
+		expect(String(caught)).toContain("GeForce GTX 980");
+	});
+
+	it("a host that honours everything draws as without one", () => {
+		const roomy: HostWebGl = {};
+		for (const ctx of ["webGl", "webGl2"]) {
+			const parameters: Record<string, any> = {};
+			for (const [pname, [, bound]] of HOST_LIMITS) {
+				parameters[pname] =
+					bound === "range"
+						? [0, 1e9]
+						: bound === "min"
+							? pname === 0x8904
+								? -1e9
+								: 1
+							: pname === 0x0d3a
+								? [1e12, 1e12]
+								: 1e12;
+			}
+			const extensions = new Set<string>();
+			for (const os of ["lin", "win", "mac"])
+				for (const [v, r] of firefoxGpus(os))
+					for (const d of recordedDevices(os, v, r))
+						for (const e of d[`${ctx}:supportedExtensions`] ?? [])
+							extensions.add(e);
+			roomy[ctx] = { parameters, supportedExtensions: [...extensions] };
+		}
+		for (let seed = 0; seed < 8; seed++) {
+			expect(webglForGpu("lin", ...GTX_980, seed, roomy)).toEqual(
+				webglForGpu("lin", ...GTX_980, seed),
+			);
+			for (const os of ["lin", "win", "mac"])
+				expect(
+					sampleWebglForScreen(os, 1920, 1080, seed, null, null, null, roomy),
+				).toEqual(sampleWebglForScreen(os, 1920, 1080, seed));
+		}
+	}, 180_000);
+
+	it("a drawn GPU is one with a device the host honours", () => {
+		const host = only(LLVMPIPE, firstHardware("lin"));
+		for (let seed = 0; seed < 30; seed++) {
+			const config = sampleWebglForScreen(
+				"lin",
+				1920,
+				1080,
+				seed,
+				null,
+				null,
+				null,
+				host,
+			);
+			delete config.webGl2Enabled;
+			expect(refusedLimits(config, host)).toEqual([]);
+		}
+	});
+
+	it("llvmpipe draws the one Linux device it honours", () => {
+		for (let seed = 0; seed < 20; seed++) {
+			const config = sampleWebglForScreen(
+				"lin",
+				1920,
+				1080,
+				seed,
+				null,
+				null,
+				null,
+				LLVMPIPE,
+			);
+			expect(config["webGl:renderer"]).toBe("Intel(R) HD Graphics, or similar");
+		}
+	});
+
+	it("a draw nothing fits throws", () => {
+		for (const os of ["lin", "win", "mac"])
+			expect(() =>
+				sampleWebglForScreen(os, 1920, 1080, 1, null, null, null, D3D12_WSL),
+			).toThrow(HostRefusesDevice);
+	});
+});
+
+async function launch(opts: Record<string, any>) {
+	const options = await quietly(() =>
+		utils.launchOptions({ env: { HOME }, canvas_noise: null, ...opts }),
+	);
+	return configOf(options);
+}
+
+function onLlvmpipe(): Array<unknown> {
+	const probes: unknown[] = [];
+	stubHost();
+	deps.hostOsKey = () => "lin";
+	deps.hostGpu = async () => LLVMPIPE_GPU;
+	deps.hostWebgl = async (...args) => {
+		probes.push(args);
+		return LLVMPIPE;
+	};
+	return probes;
+}
+
+describe.skipIf(!MODEL.ok)(
+	"launchOptions on a Linux host rendering on llvmpipe",
+	() => {
+		it("a GPU named on the host's OS that it refuses throws", async () => {
+			onLlvmpipe();
+			await expect(
+				launch({
+					os: "linux",
+					webgl_config: GTX_980,
+					i_know_what_im_doing: false,
+				}),
+			).rejects.toThrow(/MAX_TEXTURE_SIZE/);
+		});
+
+		it("i_know_what_im_doing keeps the named GPU", async () => {
+			onLlvmpipe();
+			const config = await launch({
+				os: "linux",
+				webgl_config: GTX_980,
+				i_know_what_im_doing: true,
+			});
+			expect(config["webGl:renderer"]).toBe(GTX_980[1]);
+		});
+
+		it("another OS warns and keeps its draw", async () => {
+			onLlvmpipe();
+			const { result, warnings: caught } = await warnings.recordWarnings(() =>
+				// Not launch(): its quietly() records the warnings itself.
+				utils.launchOptions({
+					env: { HOME },
+					canvas_noise: null,
+					os: "windows",
+					i_know_what_im_doing: false,
+				}),
+			);
+			const refusals = caught.filter((w) => w.message.includes("honours none"));
+			expect(refusals.length).toBe(1);
+			expect(refusals[0].message).toContain("WEBGL_provoking_vertex");
+			expect(configOf(result ?? {})["webGl:renderer"]).toBeTruthy();
+		});
+
+		it("the host's own GPU claims its limits", async () => {
+			onLlvmpipe();
+			const config = await launch({ os: "linux", i_know_what_im_doing: false });
+			expect(config["webGl:renderer"]).toBe(LLVMPIPE_GPU[1]);
+			expect(refusedLimits(config, LLVMPIPE)).toEqual([]);
+		});
+
+		it("WebGL off does not read the limits", async () => {
+			const probes = onLlvmpipe();
+			await launch({
+				os: "windows",
+				block_webgl: true,
+				i_know_what_im_doing: true,
+			});
+			expect(probes).toEqual([]);
+		});
+	},
+);
+
+describe.skipIf(!MODEL.ok)("a context", () => {
+	it("draws a device the host honours", () => {
+		const host = only(LLVMPIPE, firstHardware("win"));
+		for (let i = 0; i < 10; i++) {
+			const fp = generateContextFingerprint({
+				os: "windows",
+				host_webgl: host,
+			});
+			expect(refusedLimits(fp.config, host)).toEqual([]);
+		}
+	});
+
+	it("on the host's GPU claims its limits", () => {
+		const fp = generateContextFingerprint({
+			os: "linux",
+			webgl_config: LLVMPIPE_GPU,
+			host_webgl: LLVMPIPE,
+		});
+		expect(fp.config["webGl2:parameters"]["36183"]).toBe(4);
+		expect(refusedLimits(fp.config, LLVMPIPE)).toEqual([]);
+	});
+
+	it("warns when nothing fits", async () => {
+		const { warnings: caught } = await warnings.recordWarnings(async () =>
+			generateContextFingerprint({ os: "windows", host_webgl: LLVMPIPE }),
+		);
+		expect(caught.some((w) => w.message.includes("honours none"))).toBe(true);
+	});
+});
+
+describe("the probe", () => {
+	it("reads every checked limit", () => {
+		const listed = JSON.parse(
+			readHostScript().split("const pnames = ")[1].split(";")[0],
+		);
+		expect(listed).toEqual([...HOST_LIMITS.keys()].sort((a, b) => a - b));
+	});
+});

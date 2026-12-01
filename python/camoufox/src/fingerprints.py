@@ -7,7 +7,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from random import Random, choice, randrange
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
 from ._warnings import WARNINGS_DATA, FallbackWarning, _warn_from_caller
 from . import coherence
@@ -1851,6 +1851,7 @@ def generate_context_fingerprint(
     screen_bound: Optional[Screen] = None,
     launch_cores: Optional[int] = None,
     cpu_arch: Optional[str] = None,
+    host_webgl: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
 ) -> Dict[str, Any]:
     """
     Generate fingerprint values for a single per-context identity.
@@ -1881,7 +1882,23 @@ def generate_context_fingerprint(
             general.cpu_identity is a launch pref, so every context's canvas, audio,
             Opus, wasm and NaNs are that CPU's. A drawn OS and GPU are ones it runs;
             an identity that claims another raises ValueError. None: the host's.
+        host_webgl: Reads what the browser's host WebGL honours
+            (host_rendering.host_webgl). The context's device is drawn among
+            those it honours, as launch_options draws the launch's
+            (webgl.draw_within_host); webgl_config, the GPU the browser renders
+            on, claims the host's own limits (webgl.with_host_limits). None:
+            unfiltered.
     """
+    # Not at the top: camoufox.webgl imports this module.
+    from .webgl import draw_within_host, sample_webgl_for_screen, webgl_for_gpu, with_host_limits
+
+    def _within_host(draw: Callable[..., Dict[str, Any]], named_os: Optional[str]) -> Dict[str, Any]:
+        # A GPU named on the host's own OS raises when the host refuses all
+        # of its devices (launch_options does the same).
+        from .utils import _host_os_key
+
+        return draw_within_host(draw, host_webgl or (lambda: None), named_os == _host_os_key(), False)
+
     # Only a real count counts: a mock or a missing value leaves the draw.
     if not (isinstance(launch_cores, int) and not isinstance(launch_cores, bool) and launch_cores > 0):
         launch_cores = None
@@ -1906,11 +1923,10 @@ def generate_context_fingerprint(
         # tables, or it reports the launch GPU's limits beside it. An explicit
         # webgl_config replaces both below.
         if not webgl_config and config.get('webGl:vendor') and config.get('webGl:renderer'):
-            from .webgl import webgl_for_gpu
-
-            webgl_fp = webgl_for_gpu(
-                OS_KEYS[platform_to_os(config.get('navigator.platform', ''))],
-                config['webGl:vendor'], config['webGl:renderer'],
+            preset_os = OS_KEYS[platform_to_os(config.get('navigator.platform', ''))]
+            webgl_fp = _within_host(
+                lambda **kw: webgl_for_gpu(preset_os, config['webGl:vendor'], config['webGl:renderer'], **kw),
+                preset_os,
             )
             webgl_fp.pop('webGl2Enabled')
             config.update(webgl_fp)
@@ -1969,14 +1985,15 @@ def generate_context_fingerprint(
             # display to reconcile against, so the floor is unconditional.
             raise_screen_to_modern_floor(config)
             if not webgl_config:
-                # Not at the top: camoufox.webgl imports this module.
-                from .webgl import sample_webgl_for_screen
-
                 try:
-                    webgl_fp = sample_webgl_for_screen(
-                        _target_os(config), config.get('screen.width'), config.get('screen.height'),
-                        cores=config.get('navigator.hardwareConcurrency'),
-                        cpu={'cpu:arch': cpu_arch} if cpu_arch else None,
+                    webgl_fp = _within_host(
+                        lambda **kw: sample_webgl_for_screen(
+                            _target_os(config), config.get('screen.width'), config.get('screen.height'),
+                            cores=config.get('navigator.hardwareConcurrency'),
+                            cpu={'cpu:arch': cpu_arch} if cpu_arch else None,
+                            **kw,
+                        ),
+                        None,
                     )
                 except ValueError as exc:
                     if not cpu_arch:
@@ -2008,9 +2025,13 @@ def generate_context_fingerprint(
     # launch_options(). Replace the whole WebGL record so the init script and
     # config cannot name different devices.
     if webgl_config:
-        from .webgl import webgl_for_gpu
-
+        # From NewContext this is the GPU the browser renders on
+        # (context_identity): it claims the limits a page measures there, as
+        # the launch's host GPU does.
         webgl_fp = webgl_for_gpu(_target_os(config), *webgl_config)
+        host_limits = host_webgl() if host_webgl else None
+        if host_limits is not None:
+            webgl_fp = with_host_limits(webgl_fp, host_limits)
         webgl_fp.pop('webGl2Enabled')
         config.update(webgl_fp)
         webgl = {

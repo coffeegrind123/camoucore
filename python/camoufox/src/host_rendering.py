@@ -18,7 +18,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from .fingerprints import is_software_renderer
 from .gpudisplay import GPU_PREFS
@@ -75,13 +75,42 @@ Gpu = Tuple[str, str]
 # GL initialization inside getContext() forever, which used to block every launch.
 HOST_GPU_PROBE_TIMEOUT_S = 30.0
 
-_READ_GPU = """() => {
+# Reads the GPU, and per context the limits webgl.HOST_LIMITS lists and the
+# extensions, into the page's own document as JSON. It runs as a page script:
+# ranges and viewport dims are typed arrays, which Juggler's isolated world
+# cannot read through Xrays ("Accessing TypedArray data over Xrays is slow, and
+# forbidden"). %s is the JSON list of GLenums.
+_READ_HOST = """(() => {
+    const pnames = %s;
+    const read = (kind) => {
+        const gl = document.createElement('canvas').getContext(kind);
+        if (!gl) return null;
+        const parameters = {};
+        for (const pname of pnames) {
+            const value = gl.getParameter(pname);
+            gl.getError();
+            if (typeof value === 'number') parameters[pname] = value;
+            else if (value && typeof value.length === 'number') parameters[pname] = Array.from(value);
+        }
+        return {parameters, supportedExtensions: gl.getSupportedExtensions() || []};
+    };
     const gl = document.createElement('canvas').getContext('webgl');
     const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
-    return info
-        ? [gl.getParameter(info.UNMASKED_VENDOR_WEBGL), gl.getParameter(info.UNMASKED_RENDERER_WEBGL)]
-        : null;
-}"""
+    document.documentElement.dataset.camouHost = JSON.stringify({
+        gpu: info
+            ? [gl.getParameter(info.UNMASKED_VENDOR_WEBGL), gl.getParameter(info.UNMASKED_RENDERER_WEBGL)]
+            : null,
+        webgl: info ? {webGl: read('webgl'), webGl2: read('webgl2')} : null,
+    });
+})()"""
+
+
+def read_host_script() -> str:
+    """_READ_HOST for the limits the WebGL draw checks."""
+    # Not at the top: camoufox.webgl imports this module.
+    from .webgl import HOST_LIMITS
+
+    return _READ_HOST % json.dumps(sorted(HOST_LIMITS))
 
 
 def add_canvas_placeholder(prefs: Dict[str, Any]) -> None:
@@ -137,7 +166,30 @@ def host_gpu(
     # cache key, so a raw and a sanitized reading never answer for each other.
     if raw:
         probe_prefs[SANITIZE_RENDERER_PREF] = False
-    return _host_gpu(
+    gpu = _host_probe(*_probe_key(executable_path, headless, env, probe_prefs))['gpu']
+    return (gpu[0], gpu[1]) if gpu else None
+
+
+def host_webgl(
+    executable_path: str, headless: bool, env: Mapping[str, Any], prefs: Mapping[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """What this machine's WebGL honours, per context ('webGl', 'webGl2'): the
+    limits webgl.HOST_LIMITS lists as {'parameters': {GLenum: value},
+    'supportedExtensions': [...]}, or None for a context it cannot make. None
+    without WebGL.
+
+    Read by the same launch as host_gpu, under the same display and rendering
+    prefs, and cached with it: a page's allocations and draws are validated
+    against these whatever the identity claims (webgl.refused_limits).
+    """
+    probe_prefs = {k: prefs[k] for k in GPU_PREFS if k in prefs}
+    return _host_probe(*_probe_key(executable_path, headless, env, probe_prefs))['webgl']
+
+
+def _probe_key(
+    executable_path: str, headless: bool, env: Mapping[str, Any], probe_prefs: Mapping[str, Any]
+) -> Tuple[str, bool, Tuple[Tuple[str, str], ...], Tuple[Tuple[str, Any], ...]]:
+    return (
         str(executable_path),
         bool(headless),
         tuple(sorted((k, str(v)) for k, v in env.items() if not k.startswith(_LAUNCHER_ENV))),
@@ -145,30 +197,31 @@ def host_gpu(
     )
 
 
-_PROBED: Dict[Tuple[Any, ...], Optional[Gpu]] = {}
+_PROBED: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
 # Numbers each probe's own DEBUG_FILE, so a second probe in one process
 # (raw and sanitized) does not truncate the first one's log.
 _PROBE_LOGS = itertools.count(1)
 
 
-def _host_gpu(
+def _host_probe(
     executable_path: str,
     headless: bool,
     env: Tuple[Tuple[str, str], ...],
     prefs: Tuple[Tuple[str, Any], ...],
-) -> Optional[Gpu]:
+) -> Dict[str, Any]:
+    """The probe's reading, {'gpu': [vendor, renderer] or None, 'webgl': ...}, once per key."""
     key = (executable_path, headless, env, prefs)
     if key not in _PROBED:
-        _PROBED[key] = _probe_host_gpu(executable_path, headless, env, prefs)
+        _PROBED[key] = _probe_host(executable_path, headless, env, prefs)
     return _PROBED[key]
 
 
-def _probe_host_gpu(
+def _probe_host(
     executable_path: str,
     headless: bool,
     env: Tuple[Tuple[str, str], ...],
     prefs: Tuple[Tuple[str, Any], ...],
-) -> Optional[Gpu]:
+) -> Dict[str, Any]:
     # The probe runs in its own interpreter: the sync API refuses to start
     # inside a running asyncio loop, which is where AsyncCamoufox calls
     # launch_options from, and a hung probe has to be stoppable, which a thread
@@ -214,17 +267,16 @@ def _probe_host_gpu(
         ) from None
     if child.returncode != 0:
         raise RuntimeError(f'Host GPU probe failed while launching {executable_path}:\n{err.strip()}')
-    gpu = json.loads(out)
-    return (gpu[0], gpu[1]) if gpu else None
+    return json.loads(out)
 
 
-def _read_host_gpu(
+def _read_host(
     executable_path: str,
     headless: bool,
     env: Dict[str, str],
     prefs: Dict[str, Any],
-) -> Optional[List[str]]:
-    """Launch the binary once and read its WebGL vendor and renderer."""
+) -> Dict[str, Any]:
+    """Launch the binary once and read its WebGL vendor, renderer and limits."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
@@ -236,7 +288,10 @@ def _read_host_gpu(
             firefox_user_prefs={**prefs, 'webgl.force-enabled': True},
         )
         try:
-            return browser.new_page().evaluate(_READ_GPU)
+            page = browser.new_page()
+            page.set_content('<!DOCTYPE html><html><body></body></html>')
+            page.add_script_tag(content=read_host_script())
+            return json.loads(page.evaluate('document.documentElement.dataset.camouHost'))
         finally:
             browser.close()
 
@@ -262,6 +317,6 @@ def gpu_family(gpu: Gpu) -> Optional[str]:
 
 
 if __name__ == '__main__':
-    # _host_gpu's child: reads its request from stdin, writes the GPU as JSON.
+    # _host_probe's child: reads its request from stdin, writes the reading as JSON.
     request = json.load(sys.stdin)
-    json.dump(_read_host_gpu(**request), sys.stdout)
+    json.dump(_read_host(**request), sys.stdout)

@@ -19,6 +19,7 @@ import {
 	supported as cpuAffinitySupported,
 	hostCoreCount,
 } from "../../core/src/cpu_affinity.js";
+import { OS_NAME } from "../../core/src/host.js";
 import { validateIP, validIPv4 } from "../../core/src/ip.js";
 import {
 	Locale,
@@ -50,9 +51,12 @@ import {
 import { FallbackWarning, loadWarnings, warn } from "./warnings.js";
 import {
 	drawOsForCpu,
+	drawWithinHostSync,
+	type HostWebGl,
 	sampleWebglForScreen,
 	type TargetOS,
 	webglForGpu,
+	withHostLimits,
 } from "./webgl.js";
 
 export type { TargetOS } from "./webgl.js";
@@ -2139,6 +2143,7 @@ export function generateContextFingerprint({
 	screen_bound,
 	launch_cores,
 	cpu_arch,
+	host_webgl,
 }: {
 	preset?: Preset | null;
 	os?: string | readonly string[] | null;
@@ -2151,7 +2156,21 @@ export function generateContextFingerprint({
 	screen_bound?: Screen | null;
 	launch_cores?: number | null;
 	cpu_arch?: string | null;
+	/**
+	 * What the browser's host WebGL honours (host_rendering.hostWebgl). The
+	 * context's device is drawn among those it honours, as launchOptions draws
+	 * the launch's (webgl.drawWithinHost); webgl_config, the GPU the browser
+	 * renders on, claims the host's own limits (webgl.withHostLimits). null:
+	 * unfiltered.
+	 */
+	host_webgl?: HostWebGl | null;
 } = {}): ContextFingerprint {
+	// A GPU named on the host's own OS throws when the host refuses all of its
+	// devices (launchOptions does the same).
+	const withinHost = <T>(
+		draw: (host: HostWebGl | null) => T,
+		namedOs: string | null,
+	): T => drawWithinHostSync(draw, host_webgl, namedOs === OS_NAME, false);
 	// Only a real count counts: a missing value leaves the draw.
 	const launchCores =
 		typeof launch_cores === "number" &&
@@ -2192,12 +2211,20 @@ export function generateContextFingerprint({
 			pyTruthy(config["webGl:vendor"]) &&
 			pyTruthy(config["webGl:renderer"])
 		) {
-			const webglFp = webglForGpu(
+			const presetOs =
 				OS_TO_KEY[
 					targetOsFromPlatform(pyStr(get(config, "navigator.platform", "")))
-				],
-				config["webGl:vendor"],
-				config["webGl:renderer"],
+				];
+			const webglFp = withinHost(
+				(host) =>
+					webglForGpu(
+						presetOs,
+						config["webGl:vendor"],
+						config["webGl:renderer"],
+						undefined,
+						host,
+					),
+				presetOs,
 			);
 			delete webglFp.webGl2Enabled;
 			Object.assign(config, webglFp);
@@ -2277,13 +2304,19 @@ export function generateContextFingerprint({
 			if (!webgl_config) {
 				let webglFp: ReturnType<typeof sampleWebglForScreen>;
 				try {
-					webglFp = sampleWebglForScreen(
-						targetOsFor(config),
-						config["screen.width"],
-						config["screen.height"],
-						undefined,
-						config["navigator.hardwareConcurrency"],
-						cpu_arch ? { "cpu:arch": cpu_arch } : null,
+					webglFp = withinHost(
+						(host) =>
+							sampleWebglForScreen(
+								targetOsFor(config),
+								config["screen.width"],
+								config["screen.height"],
+								undefined,
+								config["navigator.hardwareConcurrency"],
+								cpu_arch ? { "cpu:arch": cpu_arch } : null,
+								null,
+								host,
+							),
+						null,
 					);
 				} catch (e) {
 					if (!cpu_arch || !isPyError(e, "ValueError")) throw e;
@@ -2318,7 +2351,11 @@ export function generateContextFingerprint({
 	// launchOptions(). Replace the whole WebGL record so the init script and
 	// config cannot name different devices.
 	if (webgl_config) {
-		const webglFp = webglForGpu(targetOsFor(config), ...webgl_config);
+		// From NewContext this is the GPU the browser renders on
+		// (contextIdentity): it claims the limits a page measures there, as the
+		// launch's host GPU does.
+		let webglFp = webglForGpu(targetOsFor(config), ...webgl_config);
+		if (host_webgl != null) webglFp = withHostLimits(webglFp, host_webgl);
 		delete webglFp.webGl2Enabled;
 		Object.assign(config, webglFp);
 		webgl = {

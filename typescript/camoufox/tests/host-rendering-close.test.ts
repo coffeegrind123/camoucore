@@ -18,7 +18,11 @@ it("a good reading survives a browser.close slower than a second", async () => {
 	vi.useFakeTimers();
 	try {
 		vi.spyOn(firefox, "launch").mockResolvedValue({
-			newPage: async () => ({ evaluate: async () => HOST_GPU }),
+			newPage: async () => ({
+				setContent: async () => undefined,
+				addScriptTag: async () => undefined,
+				evaluate: async () => JSON.stringify({ gpu: HOST_GPU, webgl: null }),
+			}),
 			close: () => new Promise<void>((resolve) => setTimeout(resolve, 1_500)),
 		} as any);
 		const pending = hostGpu("/nonexistent/slow-close-camoufox", true, {}, {});
@@ -35,7 +39,11 @@ it("a browser.close that never returns fails at the shared deadline", async () =
 	vi.useFakeTimers();
 	try {
 		vi.spyOn(firefox, "launch").mockResolvedValue({
-			newPage: async () => ({ evaluate: async () => HOST_GPU }),
+			newPage: async () => ({
+				setContent: async () => undefined,
+				addScriptTag: async () => undefined,
+				evaluate: async () => JSON.stringify({ gpu: HOST_GPU, webgl: null }),
+			}),
 			close: () => new Promise<void>(() => undefined),
 		} as any);
 		const pending = hostGpu("/nonexistent/stuck-close-camoufox", true, {}, {});

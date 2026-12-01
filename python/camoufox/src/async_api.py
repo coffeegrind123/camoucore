@@ -30,6 +30,7 @@ from .utils import (
     host_identity,
     launch_cores,
     launch_cpu_arch,
+    launch_host_webgl,
     launch_geometry,
     launch_options,
     launch_os,
@@ -185,10 +186,12 @@ async def _new_browser(
     # cores as the identity reports, so measurable parallelism matches
     # navigator.hardwareConcurrency; the driver gets its cores back afterwards.
     from camoucore import cpu_affinity
-    from .utils import driver_pid, pinned_core_count
+    from .utils import driver_pid, pinned_core_count, warn_unpinned
 
     pin_to = pinned_core_count(from_options)
     pid = driver_pid(playwright) if pin_to else None
+    if pin_to and not pid:
+        warn_unpinned(pin_to, kwargs.get('i_know_what_im_doing'))
     if not pid:
         return await _launch(
             playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,
@@ -199,6 +202,8 @@ async def _new_browser(
     # the first browser, and the first restore would leave the driver pinned.
     async with _pin_lock(pid):
         previous = cpu_affinity.pin(pid, pin_to)
+        if previous is None:
+            warn_unpinned(pin_to, kwargs.get('i_know_what_im_doing'))
         try:
             return await _launch(
                 playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,
@@ -247,6 +252,7 @@ async def _launch(
     browser._camoufox_host_identity = identity
     browser._camoufox_launch_cores = launch_cores(from_options)
     browser._camoufox_cpu_arch = launch_cpu_arch(from_options)
+    browser._camoufox_host_webgl = launch_host_webgl(from_options)
     browser._camoufox_passthrough = passthrough
     return await async_attach_vd(browser, virtual_display)
 
@@ -322,6 +328,7 @@ async def AsyncNewContext(
             screen_bound=screen_bound, launch_cores=getattr(browser, '_camoufox_launch_cores', None),
             cpu_arch=vars(browser).get('_camoufox_cpu_arch'),
             locale=context_kwargs.get('locale'),
+            host_webgl=vars(browser).get('_camoufox_host_webgl'),
         ),
     )
 

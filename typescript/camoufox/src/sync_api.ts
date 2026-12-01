@@ -50,6 +50,7 @@ import {
 	launchCores,
 	launchCpuArch,
 	launchGeometry,
+	launchHostWebgl,
 	launchOptions,
 	launchOs,
 	pinnedCoreCount,
@@ -57,6 +58,7 @@ import {
 	spoofsWindowDimensions,
 	startVirtualDisplay,
 	takeBackContextGeometry,
+	warnUnpinned,
 } from "./utils.js";
 
 export type { Headless } from "./utils.js";
@@ -186,6 +188,7 @@ export async function NewBrowser(
 		// launches must not interleave pin/restore.
 		return await cpuAffinity.withPinLock(async () => {
 			const previous = cpuAffinity.pin(pid, pinTo);
+			if (!previous) warnUnpinned(pinTo, kwargs.i_know_what_im_doing);
 			try {
 				return await launch();
 			} finally {
@@ -251,6 +254,7 @@ async function launchWith(
 	(browser as any)._camoufoxHostIdentity = identity;
 	(browser as any)._camoufoxLaunchCores = launchCores(fromOptions);
 	(browser as any)._camoufoxCpuArch = launchCpuArch(fromOptions);
+	(browser as any)._camoufoxHostWebgl = launchHostWebgl(fromOptions);
 	return attachVirtualDisplay(browser, virtualDisplay);
 }
 
@@ -361,6 +365,9 @@ export async function NewContext(
 			? (browser as any)._camoufoxCpuArch
 			: null,
 		locale: contextOptions.locale,
+		host_webgl: Object.hasOwn(browser, "_camoufoxHostWebgl")
+			? await (browser as any)._camoufoxHostWebgl?.()
+			: null,
 	});
 
 	// Merge the generated context options with user overrides (user wins). They

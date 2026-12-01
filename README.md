@@ -281,6 +281,20 @@ with its commits; anything not listed is upstream's.
   The probe now logs to a numbered file beside it
   (`<stem>.host-gpu-probe-N<suffix>`).
   ([617cc26](https://github.com/coffeegrind123/camoucore/commit/617cc261587f1423878ae26329f28efbc11a5993))
+- **A failed CPU pin warns.** A launch that reports fewer cores than the
+  machine has pins the browser so parallel workers measure the reported
+  count; a pin that did not take was silent, and a page measured every core.
+  Both launchers now warn (`cpu_pin_failed`, daijro/camoufox#1085).
+  ([201c3f4](https://github.com/coffeegrind123/camoucore/commit/201c3f49eb442e88d209f42d8ef43419a1a12ecd))
+- **Only WebGL limits the host honours.** The browser reports the identity's
+  WebGL limits but validates every call against the host's GL, so a claim
+  above it fails on the page (texStorage2D at a claimed 32768 on a 16384 host).
+  The host probe now reads each context's enforced limits and extensions, the
+  draw keeps only recorded devices the host honours, an identity on the host's
+  own GPU claims the host's reading, and a draw nothing fits warns
+  (`webgl_host_limits`) or, for a GPU named on the host's OS, raises
+  (CamouBrowser/camoucore#12).
+  ([ee36d20](https://github.com/coffeegrind123/camoucore/commit/ee36d200a82566b19f28fe8dac832d4692c28417))
 
 ### Build, releases and defaults
 

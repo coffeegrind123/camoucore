@@ -16,6 +16,7 @@ import { firefox } from "playwright-core";
 import { isSoftwareRenderer } from "./fingerprints.js";
 import { GPU_PREFS } from "./gpudisplay.js";
 import { LAUNCHER_CONSTANTS } from "./paths.js";
+import { HOST_LIMITS, type HostWebGl } from "./webgl.js";
 
 export const BASELINE_OVERRIDES_PREF =
 	"privacy.baselineFingerprintingProtection.overrides";
@@ -133,7 +134,54 @@ export function setWebgpu(
 	}
 }
 
-const probes = new Map<string, Promise<Gpu | null>>();
+/** One probe launch's reading: the GPU, and what its WebGL honours. */
+interface HostReading {
+	gpu: Gpu | null;
+	webgl: HostWebGl | null;
+}
+
+/** Per probe key, the reading and the two answers drawn from it, made once so
+ * every caller of one key shares the same promises. */
+interface Probe {
+	gpu: Promise<Gpu | null>;
+	webgl: Promise<HostWebGl | null>;
+}
+
+const probes = new Map<string, Probe>();
+
+/**
+ * Reads the GPU, and per context the limits webgl.HOST_LIMITS lists and the
+ * extensions, into the page's own document as JSON. It runs as a page script:
+ * ranges and viewport dims are typed arrays, which Juggler's isolated world
+ * cannot read through Xrays ("Accessing TypedArray data over Xrays is slow,
+ * and forbidden"). host_rendering.py's _READ_HOST.
+ */
+export function readHostScript(): string {
+	const pnames = JSON.stringify([...HOST_LIMITS.keys()].sort((a, b) => a - b));
+	return `(() => {
+    const pnames = ${pnames};
+    const read = (kind) => {
+        const gl = document.createElement('canvas').getContext(kind);
+        if (!gl) return null;
+        const parameters = {};
+        for (const pname of pnames) {
+            const value = gl.getParameter(pname);
+            gl.getError();
+            if (typeof value === 'number') parameters[pname] = value;
+            else if (value && typeof value.length === 'number') parameters[pname] = Array.from(value);
+        }
+        return {parameters, supportedExtensions: gl.getSupportedExtensions() || []};
+    };
+    const gl = document.createElement('canvas').getContext('webgl');
+    const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    document.documentElement.dataset.camouHost = JSON.stringify({
+        gpu: info
+            ? [gl.getParameter(info.UNMASKED_VENDOR_WEBGL), gl.getParameter(info.UNMASKED_RENDERER_WEBGL)]
+            : null,
+        webgl: info ? {webGl: read('webgl'), webGl2: read('webgl2')} : null,
+    });
+})()`;
+}
 
 /** A browser that cannot answer a WebGL probe must not hold the launch forever. */
 export const HOST_GPU_PROBE_TIMEOUT_MS = 30_000;
@@ -175,6 +223,35 @@ export function hostGpu(
 	prefs: Record<string, any>,
 	raw = false,
 ): Promise<Gpu | null> {
+	return hostProbe(executablePath, headless, env, prefs, raw).gpu;
+}
+
+/**
+ * What this machine's WebGL honours, per context ("webGl", "webGl2"): the
+ * limits webgl.HOST_LIMITS lists as {parameters: {GLenum: value},
+ * supportedExtensions: [...]}, or null for a context it cannot make. null
+ * without WebGL.
+ *
+ * Read by the same launch as hostGpu, under the same display and rendering
+ * prefs, and cached with it: a page's allocations and draws are validated
+ * against these whatever the identity claims (webgl.refusedLimits).
+ */
+export function hostWebgl(
+	executablePath: string,
+	headless: boolean,
+	env: Record<string, string | number | boolean>,
+	prefs: Record<string, any>,
+): Promise<HostWebGl | null> {
+	return hostProbe(executablePath, headless, env, prefs, false).webgl;
+}
+
+function hostProbe(
+	executablePath: string,
+	headless: boolean,
+	env: Record<string, string | number | boolean>,
+	prefs: Record<string, any>,
+	raw: boolean,
+): Probe {
 	const hostEnv = Object.entries(env)
 		.filter(([key]) => !LAUNCHER_ENV.some((prefix) => key.startsWith(prefix)))
 		.map(([key, value]) => [key, String(value)])
@@ -186,19 +263,26 @@ export function hostGpu(
 	// cache key, so a raw and a sanitized reading never answer for each other.
 	if (raw) hostPrefs.push([SANITIZE_RENDERER_PREF, false]);
 	const key = JSON.stringify([executablePath, headless, hostEnv, hostPrefs]);
-	let gpu = probes.get(key);
-	if (!gpu) {
-		gpu = readGpu(
+	let probe = probes.get(key);
+	if (!probe) {
+		const reading = readGpu(
 			executablePath,
 			headless,
 			Object.fromEntries(hostEnv),
 			Object.fromEntries(hostPrefs),
 		);
 		// Remember a reading, not a failure: the next launch tries again.
-		gpu.catch(() => probes.delete(key));
-		probes.set(key, gpu);
+		reading.catch(() => probes.delete(key));
+		probe = {
+			gpu: reading.then((read) => read.gpu),
+			webgl: reading.then((read) => read.webgl),
+		};
+		// A caller may ask for one answer only; the other must not go unhandled.
+		probe.gpu.catch(() => undefined);
+		probe.webgl.catch(() => undefined);
+		probes.set(key, probe);
 	}
-	return gpu;
+	return probe;
 }
 
 async function readGpu(
@@ -206,7 +290,7 @@ async function readGpu(
 	headless: boolean,
 	env: Record<string, string>,
 	prefs: Record<string, any>,
-): Promise<Gpu | null> {
+): Promise<HostReading> {
 	// A display that accepts connections but never answers the X handshake
 	// leaves Firefox inside getContext() forever. The launch, the read and the
 	// cleanup share one deadline, and a timeout says what it was waiting on.
@@ -218,7 +302,7 @@ async function readGpu(
 		"the WebGL probe; check that the display accepts X connections.";
 	const remaining = () => Math.max(1, deadline - Date.now());
 	let browser: Awaited<ReturnType<typeof firefox.launch>> | undefined;
-	let result: Gpu | null = null;
+	let result: HostReading = { gpu: null, webgl: null };
 	let failed = false;
 	let failure: unknown;
 	let closeFailure: unknown;
@@ -236,22 +320,16 @@ async function readGpu(
 			timeoutMessage,
 		);
 		const page = await within(browser.newPage(), remaining(), timeoutMessage);
-		result = await within(
-			page.evaluate((): Gpu | null => {
-				const gl = (globalThis as any).document
-					.createElement("canvas")
-					.getContext("webgl");
-				const info = gl?.getExtension("WEBGL_debug_renderer_info");
-				return info
-					? [
-							gl.getParameter(info.UNMASKED_VENDOR_WEBGL),
-							gl.getParameter(info.UNMASKED_RENDERER_WEBGL),
-						]
-					: null;
-			}),
-			remaining(),
-			timeoutMessage,
-		);
+		const read = async (): Promise<HostReading> => {
+			await page.setContent("<!DOCTYPE html><html><body></body></html>");
+			await page.addScriptTag({ content: readHostScript() });
+			return JSON.parse(
+				await page.evaluate(
+					() => (globalThis as any).document.documentElement.dataset.camouHost,
+				),
+			);
+		};
+		result = await within(read(), remaining(), timeoutMessage);
 	} catch (error) {
 		failed = true;
 		failure = error;

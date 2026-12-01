@@ -10,12 +10,14 @@ Every draw takes one `random.Random`, in a fixed order (GPU, then webgl, then
 webgl2), so a seeded identity always presents the same device.
 """
 
+from enum import Enum
 from functools import lru_cache
 from random import Random
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import orjson
 
+from ._warnings import WARNINGS_DATA, LeakWarning
 from .coherence import gpu_fits_cpu, gpu_fits_machine, gpu_fits_os
 from .fingerprints import _FPGEN_OS, _generator, gpu_screen_is_plausible, is_software_renderer
 from .host_rendering import gpu_family
@@ -88,6 +90,155 @@ _MAX_UNIFORM_BLOCK_SIZE_CAP = 64 * 1024
 # presents none of RFP's other changes (UTC, rounded windows), so "Mozilla"
 # beside them names a browser that does not exist.
 _RFP_RENDERER = 'Mozilla'
+
+
+class Bound(Enum):
+    """Which way a claimed WebGL limit must sit against the host's."""
+
+    # A maximum: the claim may not exceed the host's (each element of an array).
+    MAX = 'max'
+    # A minimum or an alignment: the claim may not be below the host's.
+    MIN = 'min'
+    # [low, high]: the claimed range must lie inside the host's.
+    RANGE = 'range'
+
+
+# The limits a page can test by allocating, linking or drawing at the claimed
+# value: the getters return the identity's, but every call is validated
+# against the host's GL (webgl-spoofing.patch spoofs only getParameter). A
+# claim the host cannot honour fails with INVALID_VALUE, a link error or a
+# clamp where the claimed device succeeds (camoucore#12). Hints a driver need
+# not enforce (MAX_ELEMENTS_VERTICES/INDICES, MAX_ELEMENT_INDEX,
+# MAX_SERVER_WAIT_TIMEOUT) and current state (masks, bit depths) are left out.
+# Keyed by GLenum, as the `*:parameters` config keys are.
+HOST_LIMITS: Dict[int, Tuple[str, Bound]] = {
+    0x0D33: ('MAX_TEXTURE_SIZE', Bound.MAX),
+    0x0D3A: ('MAX_VIEWPORT_DIMS', Bound.MAX),
+    0x84E8: ('MAX_RENDERBUFFER_SIZE', Bound.MAX),
+    0x851C: ('MAX_CUBE_MAP_TEXTURE_SIZE', Bound.MAX),
+    0x8869: ('MAX_VERTEX_ATTRIBS', Bound.MAX),
+    0x8872: ('MAX_TEXTURE_IMAGE_UNITS', Bound.MAX),
+    0x8B4C: ('MAX_VERTEX_TEXTURE_IMAGE_UNITS', Bound.MAX),
+    0x8B4D: ('MAX_COMBINED_TEXTURE_IMAGE_UNITS', Bound.MAX),
+    0x8DFB: ('MAX_VERTEX_UNIFORM_VECTORS', Bound.MAX),
+    0x8DFC: ('MAX_VARYING_VECTORS', Bound.MAX),
+    0x8DFD: ('MAX_FRAGMENT_UNIFORM_VECTORS', Bound.MAX),
+    0x846D: ('ALIASED_POINT_SIZE_RANGE', Bound.RANGE),
+    0x846E: ('ALIASED_LINE_WIDTH_RANGE', Bound.RANGE),
+    0x8073: ('MAX_3D_TEXTURE_SIZE', Bound.MAX),
+    0x88FF: ('MAX_ARRAY_TEXTURE_LAYERS', Bound.MAX),
+    0x84FD: ('MAX_TEXTURE_LOD_BIAS', Bound.MAX),
+    0x8D57: ('MAX_SAMPLES', Bound.MAX),
+    0x8CDF: ('MAX_COLOR_ATTACHMENTS', Bound.MAX),
+    0x8824: ('MAX_DRAW_BUFFERS', Bound.MAX),
+    0x8A2B: ('MAX_VERTEX_UNIFORM_BLOCKS', Bound.MAX),
+    0x8A2D: ('MAX_FRAGMENT_UNIFORM_BLOCKS', Bound.MAX),
+    0x8A2E: ('MAX_COMBINED_UNIFORM_BLOCKS', Bound.MAX),
+    0x8A2F: ('MAX_UNIFORM_BUFFER_BINDINGS', Bound.MAX),
+    0x8A30: ('MAX_UNIFORM_BLOCK_SIZE', Bound.MAX),
+    0x8A31: ('MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS', Bound.MAX),
+    0x8A33: ('MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS', Bound.MAX),
+    0x8B49: ('MAX_FRAGMENT_UNIFORM_COMPONENTS', Bound.MAX),
+    0x8B4A: ('MAX_VERTEX_UNIFORM_COMPONENTS', Bound.MAX),
+    0x8B4B: ('MAX_VARYING_COMPONENTS', Bound.MAX),
+    0x9122: ('MAX_VERTEX_OUTPUT_COMPONENTS', Bound.MAX),
+    0x9125: ('MAX_FRAGMENT_INPUT_COMPONENTS', Bound.MAX),
+    0x8C80: ('MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS', Bound.MAX),
+    0x8C8A: ('MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS', Bound.MAX),
+    0x8C8B: ('MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS', Bound.MAX),
+    0x8905: ('MAX_PROGRAM_TEXEL_OFFSET', Bound.MAX),
+    0x8904: ('MIN_PROGRAM_TEXEL_OFFSET', Bound.MIN),
+    # A buffer bound at a multiple of the claimed alignment must be a multiple
+    # of the host's: both are powers of two, so the claim may not be smaller.
+    0x8A34: ('UNIFORM_BUFFER_OFFSET_ALIGNMENT', Bound.MIN),
+}
+
+# The config prefix of each WebGL context, as the host probe reports them.
+WEBGL_CONTEXTS = ('webGl', 'webGl2')
+
+# What the host probe reports per context: {'parameters': {GLenum string:
+# value}, 'supportedExtensions': [...]}, or None for a context it cannot make.
+HostWebGl = Mapping[str, Optional[Mapping[str, Any]]]
+
+
+def _limit_refused(bound: Bound, claimed: Any, host: Any) -> bool:
+    if bound is Bound.RANGE:
+        return claimed[0] < host[0] or claimed[1] > host[1]
+    claims = claimed if isinstance(claimed, list) else [claimed]
+    hosts = host if isinstance(host, list) else [host]
+    if bound is Bound.MIN:
+        return any(c < h for c, h in zip(claims, hosts))
+    return any(c > h for c, h in zip(claims, hosts))
+
+
+def refused_limits(config: Mapping[str, Any], host: HostWebGl) -> List[str]:
+    """What `config` claims that the host's WebGL refuses, as 'webGl2 MAX_SAMPLES
+    16 > 8' or 'webGl EXT_foo', in a fixed order; empty when the host honours
+    every claim. A context the host cannot create refuses the whole context."""
+    refused = []
+    for ctx in WEBGL_CONTEXTS:
+        parameters = config.get(f'{ctx}:parameters')
+        if not parameters:
+            continue
+        on_host = host.get(ctx)
+        if not on_host:
+            refused.append(f'{ctx} context')
+            continue
+        host_parameters = on_host['parameters']
+        for pname, (name, bound) in HOST_LIMITS.items():
+            claimed = parameters.get(str(pname))
+            if claimed is None:
+                continue
+            have = host_parameters.get(str(pname))
+            if have is None:
+                refused.append(f'{ctx} {name} {claimed} (none on the host)')
+            elif _limit_refused(bound, claimed, have):
+                relation = '<' if bound is Bound.MIN else '>'
+                refused.append(f'{ctx} {name} {claimed} {"outside" if bound is Bound.RANGE else relation} {have}')
+        host_extensions = set(on_host['supportedExtensions'])
+        refused.extend(
+            f'{ctx} {extension}'
+            for extension in config.get(f'{ctx}:supportedExtensions', ())
+            if extension not in host_extensions
+        )
+    return refused
+
+
+def with_host_limits(config: Dict[str, Any], host: HostWebGl) -> Dict[str, Any]:
+    """`config` claiming the host's own reading of every limit HOST_LIMITS lists
+    and the host's extensions, in each context both have.
+
+    For an identity that claims the GPU the canvas renders on: that GPU's
+    recorded devices come from other machines and other driver versions (fpgen's
+    llvmpipe claims 4096 vertex uniform vectors; Mesa's llvmpipe allows 4088), and
+    a page testing a limit meets this machine's either way. Stock Firefox on this
+    machine reports these values, so the claim is the host's whichever way the
+    recording differs, above or below.
+    """
+    for ctx in WEBGL_CONTEXTS:
+        on_host = host.get(ctx)
+        if not on_host or not config.get(f'{ctx}:parameters'):
+            continue
+        config[f'{ctx}:parameters'].update(
+            {pname: value for pname, value in on_host['parameters'].items() if int(pname) in HOST_LIMITS}
+        )
+        config[f'{ctx}:supportedExtensions'] = list(on_host['supportedExtensions'])
+    return config
+
+
+class HostRefusesDevice(ValueError):
+    """No recorded device the draw could take is one the host's WebGL honours.
+
+    `refused` is what the closest one claims beyond the host (refused_limits).
+    """
+
+    def __init__(self, what: str, refused: Sequence[str]):
+        self.refused = list(refused)
+        super().__init__(
+            f'This machine\'s WebGL cannot honour {what}: a page allocating, linking '
+            f'or drawing at a claimed limit would fail where that device succeeds. '
+            f'Refused: {", ".join(self.refused)}'
+        )
 
 
 def _filtered_extensions(target_os: str) -> FrozenSet[str]:
@@ -216,18 +367,118 @@ def recorded_devices(target_os: str, vendor: str, renderer: str) -> List[Dict[st
     ]
 
 
-def _webgl_config(target_os: str, gpu: Dict[str, str], rng: Random) -> Dict[str, Any]:
+def _fitting(results: Tuple[Any, ...], fit: Sequence[float]) -> Tuple[Tuple[Any, ...], List[float]]:
+    """`results` whose fitting share is above zero, weighted by probability times that share."""
+    kept = [(result, result.probability * share) for result, share in zip(results, fit) if share > 0]
+    return tuple(result for result, _ in kept), [weight for _, weight in kept]
+
+
+@lru_cache(maxsize=None)
+def _devices(target_os: str, gpu_json: str) -> Tuple[Tuple[Any, Tuple[Tuple[Any, Dict[str, Any]], ...]], ...]:
+    """Every (webgl result, ((webgl2 result, config), ...)) fpgen recorded behind this GPU."""
+    gpu = orjson.loads(gpu_json)
     gpu_pin = _pin('gpu', gpu)
-    webgl = _choose(rng, _trace('webgl', target_os, (gpu_pin,)))
-    webgl2 = _choose(rng, _trace('webgl2', target_os, (gpu_pin, _pin('webgl', webgl))))
-    return to_config(webgl, webgl2, target_os)
+    return tuple(
+        (
+            webgl,
+            tuple(
+                (webgl2, to_config(webgl.value, webgl2.value, target_os))
+                for webgl2 in _trace('webgl2', target_os, (gpu_pin, _pin('webgl', webgl.value)))
+            ),
+        )
+        for webgl in _trace('webgl', target_os, (gpu_pin,))
+    )
 
 
-def webgl_for_gpu(target_os: str, vendor: str, renderer: str, seed: Optional[int] = None) -> Dict[str, Any]:
+def _gpu_key(gpu: Mapping[str, str]) -> str:
+    # As given: fpgen's lookup index is keyed by the value's JSON, key order included.
+    return orjson.dumps(dict(gpu)).decode()
+
+
+def _share(webgl2s: Sequence[Tuple[Any, Any]], fits: Sequence[float]) -> float:
+    """The weight of the webgl2s that fit; exactly 1.0 when all do, so the
+    draw's weights stay fpgen's own."""
+    if all(fit == 1.0 for fit in fits):
+        return 1.0
+    return sum(webgl2.probability * fit for (webgl2, _), fit in zip(webgl2s, fits))
+
+
+def _fit_shares(target_os: str, gpu: Mapping[str, str], host: Optional[HostWebGl]) -> List[List[float]]:
+    """Per recorded webgl, per webgl2: 1.0 where the host honours the device, else 0.0."""
+    return [
+        [1.0 if host is None or not refused_limits(config, host) else 0.0 for _, config in pairs]
+        for _, pairs in _devices(target_os, _gpu_key(gpu))
+    ]
+
+
+def _fitting_mass(target_os: str, gpu: Mapping[str, str], host: Optional[HostWebGl]) -> float:
+    """The share of this GPU's recorded devices, by fpgen's weights, the host honours."""
+    shares = _fit_shares(target_os, gpu, host)
+    if all(fit == 1.0 for fits in shares for fit in fits):
+        return 1.0
+    return sum(
+        webgl.probability * _share(pairs, fits)
+        for (webgl, pairs), fits in zip(_devices(target_os, _gpu_key(gpu)), shares)
+    )
+
+
+def _closest_refusal(target_os: str, gpus: Sequence[Mapping[str, str]], host: HostWebGl) -> List[str]:
+    """What the device that comes closest to fitting claims beyond the host."""
+    return min(
+        (
+            refused_limits(config, host)
+            for gpu in gpus
+            for _, pairs in _devices(target_os, _gpu_key(gpu))
+            for _, config in pairs
+        ),
+        key=len,
+        default=[],
+    )
+
+
+def _webgl_config(
+    target_os: str, gpu: Mapping[str, str], rng: Random, host: Optional[HostWebGl] = None
+) -> Dict[str, Any]:
+    """One recorded device behind `gpu`, drawn as fpgen weighs them, among those
+    the host honours (all of them without `host`).
+
+    The draw takes the webgl, then the webgl2 recorded beside it. Each webgl is
+    weighed by the share of its webgl2s that fit, so when every device fits the
+    weights, and so a seeded draw, are the same as with no host.
+    """
+    devices = _devices(target_os, _gpu_key(gpu))
+    shares = _fit_shares(target_os, gpu, host)
+    fit = [_share(pairs, fits) for (_, pairs), fits in zip(devices, shares)]
+    webgls, weights = _fitting(tuple(webgl for webgl, _ in devices), fit)
+    if not webgls:
+        raise HostRefusesDevice(
+            f"any recorded {gpu['renderer']!r} device", _closest_refusal(target_os, [gpu], host or {})
+        )
+    webgl = rng.choices(webgls, weights=weights)[0]
+    index = next(i for i, (other, _) in enumerate(devices) if other is webgl)
+    pairs = devices[index]
+    webgl2s, weights2 = _fitting(tuple(w2 for w2, _ in pairs[1]), shares[index])
+    webgl2 = rng.choices(webgl2s, weights=weights2)[0]
+    config = next(config for w2, config in pairs[1] if w2 is webgl2)
+    # The values are cached; the caller gets its own copy.
+    return orjson.loads(orjson.dumps(config))
+
+
+def webgl_for_gpu(
+    target_os: str,
+    vendor: str,
+    renderer: str,
+    seed: Optional[int] = None,
+    host: Optional[HostWebGl] = None,
+) -> Dict[str, Any]:
     """The WebGL config of a device with this GPU, as Firefox on `target_os` reports it.
+
+    With `host` (host_rendering.host_webgl), only a recorded device whose every
+    limit and extension the host's WebGL honours is drawn (refused_limits).
 
     Raises ValueError for a GPU fpgen has never seen Firefox report on that OS:
     it has no recorded parameters, and another device's would contradict it.
+    Raises HostRefusesDevice when `host` honours none of its devices.
     """
     if (vendor, renderer) not in firefox_gpus(target_os):
         raise ValueError(
@@ -235,7 +486,38 @@ def webgl_for_gpu(target_os: str, vendor: str, renderer: str, seed: Optional[int
             f'from Firefox on {_FPGEN_OS[target_os]}. Possible pairs: '
             f'{sorted(firefox_gpus(target_os))}'
         )
-    return _webgl_config(target_os, {'vendor': vendor, 'renderer': renderer}, Random(seed))
+    return _webgl_config(target_os, {'vendor': vendor, 'renderer': renderer}, Random(seed), host)
+
+
+def draw_within_host(
+    draw: Callable[..., Dict[str, Any]],
+    host_limits: Callable[[], Optional[HostWebGl]],
+    refuse: bool,
+    i_know_what_im_doing: Optional[bool],
+) -> Dict[str, Any]:
+    """`draw(host=...)` among the recorded devices the host's WebGL honours.
+
+    The getters report the identity's limits, but a page's allocations, links
+    and draws are validated against the host's GL, so a claim above it fails
+    where the claimed device succeeds (camoucore#12). When the host honours
+    no device the draw could take: with `refuse` (a GPU named on the host's
+    own OS) the launch raises, as for a GPU fpgen never recorded, unless
+    i_know_what_im_doing; otherwise the draw is the one without the host, with
+    a LeakWarning naming what a page can test. A host without WebGL filters
+    nothing.
+    """
+    limits = host_limits()
+    if limits is None:
+        return draw(host=None)
+    try:
+        return draw(host=limits)
+    except HostRefusesDevice as exc:
+        if refuse and not i_know_what_im_doing:
+            raise
+        LeakWarning.warn(
+            WARNINGS_DATA['webgl_host_limits'].format(refused=', '.join(exc.refused)), i_know_what_im_doing
+        )
+        return draw(host=None)
 
 
 def draw_os_for_cpu(cpu_arch: str) -> str:
@@ -261,10 +543,15 @@ def sample_webgl_for_screen(
     cores: Optional[int] = None,
     cpu: Optional[Dict[str, str]] = None,
     family: Optional[str] = None,
+    host: Optional[HostWebGl] = None,
 ) -> Dict[str, Any]:
     """Draw a GPU for a synthetic identity, weighted as fpgen records Firefox
     on `target_os`, and its WebGL config. With `family`, only that vendor's
-    GPUs are drawn (host_rendering.gpu_family).
+    GPUs are drawn (host_rendering.gpu_family). With `host`
+    (host_rendering.host_webgl), only devices whose every limit and extension
+    the host's WebGL honours: each GPU is weighed by the share of its devices
+    that fit, so when all fit the draw is the same as without `host`.
+    Raises HostRefusesDevice when no device the rest of the identity allows fits.
 
     Only GPUs the rest of the identity can stand beside are drawn: never a
     software rasteriser, a GPU the OS cannot report, the resistFingerprinting
@@ -314,4 +601,14 @@ def sample_webgl_for_screen(
         vendor = f'{family} ' if family else ''
         raise ValueError(f'No recorded {target_os} {vendor}GPU fits a {width}x{height} screen')
     rng = Random(seed)
-    return _webgl_config(target_os, _choose(rng, candidates), rng)
+    if host is None:
+        return _webgl_config(target_os, _choose(rng, candidates), rng)
+    masses = [_fitting_mass(target_os, result.value, host) for result in candidates]
+    fitting, weights = _fitting(candidates, masses)
+    if not fitting:
+        raise HostRefusesDevice(
+            f'any recorded {target_os} GPU this identity could claim',
+            _closest_refusal(target_os, [result.value for result in candidates], host),
+        )
+    gpu = rng.choices(fitting, weights=weights)[0].value
+    return _webgl_config(target_os, gpu, rng, host)
