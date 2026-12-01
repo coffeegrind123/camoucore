@@ -13,7 +13,13 @@ from camoucore.camoufox import coherence
 from camoucore.camoufox.fingerprints import X86_INTEL_SHARE, is_software_renderer, set_cpu_default
 from camoucore.camoufox.pkgman import LAUNCHER_CONSTANTS
 from camoucore.camoufox import utils
-from camoucore.camoufox.utils import _os_for_cpu, cpu_identity_pref, launch_cpu_identity_pref, vpx_realtime_only
+from camoucore.camoufox.utils import (
+    _os_for_cpu,
+    arm_emulation_fast,
+    cpu_identity_pref,
+    launch_cpu_identity_pref,
+    vpx_realtime_only,
+)
 from camoucore.camoufox.webgl import sample_webgl_for_screen
 
 from test_identity_salt import config_of, host
@@ -220,12 +226,49 @@ def test_the_pref_values_are_the_patchs():
 APPLE_ARM = {"cpu:arch": "arm", "cpu:manufacturer": "apple"}
 
 
-def test_a_drawn_arm_cpu_computes_as_the_host():
-    # The ARM64 emulation is 6-87x slower than native, a timing tell, so the
-    # launcher does not choose it on its own until it is fast.
+def test_a_drawn_arm_cpu_computes_as_arm_on_a_fast_build():
+    # A build whose ARM64 emulation is fast says so; on any other the
+    # emulation runs 6-87x slower than native, a timing tell, and a drawn ARM
+    # CPU computes as the host.
     assert LAUNCHER_CONSTANTS["cpuIdentityArmWhenDrawn"] is False
+    assert launch_cpu_identity_pref(APPLE_ARM, caller_named_cpu=False, arm_fast=lambda: True) == 3
+    assert launch_cpu_identity_pref(APPLE_ARM, caller_named_cpu=False, arm_fast=lambda: False) == 0
     assert launch_cpu_identity_pref(APPLE_ARM, caller_named_cpu=False) == 0
     assert launch_cpu_identity_pref(APPLE_ARM, caller_named_cpu=True) == 3
+
+
+def test_the_build_is_asked_only_for_a_drawn_arm_cpu():
+    def ask():
+        raise AssertionError("asked the build about ARM for a non-ARM or named CPU")
+
+    assert launch_cpu_identity_pref({"cpu:arch": "x86", "cpu:manufacturer": "intel"}, False, ask) == 1
+    assert launch_cpu_identity_pref(APPLE_ARM, True, ask) == 3
+
+
+def _build(tmp_path, capabilities):
+    binary = tmp_path / "camoufox-bin"
+    binary.write_text("")
+    if capabilities is not None:
+        (tmp_path / "capabilities.json").write_text(capabilities)
+    return binary
+
+
+def test_a_build_says_its_arm_emulation_is_fast(tmp_path):
+    assert arm_emulation_fast(_build(tmp_path, '{"armEmulation": "fast"}')) is True
+
+
+@pytest.mark.parametrize("capabilities", [None, "{}", '{"armEmulation": "slow"}', "[]"])
+def test_a_build_that_does_not_say_so_is_slow(tmp_path, capabilities):
+    assert arm_emulation_fast(_build(tmp_path, capabilities)) is False
+
+
+def test_a_macos_app_bundle_says_so_from_resources(tmp_path):
+    macos = tmp_path / "Camoufox.app" / "Contents" / "MacOS"
+    resources = macos.parent / "Resources"
+    macos.mkdir(parents=True)
+    resources.mkdir()
+    (resources / "capabilities.json").write_text('{"armEmulation": "fast"}')
+    assert arm_emulation_fast(macos / "camoufox") is True
 
 
 def test_a_drawn_x86_vendor_is_still_sent():
@@ -255,6 +298,18 @@ def test_a_drawn_mac_launches_without_the_arm_emulation():
             continue
         arm += 1
         assert "general.cpu_identity" not in prefs
+    assert arm, "no ARM Mac drawn in 6 launches (59 of 60 are)"
+
+
+def test_a_drawn_mac_launches_with_the_arm_emulation_on_a_fast_build(monkeypatch):
+    monkeypatch.setattr(utils, "arm_emulation_fast", lambda path=None: True)
+    arm = 0
+    for _ in range(6):
+        config, prefs = _launch(os="macos")
+        if config.get("cpu:arch") != "arm":
+            continue
+        arm += 1
+        assert prefs["general.cpu_identity"] == 3
     assert arm, "no ARM Mac drawn in 6 launches (59 of 60 are)"
 
 
