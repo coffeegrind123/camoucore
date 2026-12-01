@@ -150,6 +150,8 @@ beforeAll(async () => {
 	deps.stockProfileDiskCapacityKb = () => HOST.disk_capacity_kb;
 	deps.hostOsKey = () => HOST.host_os_key;
 	deps.hostGpu = async () => HOST.host_gpu;
+	// The goldens predate the host's WebGL limits, which filter nothing here.
+	deps.hostWebgl = async () => null;
 	deps.largestDisplay = () => ({
 		width: HOST.display[0],
 		height: HOST.display[1],

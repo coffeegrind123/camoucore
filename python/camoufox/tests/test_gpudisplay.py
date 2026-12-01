@@ -397,7 +397,7 @@ class TestLaunch:
 
     def test_the_probe_reads_with_the_launch_rendering_prefs_only(self, monkeypatch):
         calls = []
-        monkeypatch.setattr(host_rendering, '_host_gpu', lambda *args: calls.append(args))
+        monkeypatch.setattr(host_rendering, '_host_probe', lambda *args: calls.append(args) or {'gpu': None, 'webgl': None})
         host_rendering.host_gpu('/x/camoufox', False, {'DISPLAY': ':77'}, {**GPU_PREFS, 'intl.locale.requested': 'en-US'})
 
         assert calls == [('/x/camoufox', False, (('DISPLAY', ':77'),), tuple(sorted(GPU_PREFS.items())))]

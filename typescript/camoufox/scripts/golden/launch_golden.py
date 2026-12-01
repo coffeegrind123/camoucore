@@ -123,6 +123,8 @@ fingerprints.host_cpu_count = lambda: HOST['cpu_count']
 utils._stock_profile_disk_capacity_kb = lambda: HOST['disk_capacity_kb']
 utils._host_os_key = lambda: HOST['host_os_key']
 utils.host_gpu = lambda *args: HOST['host_gpu']
+# The goldens predate the host's WebGL limits, which filter nothing here.
+utils.host_webgl = lambda *args: None
 def _display():
     from camoucore.display import DisplaySize
 

@@ -50,6 +50,7 @@ import {
 	launchCores,
 	launchCpuArch,
 	launchGeometry,
+	launchHostWebgl,
 	launchOptions,
 	launchOs,
 	pinnedCoreCount,
@@ -253,6 +254,7 @@ async function launchWith(
 	(browser as any)._camoufoxHostIdentity = identity;
 	(browser as any)._camoufoxLaunchCores = launchCores(fromOptions);
 	(browser as any)._camoufoxCpuArch = launchCpuArch(fromOptions);
+	(browser as any)._camoufoxHostWebgl = launchHostWebgl(fromOptions);
 	return attachVirtualDisplay(browser, virtualDisplay);
 }
 
@@ -363,6 +365,9 @@ export async function NewContext(
 			? (browser as any)._camoufoxCpuArch
 			: null,
 		locale: contextOptions.locale,
+		host_webgl: Object.hasOwn(browser, "_camoufoxHostWebgl")
+			? await (browser as any)._camoufoxHostWebgl?.()
+			: null,
 	});
 
 	// Merge the generated context options with user overrides (user wins). They

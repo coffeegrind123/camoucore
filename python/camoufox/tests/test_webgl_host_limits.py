@@ -1,0 +1,248 @@
+"""An identity claims only WebGL limits and extensions the host's WebGL honours
+(camoucore#12).
+
+The getters report the identity's values, but every allocation, link and draw
+is validated against the host's GL. The fixture is what the host probe read
+from Firefox 159 under Xvfb (2026-12-01): on Mesa llvmpipe (LLVM 20.1.2), and on
+Mesa's d3d12 driver over WSL's GPU (an RTX 4090), which Firefox names
+"Generic Renderer".
+
+Run with:
+    python -m pytest python/camoufox/tests/test_webgl_host_limits.py -v
+"""
+
+import json
+import warnings
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from camoucore.camoufox import host_rendering, utils, webgl
+from camoucore.camoufox._warnings import LeakWarning
+from camoucore.camoufox.fingerprints import generate_context_fingerprint, is_software_renderer
+from camoucore.camoufox.webgl import (
+    HostRefusesDevice,
+    firefox_gpus,
+    recorded_devices,
+    refused_limits,
+    sample_webgl_for_screen,
+    webgl_for_gpu,
+)
+
+DATA = Path(__file__).parent / 'data'
+LLVMPIPE = json.loads((DATA / 'host-webgl-llvmpipe.json').read_text())
+D3D12_WSL = json.loads((DATA / 'host-webgl-d3d12-wsl.json').read_text())
+GTX_980 = ('NVIDIA Corporation', 'NVIDIA GeForce GTX 980, or similar')
+LLVMPIPE_GPU = ('Mesa', 'llvmpipe, or similar')
+
+
+def roomy(host):
+    """`host` with every limit raised and every recorded extension added: it honours anything."""
+    out = json.loads(json.dumps(host))
+    for ctx, reading in out.items():
+        for pname, (_, bound) in webgl.HOST_LIMITS.items():
+            if bound is webgl.Bound.RANGE:
+                reading['parameters'][str(pname)] = [0, 1e9]
+            elif bound is webgl.Bound.MIN:
+                reading['parameters'][str(pname)] = -1e9 if pname == 0x8904 else 1
+            else:
+                reading['parameters'][str(pname)] = [1e12, 1e12] if pname == 0x0D3A else 1e12
+        reading['supportedExtensions'] = sorted(
+            {e for os_key in ('lin', 'win', 'mac') for v, r in firefox_gpus(os_key)
+             for d in recorded_devices(os_key, v, r) for e in d.get(f'{ctx}:supportedExtensions', ())}
+        )
+    return out
+
+
+def only(host, fits):
+    """A host whose limits are exactly one recorded device's: that device fits."""
+    out = json.loads(json.dumps(host))
+    for ctx in ('webGl', 'webGl2'):
+        if fits.get(f'{ctx}:parameters'):
+            out[ctx]['parameters'].update(
+                {k: v for k, v in fits[f'{ctx}:parameters'].items() if int(k) in webgl.HOST_LIMITS}
+            )
+            out[ctx]['supportedExtensions'] = list(fits[f'{ctx}:supportedExtensions'])
+    return out
+
+
+class TestRefusedLimits:
+    def test_the_gtx_980_claims_what_llvmpipe_refuses(self):
+        refused = set()
+        for device in recorded_devices('lin', *GTX_980):
+            refused.update(refused_limits(device, LLVMPIPE))
+        names = ' '.join(sorted(refused))
+        for limit in ('MAX_TEXTURE_SIZE 32768 > 16384', 'MAX_3D_TEXTURE_SIZE 16384 > 2048', 'MAX_SAMPLES 32 > 4'):
+            assert limit in names
+
+    def test_the_hosts_own_gpu_was_recorded_on_another_driver(self):
+        # Why the host's GPU claims the host's own reading (with_host_limits):
+        # fpgen's llvmpipe devices come from another Mesa, and none fits this one.
+        refusals = [refused_limits(d, LLVMPIPE) for d in recorded_devices('lin', *LLVMPIPE_GPU)]
+        assert all(refusals)
+        assert any('webGl2 MAX_SAMPLES 8 > 4' in r for r in refusals)
+
+    def test_with_host_limits_claims_the_hosts_reading(self):
+        for device in recorded_devices('lin', *LLVMPIPE_GPU):
+            claimed = webgl.with_host_limits(device, LLVMPIPE)
+            assert not refused_limits(claimed, LLVMPIPE)
+            assert claimed['webGl2:parameters']['36183'] == 4
+            assert claimed['webGl:supportedExtensions'] == LLVMPIPE['webGl']['supportedExtensions']
+
+    def test_a_smaller_alignment_than_the_hosts_is_refused(self):
+        # A uniform buffer bound at a multiple of 32 is not one of 256.
+        device = {'webGl2:parameters': {'35380': 32}, 'webGl:parameters': {'3379': 1}}
+        assert refused_limits(device, D3D12_WSL) == ['webGl2 UNIFORM_BUFFER_OFFSET_ALIGNMENT 32 < 256']
+        assert refused_limits(device, LLVMPIPE) == []
+
+    def test_a_range_wider_than_the_hosts_is_refused(self):
+        device = {'webGl:parameters': {'33901': [1, 2047]}}
+        assert refused_limits(device, LLVMPIPE) == ['webGl ALIASED_POINT_SIZE_RANGE [1, 2047] outside [1, 256]']
+
+    def test_an_extension_the_host_lacks_is_refused(self):
+        device = {'webGl:parameters': {'3379': 1}, 'webGl:supportedExtensions': ['WEBGL_provoking_vertex']}
+        assert 'WEBGL_provoking_vertex' not in LLVMPIPE['webGl']['supportedExtensions']
+        assert refused_limits(device, LLVMPIPE) == ['webGl WEBGL_provoking_vertex']
+
+    def test_a_context_the_host_cannot_make_is_refused(self):
+        device = {'webGl2:parameters': {'3379': 1}}
+        assert refused_limits(device, {'webGl': LLVMPIPE['webGl'], 'webGl2': None}) == ['webGl2 context']
+
+
+class TestDraw:
+    def test_a_named_gpu_draws_only_a_device_the_host_honours(self):
+        devices = recorded_devices('win', 'Google Inc. (NVIDIA)', sorted(r for v, r in firefox_gpus('win') if 'NVIDIA' in v)[0])
+        assert len(devices) >= 1
+        host = only(LLVMPIPE, devices[-1])
+        for seed in range(20):
+            config = webgl_for_gpu('win', devices[-1]['webGl:vendor'], devices[-1]['webGl:renderer'], seed=seed, host=host)
+            config.pop('webGl2Enabled')
+            assert not refused_limits(config, host)
+
+    def test_a_named_gpu_the_host_refuses_raises_with_what_it_refuses(self):
+        with pytest.raises(HostRefusesDevice) as caught:
+            webgl_for_gpu('lin', *GTX_980, host=LLVMPIPE)
+        assert caught.value.refused and 'GeForce GTX 980' in str(caught.value)
+
+    def test_a_host_that_honours_everything_draws_as_without_one(self):
+        host = roomy(LLVMPIPE)
+        for seed in range(30):
+            assert webgl_for_gpu('lin', *GTX_980, seed=seed, host=host) == webgl_for_gpu('lin', *GTX_980, seed=seed)
+            for os_key in ('lin', 'win', 'mac'):
+                assert sample_webgl_for_screen(os_key, 1920, 1080, seed=seed, host=host) == sample_webgl_for_screen(
+                    os_key, 1920, 1080, seed=seed
+                )
+
+    def test_a_drawn_gpu_is_one_with_a_device_the_host_honours(self):
+        # A host shaped like one recorded Linux device: every draw fits it.
+        fit = next(d for v, r in sorted(firefox_gpus('lin')) if not is_software_renderer(r)
+                   for d in recorded_devices('lin', v, r))
+        host = only(LLVMPIPE, fit)
+        for seed in range(40):
+            config = sample_webgl_for_screen('lin', 1920, 1080, seed=seed, host=host)
+            config.pop('webGl2Enabled')
+            assert not refused_limits(config, host)
+
+    def test_a_draw_nothing_fits_raises(self):
+        with pytest.raises(HostRefusesDevice):
+            sample_webgl_for_screen('win', 1920, 1080, seed=1, host=LLVMPIPE)
+        for os_key in ('lin', 'win', 'mac'):
+            with pytest.raises(HostRefusesDevice):
+                sample_webgl_for_screen(os_key, 1920, 1080, seed=1, host=D3D12_WSL)
+
+    def test_llvmpipe_draws_the_one_linux_device_it_honours(self):
+        for seed in range(20):
+            config = sample_webgl_for_screen('lin', 1920, 1080, seed=seed, host=LLVMPIPE)
+            assert config['webGl:renderer'] == 'Intel(R) HD Graphics, or similar'
+            config.pop('webGl2Enabled')
+            assert not refused_limits(config, LLVMPIPE)
+
+
+def launch(**kwargs):
+    from test_host_rendering import launch as host_launch
+
+    return host_launch(**kwargs)
+
+
+class TestLaunch:
+    """launch_options on a Linux host rendering on llvmpipe."""
+
+    def on_llvmpipe(self, host_gpu=LLVMPIPE_GPU):
+        return mock.patch.multiple(
+            utils,
+            _host_os_key=lambda: 'lin',
+            host_gpu=lambda *args: host_gpu,
+            host_webgl=lambda *args: LLVMPIPE,
+            has_display=lambda env: False,
+            installed_verstr=lambda: '150.0.2',
+            launch_path=lambda **kwargs: '/nonexistent/camoufox',
+        )
+
+    def test_a_gpu_named_on_the_hosts_os_that_it_refuses_raises(self):
+        with self.on_llvmpipe(), pytest.raises(HostRefusesDevice, match='MAX_TEXTURE_SIZE'):
+            launch(os='linux', webgl_config=GTX_980, i_know_what_im_doing=False)
+
+    def test_i_know_what_im_doing_keeps_the_named_gpu(self):
+        with self.on_llvmpipe():
+            _, config = launch(os='linux', webgl_config=GTX_980, i_know_what_im_doing=True)
+        assert config['webGl:renderer'] == GTX_980[1]
+
+    def test_another_os_warns_and_keeps_its_draw(self):
+        with self.on_llvmpipe(), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            _, config = launch(os='windows', i_know_what_im_doing=False)
+        refusals = [w for w in caught if issubclass(w.category, LeakWarning) and 'honours none' in str(w.message)]
+        assert len(refusals) == 1 and 'WEBGL_provoking_vertex' in str(refusals[0].message)
+        assert config['webGl:renderer']
+
+    def test_the_hosts_own_gpu_claims_a_device_it_honours(self):
+        with self.on_llvmpipe(), warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            _, config = launch(os='linux', i_know_what_im_doing=False)
+        assert config['webGl:renderer'] == LLVMPIPE_GPU[1]
+        assert not refused_limits(config, LLVMPIPE)
+        assert not [w for w in caught if 'honours none' in str(w.message)]
+
+    def test_webgl_off_does_not_probe_the_limits(self):
+        probes = []
+        with self.on_llvmpipe(), mock.patch.object(utils, 'host_webgl', lambda *a: probes.append(a)):
+            launch(os='windows', block_webgl=True)
+        assert probes == []
+
+
+class TestContext:
+    def test_a_context_draws_a_device_the_host_honours(self):
+        fit = next(d for v, r in sorted(firefox_gpus('win')) if not is_software_renderer(r)
+                   for d in recorded_devices('win', v, r))
+        host = only(LLVMPIPE, fit)
+        for _ in range(10):
+            fp = generate_context_fingerprint(os='windows', host_webgl=lambda: host)
+            assert not refused_limits(fp['config'], host)
+
+    def test_a_context_on_the_hosts_gpu_claims_its_limits(self):
+        fp = generate_context_fingerprint(os='linux', webgl_config=LLVMPIPE_GPU, host_webgl=lambda: LLVMPIPE)
+        assert fp['config']['webGl2:parameters']['36183'] == 4
+        assert not refused_limits(fp['config'], LLVMPIPE)
+
+    def test_a_context_nothing_fits_warns(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            generate_context_fingerprint(os='windows', host_webgl=lambda: LLVMPIPE)
+        assert [w for w in caught if 'honours none' in str(w.message)]
+
+
+class TestProbe:
+    def test_the_gpu_and_the_limits_come_from_one_launch(self, monkeypatch):
+        launches = []
+        reading = {'gpu': list(LLVMPIPE_GPU), 'webgl': LLVMPIPE}
+        monkeypatch.setattr(host_rendering, '_PROBED', {})
+        monkeypatch.setattr(host_rendering, '_probe_host', lambda *a: launches.append(a) or reading)
+        assert host_rendering.host_gpu('/x/camoufox', True, {}, {}) == LLVMPIPE_GPU
+        assert host_rendering.host_webgl('/x/camoufox', True, {}, {}) == LLVMPIPE
+        assert len(launches) == 1
+
+    def test_the_probe_reads_every_checked_limit(self):
+        script = host_rendering.read_host_script()
+        listed = json.loads(script.split('const pnames = ', 1)[1].split(';', 1)[0])
+        assert listed == sorted(webgl.HOST_LIMITS)

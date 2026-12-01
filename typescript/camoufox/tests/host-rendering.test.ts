@@ -400,7 +400,11 @@ it("the probe ignores what the launcher adds to the environment", async () => {
 	expect(second).toBe(first);
 	expect(launch).toHaveBeenCalledTimes(1);
 	resolveLaunch?.({
-		newPage: async () => ({ evaluate: async () => null }),
+		newPage: async () => ({
+			setContent: async () => undefined,
+			addScriptTag: async () => undefined,
+			evaluate: async () => JSON.stringify({ gpu: null, webgl: null }),
+		}),
 		close: async () => undefined,
 	});
 	await expect(second).resolves.toBeNull();
@@ -436,7 +440,11 @@ it("a timed-out page read closes its browser", async () => {
 	try {
 		const close = vi.fn(async () => undefined);
 		vi.spyOn(firefox, "launch").mockResolvedValue({
-			newPage: async () => ({ evaluate: () => new Promise(() => undefined) }),
+			newPage: async () => ({
+				setContent: async () => undefined,
+				addScriptTag: async () => undefined,
+				evaluate: () => new Promise(() => undefined),
+			}),
 			close,
 		} as any);
 		const pending = hostGpu("/nonexistent/hung-page-camoufox", true, {}, {});

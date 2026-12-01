@@ -85,6 +85,7 @@ import {
 	gpuFamily,
 	hasCanvasPlaceholder,
 	hostGpu,
+	hostWebgl,
 	rendersOnHardware,
 	setWebgpu,
 	WINDOWS_WEBGPU_LIMITS,
@@ -143,7 +144,14 @@ import {
 	warn,
 	warningText,
 } from "./warnings.js";
-import { firefoxGpus, sampleWebglForScreen, webglForGpu } from "./webgl.js";
+import {
+	drawWithinHost,
+	firefoxGpus,
+	type HostWebGl,
+	sampleWebglForScreen,
+	webglForGpu,
+	withHostLimits,
+} from "./webgl.js";
 
 type ListOrString = string | string[];
 
@@ -481,6 +489,7 @@ export const utilsDeps = {
 	drawVoiceConfig,
 	setMediaDevicesDefaults,
 	hostGpu,
+	hostWebgl,
 	selectGpu,
 	// The WebGL draws read fpgen's model, fetched on first use like Python's.
 	firefoxGpus: async (targetOs: string) => {
@@ -1586,6 +1595,25 @@ const WINDOW_DIM_KEYS = [
  * The CPU architecture a browser launched with these options computes as, from
  * its general.cpu_identity, or null when it computes as the host (0).
  */
+/**
+ * Reads, when first called, what the host WebGL of a browser launched from
+ * these options honours (hostWebgl), for its contexts' draws; null with WebGL
+ * off. The reading is the one launchOptions cached, when it took one.
+ */
+export function launchHostWebgl(
+	fromOptions: Record<string, any>,
+): (() => Promise<HostWebGl | null>) | null {
+	const prefs = fromOptions.firefoxUserPrefs ?? {};
+	if (prefs["webgl.disabled"]) return null;
+	return () =>
+		utilsDeps.hostWebgl(
+			fromOptions.executablePath,
+			fromOptions.headless,
+			fromOptions.env,
+			prefs,
+		);
+}
+
 export function launchCpuArch(fromOptions: Record<string, any>): string | null {
 	const pref = fromOptions.firefoxUserPrefs?.["general.cpu_identity"];
 	if (!pref) return null;
@@ -3719,34 +3747,61 @@ async function buildLaunchOptions({
 		// GPU source precedence is explicit webgl_config, caller/preset pair,
 		// host GPU, then the default sampler. webglForGpu raises for a GPU fpgen
 		// has never seen: the caller asked for something that does not exist.
-		if (pyTruthy(webgl_config)) {
-			const [vendor, renderer] = webgl_config as [string, string];
-			webglFp = await utilsDeps.webglForGpu(targetOs, vendor, renderer, seed());
-		} else if (
-			pyTruthy(config["webGl:vendor"]) &&
-			pyTruthy(config["webGl:renderer"])
-		) {
-			webglFp = await utilsDeps.webglForGpu(
-				targetOs,
-				config["webGl:vendor"],
-				config["webGl:renderer"],
-				seed(),
+		const named: [string, string] | null = pyTruthy(webgl_config)
+			? (webgl_config as [string, string])
+			: pyTruthy(config["webGl:vendor"]) && pyTruthy(config["webGl:renderer"])
+				? [config["webGl:vendor"], config["webGl:renderer"]]
+				: null;
+		const limits = () =>
+			utilsDeps.hostWebgl(
+				resolvedExecutable,
+				headless,
+				env,
+				firefox_user_prefs,
+			);
+		if (named) {
+			// A GPU the caller or preset named on the host's own OS raises when
+			// the host refuses all its devices; on another OS nothing can fit.
+			const identitySeed = seed();
+			webglFp = await drawWithinHost(
+				(hostLimits) =>
+					utilsDeps.webglForGpu(
+						targetOs,
+						named[0],
+						named[1],
+						identitySeed,
+						hostLimits,
+					),
+				limits,
+				targetOs === utilsDeps.hostOsKey(),
+				i_know_what_im_doing,
 			);
 		} else if (host) {
-			// Claim the GPU the canvas really renders on.
+			// Claim the GPU the canvas really renders on, with the limits a page
+			// measures on it here.
 			webglFp = await utilsDeps.webglForGpu(targetOs, ...host, seed());
+			const hostLimits = await limits();
+			if (hostLimits != null) webglFp = withHostLimits(webglFp, hostLimits);
 		} else {
 			// Synthetic path: keep the GPU coherent with the screen fpgen already
 			// picked. Sampling the two independently yields pairs no real machine
 			// ships -- a discrete desktop GPU behind a 1024x600 panel (#729).
-			webglFp = await utilsDeps.sampleWebglForScreen(
-				targetOs,
-				config["screen.width"],
-				config["screen.height"],
-				seed(),
-				config["navigator.hardwareConcurrency"],
-				config,
-				passthroughFamily,
+			const identitySeed = seed();
+			webglFp = await drawWithinHost(
+				(hostLimits) =>
+					utilsDeps.sampleWebglForScreen(
+						targetOs,
+						config["screen.width"],
+						config["screen.height"],
+						identitySeed,
+						config["navigator.hardwareConcurrency"],
+						config,
+						passthroughFamily,
+						hostLimits,
+					),
+				limits,
+				false,
+				i_know_what_im_doing,
 			);
 		}
 		const enableWebgl2 = webglFp.webGl2Enabled;

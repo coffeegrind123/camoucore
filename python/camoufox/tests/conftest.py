@@ -33,10 +33,11 @@ def no_host_gpu_probe(monkeypatch):
     """launch_options launches the browser to read the host's GPU when an
     identity claims the host's OS. This suite has no browser, and its results
     must not depend on the machine running it, so the host reads as having no
-    WebGL. Tests of the probe's consumers patch it themselves."""
+    WebGL, and its limits filter nothing. Tests of the probe's consumers patch it themselves."""
     from camoucore.camoufox import utils
 
     monkeypatch.setattr(utils, 'host_gpu', lambda *args: None)
+    monkeypatch.setattr(utils, 'host_webgl', lambda *args: None)
 
 
 @pytest.fixture(autouse=True)

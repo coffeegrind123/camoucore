@@ -311,7 +311,8 @@ def test_the_probe_ignores_what_the_launcher_adds_to_the_environment():
     launch_options' cached probe."""
     from camoucore.camoufox import host_rendering
 
-    with mock.patch.object(host_rendering, "_host_gpu", return_value=HOST_GPU) as probe:
+    reading = {"gpu": list(HOST_GPU), "webgl": None}
+    with mock.patch.object(host_rendering, "_host_probe", return_value=reading) as probe:
         host_gpu("/bin/camoufox", True, {"DISPLAY": ":0"}, {})
         host_gpu(
             "/bin/camoufox", True, {"DISPLAY": ":0", "CAMOU_CONFIG_1": "{}", "FONTCONFIG_FILE": "/x"},
@@ -463,7 +464,9 @@ def test_the_probe_does_not_key_on_the_identity(monkeypatch):
 
     reads = []
     monkeypatch.setattr(host_rendering, "_PROBED", {})
-    monkeypatch.setattr(host_rendering, "_probe_host_gpu", lambda *args: reads.append(args) or HOST_GPU)
+    monkeypatch.setattr(
+        host_rendering, "_probe_host", lambda *args: reads.append(args) or {"gpu": list(HOST_GPU), "webgl": None}
+    )
     for config in ("{}", '{"a": 1}'):
         env = {"DISPLAY": ":5", "CAMOU_CONFIG_1": config}
         assert host_gpu("/x/camoufox", False, env, {}) == HOST_GPU
@@ -480,7 +483,9 @@ def test_a_raw_probe_reads_unsanitized_and_is_cached_apart(monkeypatch):
 
     reads = []
     monkeypatch.setattr(host_rendering, "_PROBED", {})
-    monkeypatch.setattr(host_rendering, "_probe_host_gpu", lambda *args: reads.append(args) or HOST_GPU)
+    monkeypatch.setattr(
+        host_rendering, "_probe_host", lambda *args: reads.append(args) or {"gpu": list(HOST_GPU), "webgl": None}
+    )
     env = {"DISPLAY": ":5"}
     for raw in (False, True, False, True):
         assert host_gpu("/x/camoufox", False, env, {}, raw) == HOST_GPU

@@ -28,6 +28,7 @@ import {
 	pyTruthy,
 	ValueError,
 } from "./pycompat.js";
+import { LeakWarning, warningText } from "./warnings.js";
 
 export type TargetOS = "win" | "mac" | "lin";
 
@@ -37,6 +38,185 @@ export interface WebGLData {
 	"webGl:renderer": string;
 	webGl2Enabled?: boolean;
 	[key: string]: any;
+}
+
+/** Which way a claimed WebGL limit must sit against the host's. */
+export enum Bound {
+	/** A maximum: the claim may not exceed the host's (each element of an array). */
+	Max = "max",
+	/** A minimum or an alignment: the claim may not be below the host's. */
+	Min = "min",
+	/** [low, high]: the claimed range must lie inside the host's. */
+	Range = "range",
+}
+
+// The limits a page can test by allocating, linking or drawing at the claimed
+// value: the getters return the identity's, but every call is validated
+// against the host's GL (webgl-spoofing.patch spoofs only getParameter). A
+// claim the host cannot honour fails with INVALID_VALUE, a link error or a
+// clamp where the claimed device succeeds (camoucore#12). Hints a driver need
+// not enforce (MAX_ELEMENTS_VERTICES/INDICES, MAX_ELEMENT_INDEX,
+// MAX_SERVER_WAIT_TIMEOUT) and current state (masks, bit depths) are left out.
+// Keyed by GLenum, as the `*:parameters` config keys are. webgl.py's HOST_LIMITS.
+export const HOST_LIMITS: ReadonlyMap<number, readonly [string, Bound]> =
+	new Map([
+		[0x0d33, ["MAX_TEXTURE_SIZE", Bound.Max]],
+		[0x0d3a, ["MAX_VIEWPORT_DIMS", Bound.Max]],
+		[0x84e8, ["MAX_RENDERBUFFER_SIZE", Bound.Max]],
+		[0x851c, ["MAX_CUBE_MAP_TEXTURE_SIZE", Bound.Max]],
+		[0x8869, ["MAX_VERTEX_ATTRIBS", Bound.Max]],
+		[0x8872, ["MAX_TEXTURE_IMAGE_UNITS", Bound.Max]],
+		[0x8b4c, ["MAX_VERTEX_TEXTURE_IMAGE_UNITS", Bound.Max]],
+		[0x8b4d, ["MAX_COMBINED_TEXTURE_IMAGE_UNITS", Bound.Max]],
+		[0x8dfb, ["MAX_VERTEX_UNIFORM_VECTORS", Bound.Max]],
+		[0x8dfc, ["MAX_VARYING_VECTORS", Bound.Max]],
+		[0x8dfd, ["MAX_FRAGMENT_UNIFORM_VECTORS", Bound.Max]],
+		[0x846d, ["ALIASED_POINT_SIZE_RANGE", Bound.Range]],
+		[0x846e, ["ALIASED_LINE_WIDTH_RANGE", Bound.Range]],
+		[0x8073, ["MAX_3D_TEXTURE_SIZE", Bound.Max]],
+		[0x88ff, ["MAX_ARRAY_TEXTURE_LAYERS", Bound.Max]],
+		[0x84fd, ["MAX_TEXTURE_LOD_BIAS", Bound.Max]],
+		[0x8d57, ["MAX_SAMPLES", Bound.Max]],
+		[0x8cdf, ["MAX_COLOR_ATTACHMENTS", Bound.Max]],
+		[0x8824, ["MAX_DRAW_BUFFERS", Bound.Max]],
+		[0x8a2b, ["MAX_VERTEX_UNIFORM_BLOCKS", Bound.Max]],
+		[0x8a2d, ["MAX_FRAGMENT_UNIFORM_BLOCKS", Bound.Max]],
+		[0x8a2e, ["MAX_COMBINED_UNIFORM_BLOCKS", Bound.Max]],
+		[0x8a2f, ["MAX_UNIFORM_BUFFER_BINDINGS", Bound.Max]],
+		[0x8a30, ["MAX_UNIFORM_BLOCK_SIZE", Bound.Max]],
+		[0x8a31, ["MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS", Bound.Max]],
+		[0x8a33, ["MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS", Bound.Max]],
+		[0x8b49, ["MAX_FRAGMENT_UNIFORM_COMPONENTS", Bound.Max]],
+		[0x8b4a, ["MAX_VERTEX_UNIFORM_COMPONENTS", Bound.Max]],
+		[0x8b4b, ["MAX_VARYING_COMPONENTS", Bound.Max]],
+		[0x9122, ["MAX_VERTEX_OUTPUT_COMPONENTS", Bound.Max]],
+		[0x9125, ["MAX_FRAGMENT_INPUT_COMPONENTS", Bound.Max]],
+		[0x8c80, ["MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS", Bound.Max]],
+		[0x8c8a, ["MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS", Bound.Max]],
+		[0x8c8b, ["MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS", Bound.Max]],
+		[0x8905, ["MAX_PROGRAM_TEXEL_OFFSET", Bound.Max]],
+		[0x8904, ["MIN_PROGRAM_TEXEL_OFFSET", Bound.Min]],
+		// A buffer bound at a multiple of the claimed alignment must be a multiple
+		// of the host's: both are powers of two, so the claim may not be smaller.
+		[0x8a34, ["UNIFORM_BUFFER_OFFSET_ALIGNMENT", Bound.Min]],
+	]);
+
+/** The config prefix of each WebGL context, as the host probe reports them. */
+export const WEBGL_CONTEXTS = ["webGl", "webGl2"] as const;
+
+/** What the host probe reads from one WebGL context. */
+export interface HostContext {
+	parameters: Record<string, any>;
+	supportedExtensions: string[];
+}
+
+/** What the host's WebGL honours, per context; null for a context it cannot make. */
+export type HostWebGl = Partial<Record<string, HostContext | null>>;
+
+function limitRefused(bound: Bound, claimed: any, host: any): boolean {
+	if (bound === Bound.Range)
+		return claimed[0] < host[0] || claimed[1] > host[1];
+	const claims = Array.isArray(claimed) ? claimed : [claimed];
+	const hosts = Array.isArray(host) ? host : [host];
+	const pairs = claims
+		.slice(0, Math.min(claims.length, hosts.length))
+		.map((c, i) => [c, hosts[i]]);
+	return bound === Bound.Min
+		? pairs.some(([c, h]) => c < h)
+		: pairs.some(([c, h]) => c > h);
+}
+
+function pyValue(value: any): string {
+	return Array.isArray(value)
+		? `[${value.map(pyValue).join(", ")}]`
+		: pyStr(value);
+}
+
+/**
+ * What `config` claims that the host's WebGL refuses, as "webGl2 MAX_SAMPLES
+ * 16 > 8" or "webGl EXT_foo", in a fixed order; empty when the host honours
+ * every claim. A context the host cannot create refuses the whole context.
+ */
+export function refusedLimits(
+	config: Record<string, any>,
+	host: HostWebGl,
+): string[] {
+	const refused: string[] = [];
+	for (const ctx of WEBGL_CONTEXTS) {
+		const parameters = config[`${ctx}:parameters`];
+		if (!parameters || !Object.keys(parameters).length) continue;
+		const onHost = host[ctx];
+		if (!onHost) {
+			refused.push(`${ctx} context`);
+			continue;
+		}
+		for (const [pname, [name, bound]] of HOST_LIMITS) {
+			const claimed = parameters[String(pname)];
+			if (claimed == null) continue;
+			const have = onHost.parameters[String(pname)];
+			if (have == null) {
+				refused.push(`${ctx} ${name} ${pyValue(claimed)} (none on the host)`);
+			} else if (limitRefused(bound, claimed, have)) {
+				const relation =
+					bound === Bound.Range ? "outside" : bound === Bound.Min ? "<" : ">";
+				refused.push(
+					`${ctx} ${name} ${pyValue(claimed)} ${relation} ${pyValue(have)}`,
+				);
+			}
+		}
+		const hostExtensions = new Set(onHost.supportedExtensions);
+		for (const extension of config[`${ctx}:supportedExtensions`] ?? []) {
+			if (!hostExtensions.has(extension)) refused.push(`${ctx} ${extension}`);
+		}
+	}
+	return refused;
+}
+
+/**
+ * `config` claiming the host's own reading of every limit HOST_LIMITS lists
+ * and the host's extensions, in each context both have.
+ *
+ * For an identity that claims the GPU the canvas renders on: that GPU's
+ * recorded devices come from other machines and other driver versions (fpgen's
+ * llvmpipe claims MAX_SAMPLES 8; Mesa 25's llvmpipe allows 4), and a page
+ * testing a limit meets this machine's either way. Stock Firefox on this
+ * machine reports these values, so the claim is the host's whichever way the
+ * recording differs, above or below.
+ */
+export function withHostLimits<T extends Record<string, any>>(
+	config: T,
+	host: HostWebGl,
+): T {
+	for (const ctx of WEBGL_CONTEXTS) {
+		const onHost = host[ctx];
+		const parameters = config[`${ctx}:parameters`];
+		if (!onHost || !parameters || !Object.keys(parameters).length) continue;
+		for (const [pname, value] of Object.entries(onHost.parameters)) {
+			if (HOST_LIMITS.has(Number(pname))) parameters[pname] = value;
+		}
+		(config as Record<string, any>)[`${ctx}:supportedExtensions`] = [
+			...onHost.supportedExtensions,
+		];
+	}
+	return config;
+}
+
+/**
+ * No recorded device the draw could take is one the host's WebGL honours.
+ * `refused` is what the closest one claims beyond the host (refusedLimits).
+ */
+export class HostRefusesDevice extends ValueError {
+	readonly refused: string[];
+
+	constructor(what: string, refused: readonly string[]) {
+		super(
+			`This machine's WebGL cannot honour ${what}: a page allocating, linking ` +
+				"or drawing at a claimed limit would fail where that device succeeds. " +
+				`Refused: ${refused.join(", ")}`,
+		);
+		this.name = "HostRefusesDevice";
+		this.refused = [...refused];
+	}
 }
 
 // Extensions a release Firefox never exposes (draft extensions behind
@@ -291,32 +471,169 @@ export function recordedDevices(
 	);
 }
 
+type Device = readonly [
+	TraceResult,
+	ReadonlyArray<readonly [TraceResult, WebGLData]>,
+];
+
+const deviceCache = new Map<string, readonly Device[]>();
+
+/** Every [webgl result, [[webgl2 result, config], ...]] fpgen recorded behind this GPU. */
+function devices(targetOs: string, gpuText: string): readonly Device[] {
+	const key = JSON.stringify([targetOs, gpuText]);
+	let found = deviceCache.get(key);
+	if (!found) {
+		const gpuPin = pin("gpu", gpuText);
+		found = trace("webgl", targetOs, [gpuPin]).map(
+			(webgl) =>
+				[
+					webgl,
+					trace("webgl2", targetOs, [gpuPin, pin("webgl", webgl.text)]).map(
+						(webgl2) =>
+							[
+								webgl2,
+								toConfig(
+									parsePyJson(webgl.text),
+									parsePyJson(webgl2.text),
+									targetOs,
+								),
+							] as const,
+					),
+				] as const,
+		);
+		deviceCache.set(key, found);
+	}
+	return found;
+}
+
+/** Per recorded webgl, per webgl2: 1 where the host honours the device, else 0. */
+function fitShares(
+	targetOs: string,
+	gpuText: string,
+	host: HostWebGl | null | undefined,
+): number[][] {
+	return devices(targetOs, gpuText).map(([, pairs]) =>
+		pairs.map(([, config]) =>
+			host == null || !refusedLimits(config, host).length ? 1 : 0,
+		),
+	);
+}
+
+/**
+ * The weight of the webgl2s that fit; exactly 1 when all do, so the draw's
+ * weights stay fpgen's own.
+ */
+function share(
+	webgl2s: ReadonlyArray<readonly [TraceResult, WebGLData]>,
+	fits: readonly number[],
+): number {
+	if (fits.every((fit) => fit === 1)) return 1;
+	return webgl2s.reduce(
+		(sum, [webgl2], i) => sum + webgl2.probability * fits[i],
+		0,
+	);
+}
+
+/** The share of this GPU's recorded devices, by fpgen's weights, the host honours. */
+function fittingMass(
+	targetOs: string,
+	gpuText: string,
+	host: HostWebGl,
+): number {
+	const shares = fitShares(targetOs, gpuText, host);
+	if (shares.every((fits) => fits.every((fit) => fit === 1))) return 1;
+	return devices(targetOs, gpuText).reduce(
+		(sum, [webgl, pairs], i) =>
+			sum + webgl.probability * share(pairs, shares[i]),
+		0,
+	);
+}
+
+/** `results` whose share is above zero, weighted by probability times that share. */
+function fitting(
+	results: readonly TraceResult[],
+	fit: readonly number[],
+): [TraceResult[], number[]] {
+	const kept = results
+		.map((result, i) => [result, result.probability * fit[i]] as const)
+		.filter((_, i) => fit[i] > 0);
+	return [kept.map(([result]) => result), kept.map(([, weight]) => weight)];
+}
+
+/** What the device that comes closest to fitting claims beyond the host. */
+function closestRefusal(
+	targetOs: string,
+	gpuTexts: readonly string[],
+	host: HostWebGl,
+): string[] {
+	let closest: string[] | undefined;
+	for (const gpuText of gpuTexts) {
+		for (const [, pairs] of devices(targetOs, gpuText)) {
+			for (const [, config] of pairs) {
+				const refused = refusedLimits(config, host);
+				if (!closest || refused.length < closest.length) closest = refused;
+			}
+		}
+	}
+	return closest ?? [];
+}
+
+/**
+ * One recorded device behind the GPU, drawn as fpgen weighs them, among those
+ * the host honours (all of them without `host`).
+ *
+ * The draw takes the webgl, then the webgl2 recorded beside it. Each webgl is
+ * weighed by the share of its webgl2s that fit, so when every device fits the
+ * weights, and so a seeded draw, are the same as with no host.
+ */
 function webglConfig(
 	targetOs: string,
 	gpuText: string,
 	rng: Random,
+	host?: HostWebGl | null,
 ): WebGLData {
-	const gpuPin = pin("gpu", gpuText);
-	const webgl = choose(rng, trace("webgl", targetOs, [gpuPin]));
-	const webgl2 = choose(
-		rng,
-		trace("webgl2", targetOs, [gpuPin, pin("webgl", webgl.text)]),
+	const found = devices(targetOs, gpuText);
+	const shares = fitShares(targetOs, gpuText, host);
+	const [webgls, weights] = fitting(
+		found.map(([webgl]) => webgl),
+		found.map(([, pairs], i) => share(pairs, shares[i])),
 	);
-	return toConfig(parsePyJson(webgl.text), parsePyJson(webgl2.text), targetOs);
+	if (!webgls.length) {
+		throw new HostRefusesDevice(
+			`any recorded ${pyStrRepr(parsePyJson(gpuText).renderer)} device`,
+			closestRefusal(targetOs, [gpuText], host ?? {}),
+		);
+	}
+	const webgl = rng.choices(webgls, { weights })[0];
+	const index = found.findIndex(([other]) => other === webgl);
+	const pairs = found[index][1];
+	const [webgl2s, weights2] = fitting(
+		pairs.map(([webgl2]) => webgl2),
+		shares[index],
+	);
+	const webgl2 = rng.choices(webgl2s, { weights: weights2 })[0];
+	const config = pairs[pairs.findIndex(([other]) => other === webgl2)][1];
+	// The values are cached; the caller gets its own copy.
+	return parsePyJson(orjsonDumps(config, false));
 }
 
 /**
  * The WebGL config of a device with this GPU, as Firefox on `targetOs`
  * reports it.
  *
+ * With `host` (host_rendering.hostWebgl), only a recorded device whose every
+ * limit and extension the host's WebGL honours is drawn (refusedLimits).
+ *
  * @throws ValueError for a GPU fpgen has never seen Firefox report on that OS:
  * it has no recorded parameters, and another device's would contradict it.
+ * @throws HostRefusesDevice when `host` honours none of its devices.
  */
 export function webglForGpu(
 	targetOs: string,
 	vendor: string,
 	renderer: string,
 	seed?: Seed,
+	host?: HostWebGl | null,
 ): WebGLData {
 	const gpus = firefoxGpus(targetOs);
 	if (!gpus.some(([v, r]) => v === vendor && r === renderer)) {
@@ -332,7 +649,65 @@ export function webglForGpu(
 		targetOs,
 		orjsonDumps({ vendor, renderer }, false),
 		new Random(seed),
+		host,
 	);
+}
+
+/**
+ * `draw(host)` among the recorded devices the host's WebGL honours.
+ *
+ * The getters report the identity's limits, but a page's allocations, links
+ * and draws are validated against the host's GL, so a claim above it fails
+ * where the claimed device succeeds (camoucore#12). When the host honours no
+ * device the draw could take: with `refuse` (a GPU named on the host's own
+ * OS) the launch raises, as for a GPU fpgen never recorded, unless
+ * i_know_what_im_doing; otherwise the draw is the one without the host, with a
+ * LeakWarning naming what a page can test. A host without WebGL filters
+ * nothing. webgl.py's draw_within_host.
+ */
+export async function drawWithinHost<T>(
+	draw: (host: HostWebGl | null) => T | Promise<T>,
+	hostLimits: () => Promise<HostWebGl | null> | HostWebGl | null,
+	refuse: boolean,
+	iKnowWhatImDoing: boolean | null | undefined,
+): Promise<T> {
+	const limits = await hostLimits();
+	if (limits == null) return draw(null);
+	try {
+		return await draw(limits);
+	} catch (error) {
+		if (!(error instanceof HostRefusesDevice)) throw error;
+		if (refuse && !iKnowWhatImDoing) throw error;
+		LeakWarning.warn(
+			warningText("webgl_host_limits", { refused: error.refused.join(", ") }),
+			iKnowWhatImDoing ?? undefined,
+		);
+		return draw(null);
+	}
+}
+
+/**
+ * drawWithinHost for a draw that needs no await, with the host's reading
+ * already in hand (null: a host without WebGL, or none read).
+ */
+export function drawWithinHostSync<T>(
+	draw: (host: HostWebGl | null) => T,
+	limits: HostWebGl | null | undefined,
+	refuse: boolean,
+	iKnowWhatImDoing: boolean | null | undefined,
+): T {
+	if (limits == null) return draw(null);
+	try {
+		return draw(limits);
+	} catch (error) {
+		if (!(error instanceof HostRefusesDevice)) throw error;
+		if (refuse && !iKnowWhatImDoing) throw error;
+		LeakWarning.warn(
+			warningText("webgl_host_limits", { refused: error.refused.join(", ") }),
+			iKnowWhatImDoing ?? undefined,
+		);
+		return draw(null);
+	}
 }
 
 /** The claimed CPU's [cpu:arch, cpu:manufacturer] (webgl._cpu_pair). */
@@ -384,8 +759,12 @@ function cpuPair(
  * beside (cpu: cpu:arch and cpu:manufacturer, coherence.gpuFitsCpu). The
  * screen is left alone:
  * it has already been reconciled with the real display and the window (#499).
+ * With `host` (host_rendering.hostWebgl), only devices whose every limit and
+ * extension the host's WebGL honours: each GPU is weighed by the share of its
+ * devices that fit, so when all fit the draw is the same as without `host`.
  *
  * @throws ValueError when no recorded GPU fits.
+ * @throws HostRefusesDevice when no device the rest of the identity allows fits.
  */
 export function sampleWebglForScreen(
 	targetOs: string,
@@ -395,6 +774,7 @@ export function sampleWebglForScreen(
 	cores?: number | null,
 	cpu?: Record<string, any> | null,
 	family?: string | null,
+	host?: HostWebGl | null,
 ): WebGLData {
 	const [arch, maker] = cpuPair(cpu);
 	const fits = (
@@ -447,5 +827,27 @@ export function sampleWebglForScreen(
 		);
 	}
 	const rng = new Random(seed);
-	return webglConfig(targetOs, choose(rng, candidates).text, rng);
+	if (host == null) {
+		return webglConfig(targetOs, choose(rng, candidates).text, rng);
+	}
+	const [honoured, weights] = fitting(
+		candidates,
+		candidates.map((result) => fittingMass(targetOs, result.text, host)),
+	);
+	if (!honoured.length) {
+		throw new HostRefusesDevice(
+			`any recorded ${targetOs} GPU this identity could claim`,
+			closestRefusal(
+				targetOs,
+				candidates.map((result) => result.text),
+				host,
+			),
+		);
+	}
+	return webglConfig(
+		targetOs,
+		rng.choices(honoured, { weights })[0].text,
+		rng,
+		host,
+	);
 }

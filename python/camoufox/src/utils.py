@@ -67,10 +67,11 @@ from .host_rendering import (
     gpu_family,
     has_canvas_placeholder,
     host_gpu,
+    host_webgl,
     renders_on_hardware,
     set_webgpu,
 )
-from .webgl import firefox_gpus, sample_webgl_for_screen, webgl_for_gpu
+from .webgl import draw_within_host, firefox_gpus, sample_webgl_for_screen, webgl_for_gpu, with_host_limits
 
 ListOrString: TypeAlias = Union[Tuple[str, ...], List[str], str]
 
@@ -1683,6 +1684,18 @@ def host_identity(
     return None if covered else (host_os, gpu)
 
 
+def launch_host_webgl(from_options: Dict[str, Any]) -> Optional[Callable[[], Optional[Dict[str, Any]]]]:
+    """Reads, when first called, what the host WebGL of a browser launched from
+    these options honours (host_webgl), for its contexts' draws; None with
+    WebGL off. The reading is the one launch_options cached, when it took one."""
+    prefs = from_options.get('firefox_user_prefs', {})
+    if prefs.get('webgl.disabled'):
+        return None
+    return lambda: host_webgl(
+        from_options['executable_path'], from_options['headless'], from_options['env'], prefs
+    )
+
+
 def context_identity(
     browser: Any, os: Optional[str], preset: Optional[Dict[str, Any]]
 ) -> Tuple[Optional[str], Optional[Tuple[str, str]]]:
@@ -3093,27 +3106,42 @@ def launch_options(
         # GPU source precedence is explicit webgl_config, caller/preset pair,
         # host GPU, then the default sampler. webgl_for_gpu raises for a GPU
         # fpgen has never seen: the caller asked for something that does not exist.
-        if webgl_config:
-            webgl_fp = webgl_for_gpu(target_os, *webgl_config, seed=identity_seed(config, _identity_salt))
-        elif config.get('webGl:vendor') and config.get('webGl:renderer'):
-            webgl_fp = webgl_for_gpu(
-                target_os, config['webGl:vendor'], config['webGl:renderer'],
-                seed=identity_seed(config, _identity_salt),
+        seed = identity_seed(config, _identity_salt)
+        named = webgl_config or (
+            (config['webGl:vendor'], config['webGl:renderer'])
+            if config.get('webGl:vendor') and config.get('webGl:renderer')
+            else None
+        )
+        limits = lambda: host_webgl(browser_binary, headless, env, firefox_user_prefs)  # noqa: E731
+        if named:
+            # A GPU the caller or preset named on the host's own OS raises when
+            # the host refuses all its devices; on another OS nothing can fit.
+            webgl_fp = draw_within_host(
+                lambda **kw: webgl_for_gpu(target_os, *named, seed=seed, **kw),
+                limits, target_os == _host_os_key(), i_know_what_im_doing,
             )
         elif host:
-            # Claim the GPU the canvas really renders on.
-            webgl_fp = webgl_for_gpu(target_os, *host, seed=identity_seed(config, _identity_salt))
+            # Claim the GPU the canvas really renders on, with the limits a page
+            # measures on it here.
+            webgl_fp = webgl_for_gpu(target_os, *host, seed=seed)
+            host_limits = limits()
+            if host_limits is not None:
+                webgl_fp = with_host_limits(webgl_fp, host_limits)
         else:
             # Synthetic path: keep the GPU coherent with the screen fpgen
             # already picked. Sampling the two independently yields pairs no
             # real machine ships -- a discrete desktop GPU behind a 1024x600
             # panel -- which consistency checks read as masking (#729).
-            webgl_fp = sample_webgl_for_screen(
-                target_os, config.get('screen.width'), config.get('screen.height'),
-                seed=identity_seed(config, _identity_salt),
-                cores=config.get('navigator.hardwareConcurrency'),
-                cpu=config,
-                family=passthrough_family,
+            webgl_fp = draw_within_host(
+                lambda **kw: sample_webgl_for_screen(
+                    target_os, config.get('screen.width'), config.get('screen.height'),
+                    seed=seed,
+                    cores=config.get('navigator.hardwareConcurrency'),
+                    cpu=config,
+                    family=passthrough_family,
+                    **kw,
+                ),
+                limits, False, i_know_what_im_doing,
             )
         enable_webgl2 = webgl_fp.pop('webGl2Enabled')
 
