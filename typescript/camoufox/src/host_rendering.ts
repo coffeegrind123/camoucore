@@ -134,6 +134,18 @@ export function setWebgpu(
 	}
 }
 
+/**
+ * The probe's browser claims Windows: camoufox-free exposes
+ * WEBGL_provoking_vertex under a Windows or macOS identity wherever the GL
+ * backs it (webgl-validate-claimed-limits.patch), and every recorded Windows and
+ * macOS device lists it, so the reading has to show whether this host can. Only
+ * the platform is claimed: no WebGL tables, so no limit is clamped, and the GPU
+ * and limits read are the host's. host_rendering.py's PROBE_IDENTITY.
+ */
+export const PROBE_IDENTITY: Readonly<Record<string, string>> = {
+	CAMOU_CONFIG_1: '{"navigator.platform": "Win32"}',
+};
+
 /** One probe launch's reading: the GPU, and what its WebGL honours. */
 interface HostReading {
 	gpu: Gpu | null;
@@ -311,7 +323,7 @@ async function readGpu(
 			firefox.launch({
 				executablePath,
 				headless,
-				env,
+				env: { ...env, ...PROBE_IDENTITY },
 				timeout: remaining(),
 				// The launch forces WebGL on, which can choose another device.
 				firefoxUserPrefs: { ...prefs, "webgl.force-enabled": true },

@@ -28,6 +28,7 @@ const {
 	hasCanvasPlaceholder,
 	HOST_GPU_PROBE_TIMEOUT_MS,
 	hostGpu,
+	PROBE_IDENTITY,
 	SANITIZE_RENDERER_PREF,
 	setWebgpu,
 	WEBGPU_BLOCKLIST_PREF,
@@ -473,10 +474,14 @@ it("the probe does not key on the identity", () => {
 		),
 	);
 
-	// Read once; the identity's CAMOU_ values stay out.
+	// Read once; the identity's CAMOU_ values stay out, and only the probe's
+	// own claim (PROBE_IDENTITY) goes in.
 	expect(second).toBe(first);
 	expect(launch).toHaveBeenCalledTimes(1);
-	expect(launch.mock.calls[0][0]?.env).toEqual({ DISPLAY: ":0" });
+	expect(launch.mock.calls[0][0]?.env).toEqual({
+		DISPLAY: ":0",
+		...PROBE_IDENTITY,
+	});
 });
 
 function browserOnHost(gpu: Gpu | null) {

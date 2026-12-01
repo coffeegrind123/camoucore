@@ -8,7 +8,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { firefox } from "playwright-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	configOf,
 	HOME,
@@ -22,7 +23,9 @@ import {
 const { generateContextFingerprint, isSoftwareRenderer } = await import(
 	"../src/fingerprints.js"
 );
-const { readHostScript } = await import("../src/host_rendering.js");
+const { hostWebgl, PROBE_IDENTITY, readHostScript } = await import(
+	"../src/host_rendering.js"
+);
 const {
 	HOST_LIMITS,
 	HostRefusesDevice,
@@ -52,7 +55,10 @@ const GTX_980: [string, string] = [
 const LLVMPIPE_GPU: [string, string] = ["Mesa", "llvmpipe, or similar"];
 const deps = utils.utilsDeps;
 
-afterEach(() => restoreDeps());
+afterEach(() => {
+	restoreDeps();
+	vi.restoreAllMocks();
+});
 
 /** A host whose limits are exactly one recorded device's: that device fits. */
 function only(host: HostWebGl, fits: Record<string, any>): HostWebGl {
@@ -351,6 +357,32 @@ describe.skipIf(!MODEL.ok)("a context", () => {
 });
 
 describe("the probe", () => {
+	it("launches claiming Windows", async () => {
+		// So the reading shows the provoking vertex camoufox-free exposes to a
+		// Windows or macOS identity; no WebGL table, so no limit is clamped.
+		const launch = vi.spyOn(firefox, "launch").mockResolvedValue({
+			newPage: async () => ({
+				setContent: async () => undefined,
+				addScriptTag: async () => undefined,
+				evaluate: async () => JSON.stringify({ gpu: null, webgl: null }),
+			}),
+			close: async () => undefined,
+		} as any);
+		await hostWebgl(
+			"/nonexistent/probe-claims-windows",
+			true,
+			{ DISPLAY: ":1" },
+			{},
+		);
+		expect(launch.mock.calls[0][0]?.env).toEqual({
+			DISPLAY: ":1",
+			CAMOU_CONFIG_1: '{"navigator.platform": "Win32"}',
+		});
+		expect(PROBE_IDENTITY).toEqual({
+			CAMOU_CONFIG_1: '{"navigator.platform": "Win32"}',
+		});
+	});
+
 	it("reads every checked limit", () => {
 		const listed = JSON.parse(
 			readHostScript().split("const pnames = ")[1].split(";")[0],
