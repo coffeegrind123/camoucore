@@ -1672,6 +1672,14 @@ export function pinnedCoreCount(
 }
 
 /**
+ * A launch needed the browser pinned to `cores` and the pin did not take (the
+ * OS refused it): say so, as the page can measure it (daijro/camoufox#1085).
+ */
+export function warnUnpinned(cores: number, iKnowWhatImDoing?: boolean): void {
+	LeakWarning.warn(warningText("cpu_pin_failed", { cores }), iKnowWhatImDoing);
+}
+
+/**
  * PID of the process that will spawn the browser (its children inherit the
  * CPU affinity set on it). Python's driver is a separate Node process;
  * playwright-core runs in this one.

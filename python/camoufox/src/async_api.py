@@ -185,10 +185,12 @@ async def _new_browser(
     # cores as the identity reports, so measurable parallelism matches
     # navigator.hardwareConcurrency; the driver gets its cores back afterwards.
     from camoucore import cpu_affinity
-    from .utils import driver_pid, pinned_core_count
+    from .utils import driver_pid, pinned_core_count, warn_unpinned
 
     pin_to = pinned_core_count(from_options)
     pid = driver_pid(playwright) if pin_to else None
+    if pin_to and not pid:
+        warn_unpinned(pin_to, kwargs.get('i_know_what_im_doing'))
     if not pid:
         return await _launch(
             playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,
@@ -199,6 +201,8 @@ async def _new_browser(
     # the first browser, and the first restore would leave the driver pinned.
     async with _pin_lock(pid):
         previous = cpu_affinity.pin(pid, pin_to)
+        if previous is None:
+            warn_unpinned(pin_to, kwargs.get('i_know_what_im_doing'))
         try:
             return await _launch(
                 playwright, from_options, persistent_context, no_viewport_default, virtual_display, canvas_noise,

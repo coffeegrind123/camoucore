@@ -1171,6 +1171,13 @@ def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
     return None
 
 
+def warn_unpinned(cores: int, i_know_what_im_doing: Optional[bool]) -> None:
+    """A launch needed the browser pinned to `cores` and the pin did not take
+    (no driver process, or the OS refused it): say so, as the page can measure
+    it (daijro/camoufox#1085)."""
+    LeakWarning.warn(WARNINGS_DATA['cpu_pin_failed'].format(cores=cores), i_know_what_im_doing)
+
+
 def driver_pid(playwright: Any) -> Optional[int]:
     """PID of the Playwright driver that will spawn the browser (its children
     inherit the CPU affinity we set on it)."""

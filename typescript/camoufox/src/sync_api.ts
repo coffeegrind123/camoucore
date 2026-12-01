@@ -57,6 +57,7 @@ import {
 	spoofsWindowDimensions,
 	startVirtualDisplay,
 	takeBackContextGeometry,
+	warnUnpinned,
 } from "./utils.js";
 
 export type { Headless } from "./utils.js";
@@ -186,6 +187,7 @@ export async function NewBrowser(
 		// launches must not interleave pin/restore.
 		return await cpuAffinity.withPinLock(async () => {
 			const previous = cpuAffinity.pin(pid, pinTo);
+			if (!previous) warnUnpinned(pinTo, kwargs.i_know_what_im_doing);
 			try {
 				return await launch();
 			} finally {

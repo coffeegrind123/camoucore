@@ -187,11 +187,13 @@ def _launch(
     # cores as the identity reports, so measurable parallelism matches
     # navigator.hardwareConcurrency; the driver gets its cores back afterwards.
     from camoucore import cpu_affinity
-    from .utils import driver_pid, pinned_core_count
+    from .utils import driver_pid, pinned_core_count, warn_unpinned
 
     pin_to = pinned_core_count(from_options)
     pid = driver_pid(playwright) if pin_to else None
     previous = cpu_affinity.pin(pid, pin_to) if pid else None
+    if pin_to and previous is None:
+        warn_unpinned(pin_to, kwargs.get('i_know_what_im_doing'))
     try:
         if persistent_context:
             context = playwright.firefox.launch_persistent_context(
