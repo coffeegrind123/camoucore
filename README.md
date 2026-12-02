@@ -295,6 +295,13 @@ with its commits; anything not listed is upstream's.
   (`webgl_host_limits`) or, for a GPU named on the host's OS, raises
   (CamouBrowser/camoucore#12).
   ([ee36d20](https://github.com/coffeegrind123/camoucore/commit/ee36d200a82566b19f28fe8dac832d4692c28417))
+- **Limits the build emulates count as honoured.** camoufox-free's build
+  answers a multisample count above the host as the claimed device does, and
+  lists `MAX_SAMPLES` under `webglEmulatedLimits` in its `capabilities.json`.
+  The host reading carries that list, so a recorded device claiming more
+  samples than the host has is no longer refused there; a build without it is
+  checked as before.
+  ([3a98f16](https://github.com/coffeegrind123/camoucore/commit/3a98f16e242a8fb0ac7eae2543171f09b011dd69))
 
 ### Build, releases and defaults
 

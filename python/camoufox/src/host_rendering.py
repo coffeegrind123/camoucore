@@ -22,7 +22,7 @@ from typing import Any, Dict, Mapping, Optional, Tuple
 
 from .fingerprints import is_software_renderer
 from .gpudisplay import GPU_PREFS
-from .pkgman import LAUNCHER_CONSTANTS
+from .pkgman import LAUNCHER_CONSTANTS, build_file
 
 BASELINE_OVERRIDES_PREF = 'privacy.baselineFingerprintingProtection.overrides'
 
@@ -191,7 +191,38 @@ def host_webgl(
     against these whatever the identity claims (webgl.refused_limits).
     """
     probe_prefs = {k: prefs[k] for k in GPU_PREFS if k in prefs}
-    return _host_probe(*_probe_key(executable_path, headless, env, probe_prefs))['webgl']
+    reading = _host_probe(*_probe_key(executable_path, headless, env, probe_prefs))['webgl']
+    emulated = emulated_above_host(executable_path)
+    if reading is None or not emulated:
+        return reading
+    return {
+        ctx: {**on_host, 'emulatedAboveHost': list(emulated)} if on_host else on_host
+        for ctx, on_host in reading.items()
+    }
+
+
+def emulated_above_host(executable_path: str) -> Tuple[str, ...]:
+    """The WebGL limits this build answers above the host as the claimed device
+    does, from "webglEmulatedLimits" in the capabilities.json it ships:
+    camoufox-free's webgl-validate-emulated-limits.patch lists MAX_SAMPLES (a
+    request past the host's count is allocated at it and read back as the
+    claimed device's). A claim above the host there is no refusal
+    (webgl.refused_limits). Only limits bounded from above count; a build
+    without the file emulates none.
+    """
+    # Not at the top: webgl imports this module.
+    from .webgl import HOST_LIMITS, Bound
+
+    try:
+        with open(build_file(executable_path, 'capabilities.json'), 'rb') as f:
+            capabilities = json.loads(f.read())
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return ()
+    names = capabilities.get('webglEmulatedLimits') if isinstance(capabilities, dict) else None
+    if not isinstance(names, list):
+        return ()
+    bounded_above = {name for name, bound in HOST_LIMITS.values() if bound is Bound.MAX}
+    return tuple(name for name in names if name in bounded_above)
 
 
 def _probe_key(

@@ -108,6 +108,8 @@ export const WEBGL_CONTEXTS = ["webGl", "webGl2"] as const;
 export interface HostContext {
 	parameters: Record<string, any>;
 	supportedExtensions: string[];
+	/** Limits the build answers above the host as claimed (host_rendering.emulatedAboveHost). */
+	emulatedAboveHost?: string[];
 }
 
 /** What the host's WebGL honours, per context; null for a context it cannot make. */
@@ -150,9 +152,10 @@ export function refusedLimits(
 			refused.push(`${ctx} context`);
 			continue;
 		}
+		const emulated = new Set(onHost.emulatedAboveHost ?? []);
 		for (const [pname, [name, bound]] of HOST_LIMITS) {
 			const claimed = parameters[String(pname)];
-			if (claimed == null) continue;
+			if (claimed == null || emulated.has(name)) continue;
 			const have = onHost.parameters[String(pname)];
 			if (have == null) {
 				refused.push(`${ctx} ${name} ${pyValue(claimed)} (none on the host)`);
