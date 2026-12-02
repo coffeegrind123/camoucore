@@ -185,9 +185,11 @@ def refused_limits(config: Mapping[str, Any], host: HostWebGl) -> List[str]:
             refused.append(f'{ctx} context')
             continue
         host_parameters = on_host['parameters']
+        # Limits the build answers above the host as claimed (host_rendering.emulated_above_host).
+        emulated = set(on_host.get('emulatedAboveHost', ()))
         for pname, (name, bound) in HOST_LIMITS.items():
             claimed = parameters.get(str(pname))
-            if claimed is None:
+            if claimed is None or name in emulated:
                 continue
             have = host_parameters.get(str(pname))
             if have is None:

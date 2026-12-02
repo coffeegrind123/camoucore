@@ -356,6 +356,63 @@ describe.skipIf(!MODEL.ok)("a context", () => {
 	});
 });
 
+/** hostWebgl on a build shipping `capabilities` (null: none), the probe reading llvmpipe. */
+async function probeBuild(
+	capabilities: string | null,
+): Promise<HostWebGl | null> {
+	const dir = fs.mkdtempSync(path.join(HOME, "emulated-"));
+	const binary = path.join(dir, "camoufox-bin");
+	fs.writeFileSync(binary, "");
+	if (capabilities !== null)
+		fs.writeFileSync(path.join(dir, "capabilities.json"), capabilities);
+	vi.spyOn(firefox, "launch").mockResolvedValue({
+		newPage: async () => ({
+			setContent: async () => undefined,
+			addScriptTag: async () => undefined,
+			evaluate: async () => JSON.stringify({ gpu: null, webgl: LLVMPIPE }),
+		}),
+		close: async () => undefined,
+	} as any);
+	return hostWebgl(binary, true, {}, {});
+}
+
+describe("a build that emulates a limit above the host", () => {
+	const gtx980Refusals = (host: HostWebGl) =>
+		recordedDevices("lin", ...GTX_980).flatMap((d: any) =>
+			refusedLimits(d, host),
+		);
+
+	it("does not refuse it", () => {
+		const host = JSON.parse(JSON.stringify(LLVMPIPE));
+		host.webGl2.emulatedAboveHost = ["MAX_SAMPLES"];
+		const refused = gtx980Refusals(host).join(" ");
+		expect(refused).not.toContain("MAX_SAMPLES");
+		expect(refused).toContain("MAX_TEXTURE_SIZE 32768 > 16384");
+	});
+
+	it("refuses it without the tag", () => {
+		expect(
+			gtx980Refusals(LLVMPIPE).some((r: string) => r.includes("MAX_SAMPLES")),
+		).toBe(true);
+	});
+
+	it("keeps the host's own reading in the host GPU's claim", () => {
+		const host = JSON.parse(JSON.stringify(LLVMPIPE));
+		host.webGl2.emulatedAboveHost = ["MAX_SAMPLES"];
+		const claimed = withHostLimits(
+			webglForGpu("lin", ...LLVMPIPE_GPU, 0),
+			host,
+		);
+		expect(claimed["webGl2:parameters"][String(0x8d57)]).toEqual(
+			(LLVMPIPE.webGl2 as any).parameters[String(0x8d57)],
+		);
+		const text = JSON.stringify(claimed, (_, v) =>
+			typeof v === "bigint" ? String(v) : v,
+		);
+		expect(text).not.toContain("emulatedAboveHost");
+	});
+});
+
 describe("the probe", () => {
 	it("launches claiming Windows", async () => {
 		// So the reading shows the provoking vertex camoufox-free exposes to a
@@ -382,6 +439,31 @@ describe("the probe", () => {
 			CAMOU_CONFIG_1: '{"navigator.platform": "Win32"}',
 		});
 	});
+
+	it("tags the limits the build answers above the host", async () => {
+		const reading = await probeBuild(
+			'{"armEmulation": "fast", "webglEmulatedLimits": ["MAX_SAMPLES"]}',
+		);
+		for (const ctx of ["webGl", "webGl2"]) {
+			expect((reading?.[ctx] as any).emulatedAboveHost).toEqual([
+				"MAX_SAMPLES",
+			]);
+			expect(reading?.[ctx]?.parameters).toEqual(LLVMPIPE[ctx]?.parameters);
+		}
+		expect("emulatedAboveHost" in (LLVMPIPE.webGl2 as any)).toBe(false);
+	});
+
+	for (const capabilities of [
+		null,
+		"{}",
+		'{"webglEmulatedLimits": "MAX_SAMPLES"}',
+		"[]",
+		'{"webglEmulatedLimits": ["NOT_A_LIMIT"]}',
+	]) {
+		it(`a build saying ${capabilities} emulates nothing`, async () => {
+			expect(await probeBuild(capabilities)).toEqual(LLVMPIPE);
+		});
+	}
 
 	it("reads every checked limit", () => {
 		const listed = JSON.parse(

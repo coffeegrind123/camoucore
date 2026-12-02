@@ -12,11 +12,13 @@
  * WebGPU hands the page the host's adapter, so the identity gets it only when it
  * claims the host's GPU.
  */
+import * as fs from "node:fs";
 import { firefox } from "playwright-core";
 import { isSoftwareRenderer } from "./fingerprints.js";
 import { GPU_PREFS } from "./gpudisplay.js";
 import { LAUNCHER_CONSTANTS } from "./paths.js";
-import { HOST_LIMITS, type HostWebGl } from "./webgl.js";
+import { buildFile } from "./pkgman.js";
+import { Bound, HOST_LIMITS, type HostWebGl } from "./webgl.js";
 
 export const BASELINE_OVERRIDES_PREF =
 	"privacy.baselineFingerprintingProtection.overrides";
@@ -254,7 +256,57 @@ export function hostWebgl(
 	env: Record<string, string | number | boolean>,
 	prefs: Record<string, any>,
 ): Promise<HostWebGl | null> {
-	return hostProbe(executablePath, headless, env, prefs, false).webgl;
+	const emulated = emulatedAboveHost(executablePath);
+	return hostProbe(executablePath, headless, env, prefs, false).webgl.then(
+		(reading) => {
+			if (!reading || !emulated.length) return reading;
+			return Object.fromEntries(
+				Object.entries(reading).map(([ctx, onHost]) => [
+					ctx,
+					onHost ? { ...onHost, emulatedAboveHost: [...emulated] } : onHost,
+				]),
+			);
+		},
+	);
+}
+
+/**
+ * The WebGL limits this build answers above the host as the claimed device
+ * does, from "webglEmulatedLimits" in the capabilities.json it ships:
+ * camoufox-free's webgl-validate-emulated-limits.patch lists MAX_SAMPLES (a
+ * request past the host's count is allocated at it and read back as the
+ * claimed device's). A claim above the host there is no refusal
+ * (webgl.refusedLimits). Only limits bounded from above count; a build
+ * without the file emulates none.
+ */
+export function emulatedAboveHost(executablePath: string): string[] {
+	let capabilities: unknown;
+	try {
+		capabilities = JSON.parse(
+			fs.readFileSync(buildFile(executablePath, "capabilities.json"), "utf-8"),
+		);
+	} catch (e: any) {
+		if (
+			e?.code === "ENOENT" ||
+			e?.code === "ENOTDIR" ||
+			e instanceof SyntaxError
+		)
+			return [];
+		throw e;
+	}
+	const names =
+		capabilities &&
+		typeof capabilities === "object" &&
+		!Array.isArray(capabilities)
+			? (capabilities as Record<string, unknown>).webglEmulatedLimits
+			: undefined;
+	if (!Array.isArray(names)) return [];
+	const boundedAbove = new Set(
+		[...HOST_LIMITS.values()]
+			.filter(([, bound]) => bound === Bound.Max)
+			.map(([name]) => name),
+	);
+	return names.filter((name): name is string => boundedAbove.has(name));
 }
 
 function hostProbe(

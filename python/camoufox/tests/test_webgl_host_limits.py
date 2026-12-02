@@ -276,3 +276,61 @@ class TestProbe:
         script = host_rendering.read_host_script()
         listed = json.loads(script.split('const pnames = ', 1)[1].split(';', 1)[0])
         assert listed == sorted(webgl.HOST_LIMITS)
+
+
+class TestEmulatedAboveHost:
+    """A build that answers a limit above the host as the claimed device does
+    (camoufox-free's webgl-validate-emulated-limits.patch: multisampling) says
+    so in capabilities.json, and a claim above the host there is no refusal."""
+
+    @staticmethod
+    def build(tmp_path, capabilities):
+        binary = tmp_path / 'camoufox-bin'
+        binary.write_text('')
+        if capabilities is not None:
+            (tmp_path / 'capabilities.json').write_text(capabilities)
+        return binary
+
+    def gtx_980_refusals(self, host):
+        return {r for device in recorded_devices('lin', *GTX_980) for r in refused_limits(device, host)}
+
+    def test_an_emulated_limit_above_the_host_is_not_refused(self):
+        host = json.loads(json.dumps(LLVMPIPE))
+        host['webGl2']['emulatedAboveHost'] = ['MAX_SAMPLES']
+        refused = ' '.join(sorted(self.gtx_980_refusals(host)))
+        assert 'MAX_SAMPLES' not in refused
+        # Every other limit above the host is still refused.
+        assert 'MAX_TEXTURE_SIZE 32768 > 16384' in refused
+
+    def test_without_the_tag_it_is_refused(self):
+        assert any('MAX_SAMPLES' in r for r in self.gtx_980_refusals(LLVMPIPE))
+
+    def test_host_webgl_tags_what_the_build_emulates(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(host_rendering, '_host_probe', lambda *a: {'gpu': None, 'webgl': LLVMPIPE})
+        binary = self.build(tmp_path, '{"armEmulation": "fast", "webglEmulatedLimits": ["MAX_SAMPLES"]}')
+        reading = host_rendering.host_webgl(str(binary), True, {}, {})
+        for ctx in ('webGl', 'webGl2'):
+            assert reading[ctx]['emulatedAboveHost'] == ['MAX_SAMPLES']
+            assert reading[ctx]['parameters'] == LLVMPIPE[ctx]['parameters']
+        # The probe's cached reading is not changed.
+        assert 'emulatedAboveHost' not in LLVMPIPE['webGl2']
+
+    @pytest.mark.parametrize('capabilities', [None, '{}', '{"webglEmulatedLimits": "MAX_SAMPLES"}', '[]',
+                                              '{"webglEmulatedLimits": ["NOT_A_LIMIT"]}'])
+    def test_a_build_that_does_not_say_so_emulates_nothing(self, tmp_path, monkeypatch, capabilities):
+        monkeypatch.setattr(host_rendering, '_host_probe', lambda *a: {'gpu': None, 'webgl': LLVMPIPE})
+        reading = host_rendering.host_webgl(str(self.build(tmp_path, capabilities)), True, {}, {})
+        assert reading == LLVMPIPE
+
+    def test_a_host_without_webgl_stays_none(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(host_rendering, '_host_probe', lambda *a: {'gpu': None, 'webgl': None})
+        binary = self.build(tmp_path, '{"webglEmulatedLimits": ["MAX_SAMPLES"]}')
+        assert host_rendering.host_webgl(str(binary), True, {}, {}) is None
+
+    def test_the_host_gpus_claim_keeps_the_hosts_own_reading(self):
+        # with_host_limits copies parameters only: the tag never becomes a claim.
+        host = json.loads(json.dumps(LLVMPIPE))
+        host['webGl2']['emulatedAboveHost'] = ['MAX_SAMPLES']
+        claimed = webgl.with_host_limits(webgl_for_gpu('lin', *LLVMPIPE_GPU, seed=0), host)
+        assert claimed['webGl2:parameters'][str(0x8D57)] == LLVMPIPE['webGl2']['parameters'][str(0x8D57)]
+        assert 'emulatedAboveHost' not in json.dumps(claimed)
