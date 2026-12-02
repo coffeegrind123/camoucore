@@ -307,6 +307,14 @@ with its commits; anything not listed is upstream's.
   samples than the host has is no longer refused there; a build without it is
   checked as before.
   ([3a98f16](https://github.com/coffeegrind123/camoucore/commit/3a98f16e242a8fb0ac7eae2543171f09b011dd69))
+- **The build's own llvmpipe on a software host.** camoufox-free's Linux
+  x86_64 build bundles a llvmpipe whose transform feedback takes 128
+  components (stock takes 64; Windows devices capture 120). Where the host's
+  own WebGL is llvmpipe and the build names it in `capabilities.json`
+  (`softwareGl`), the launch loads it through `LD_LIBRARY_PATH` and
+  `LIBGL_DRIVERS_PATH`, before the probes that read the host's limits. A GPU
+  host keeps its own driver.
+  ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934))
 
 ### Build, releases and defaults
 

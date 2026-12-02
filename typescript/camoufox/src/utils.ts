@@ -464,6 +464,9 @@ export const utilsDeps = {
 	getPath,
 	armEmulationFast: (executablePath?: string | null): boolean =>
 		armEmulationFast(executablePath),
+	bundledSoftwareGl: (
+		executablePath?: string | null,
+	): [string, string] | null => bundledSoftwareGl(executablePath),
 	launchPath,
 	selectedLaunchPath,
 	identitySalt,
@@ -1245,6 +1248,88 @@ function namedCpuArch(cpu: unknown, targetOs: string): string | null {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * The llvmpipe the build bundles, as [library dir, driver dir], from
+ * "softwareGl" in the capabilities.json it ships; null when it names none,
+ * names a path outside the build, or the library is not there.
+ *
+ * camoufox-free bundles a llvmpipe whose transform feedback takes 128
+ * components; stock llvmpipe takes 64, and recorded Windows devices capture
+ * 120 (Linux ones up to 128), so on a host rendering in software a program
+ * those devices link failed to link.
+ */
+export function bundledSoftwareGl(
+	executablePath?: string | null,
+): [string, string] | null {
+	const capFile = executablePath
+		? buildFile(executablePath, "capabilities.json")
+		: utilsDeps.getPath("capabilities.json");
+	let capabilities: unknown;
+	try {
+		capabilities = JSON.parse(fs.readFileSync(capFile, "utf-8"));
+	} catch (e: any) {
+		if (
+			e?.code === "ENOENT" ||
+			e?.code === "ENOTDIR" ||
+			e instanceof SyntaxError
+		)
+			return null;
+		throw e;
+	}
+	const spec =
+		capabilities &&
+		typeof capabilities === "object" &&
+		!Array.isArray(capabilities)
+			? (capabilities as Record<string, any>).softwareGl
+			: undefined;
+	if (
+		!spec ||
+		typeof spec !== "object" ||
+		typeof spec.lib !== "string" ||
+		typeof spec.dri !== "string"
+	)
+		return null;
+	const root = path.resolve(path.dirname(capFile));
+	const lib = path.resolve(root, spec.lib);
+	const dri = path.resolve(root, spec.dri);
+	const inside = (dir: string) => dir.startsWith(root + path.sep);
+	if (
+		!inside(lib) ||
+		!inside(dri) ||
+		!fs.existsSync(path.join(lib, "libEGL.so.1"))
+	)
+		return null;
+	return [lib, dri];
+}
+
+/**
+ * `env` loading the build's bundled llvmpipe (bundledSoftwareGl) when this
+ * Linux host's own WebGL renders on llvmpipe, else `env` unchanged. Its
+ * libEGL is found first on LD_LIBRARY_PATH and its driver through
+ * LIBGL_DRIVERS_PATH. The host is read without it (hostGpu, cached), so a host
+ * with a GPU, or a software rasterizer the caller chose that is not
+ * llvmpipe, keeps its own driver.
+ */
+export async function withBundledSoftwareGl(
+	executablePath: string,
+	headless: boolean,
+	env: Record<string, any>,
+	prefs: Record<string, any>,
+): Promise<Record<string, any>> {
+	if (utilsDeps.hostOsKey() !== "lin") return env;
+	const bundle = utilsDeps.bundledSoftwareGl(executablePath);
+	if (bundle === null) return env;
+	const gpu = await utilsDeps.hostGpu(executablePath, headless, env, prefs);
+	if (!gpu || !gpu[1].includes("llvmpipe")) return env;
+	const [lib, dri] = bundle;
+	const inherited = env.LD_LIBRARY_PATH;
+	return {
+		...env,
+		LD_LIBRARY_PATH: inherited ? `${lib}:${inherited}` : lib,
+		LIBGL_DRIVERS_PATH: dri,
+	};
 }
 
 /**
@@ -3727,6 +3812,17 @@ async function buildLaunchOptions({
 	warnKeptIncoherent(
 		coherence.dropIncoherentSourceValues(config, targetOs, callerKeys),
 	);
+
+	// A host rendering in software renders on the build's own llvmpipe, and
+	// every probe below reads that driver's limits.
+	if (!gpu_passthrough && !block_webgl) {
+		env = await withBundledSoftwareGl(
+			resolvedExecutable,
+			headless,
+			env,
+			firefox_user_prefs,
+		);
+	}
 
 	let passthroughFamily: string | null = null;
 	let coverCanvas: boolean;

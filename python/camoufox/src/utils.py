@@ -864,6 +864,61 @@ def _draw_os(names: List[str]) -> str:
     return str(_generator().generate(browser='Firefox', target='os', os=lambda v: v in names)).lower()
 
 
+def bundled_software_gl(path: Optional[Path] = None) -> Optional[Tuple[str, str]]:
+    """The llvmpipe the build bundles, as (library dir, driver dir), from
+    "softwareGl" in the capabilities.json it ships; None when it names none,
+    names a path outside the build, or the library is not there.
+
+    camoufox-free bundles a llvmpipe whose transform feedback takes 128
+    components; stock llvmpipe takes 64, and recorded Windows devices capture
+    120 (Linux ones up to 128), so on a host rendering in software a program
+    those devices link failed to link."""
+    cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
+    try:
+        with open(cap_file, 'rb') as f:
+            capabilities = orjson.loads(f.read())
+    except (FileNotFoundError, NotADirectoryError, orjson.JSONDecodeError):
+        return None
+    spec = capabilities.get('softwareGl') if isinstance(capabilities, dict) else None
+    if not isinstance(spec, dict) or not all(isinstance(spec.get(k), str) for k in ('lib', 'dri')):
+        return None
+    root = cap_file.parent.resolve()
+    lib, dri = (root / spec['lib']).resolve(), (root / spec['dri']).resolve()
+    if any(root not in d.parents for d in (lib, dri)) or not (lib / 'libEGL.so.1').is_file():
+        return None
+    return str(lib), str(dri)
+
+
+def with_bundled_software_gl(
+    executable_path: Optional[str],
+    headless: bool,
+    env: Dict[str, Union[str, float, bool]],
+    prefs: Dict[str, Any],
+) -> Dict[str, Union[str, float, bool]]:
+    """`env` loading the build's bundled llvmpipe (bundled_software_gl) when
+    this Linux host's own WebGL renders on llvmpipe, else `env` unchanged.
+
+    Its libEGL is found first on LD_LIBRARY_PATH and its driver through
+    LIBGL_DRIVERS_PATH. The host is read without it (host_gpu, cached), so a
+    host with a GPU, or a software rasterizer the caller chose that is not
+    llvmpipe, keeps its own driver."""
+    if _host_os_key() != 'lin':
+        return env
+    bundle = bundled_software_gl(Path(executable_path) if executable_path else None)
+    if bundle is None:
+        return env
+    gpu = host_gpu(executable_path or launch_path(), headless, env, prefs)
+    if not gpu or 'llvmpipe' not in gpu[1]:
+        return env
+    lib, dri = bundle
+    inherited = env.get('LD_LIBRARY_PATH')
+    return {
+        **env,
+        'LD_LIBRARY_PATH': f'{lib}:{inherited}' if inherited else lib,
+        'LIBGL_DRIVERS_PATH': dri,
+    }
+
+
 def launch_cpu_identity_pref(
     config: Dict[str, Any],
     caller_named_cpu: bool,
@@ -3109,6 +3164,11 @@ def launch_options(
     # sampling). Here, not earlier, because the check reads the core count and
     # the screen, which the host core count and the display clamp replace.
     warn_kept_incoherent(coherence.drop_incoherent_source_values(config, target_os, _caller_keys))
+
+    # A host rendering in software renders on the build's own llvmpipe, and
+    # every probe below reads that driver's limits.
+    if not gpu_passthrough and not block_webgl:
+        env = with_bundled_software_gl(browser_binary, headless, env, firefox_user_prefs)
 
     passthrough_family: Optional[str] = None
     if gpu_passthrough:
