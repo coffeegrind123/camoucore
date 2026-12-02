@@ -718,6 +718,16 @@ export function drawWithinHostSync<T>(
  * An OS for an identity with this CPU architecture, drawn as fpgen weighs
  * Firefox's OSes, among those with a recorded GPU that can stand beside it.
  */
+/** One of `names`, drawn as fpgen weighs Firefox's OSes. */
+export function drawOsAmong(names: readonly string[]): string {
+	return String(
+		generate(
+			{ browser: "Firefox", os: (v: unknown) => names.includes(String(v)) },
+			{ target: "os" },
+		),
+	).toLowerCase();
+}
+
 export function drawOsForCpu(cpuArch: string): string {
 	const fits = new Set<string>(
 		(
