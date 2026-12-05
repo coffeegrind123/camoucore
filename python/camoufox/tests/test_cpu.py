@@ -338,3 +338,25 @@ def test_vpx_is_realtime_only_on_arm_windows_and_linux():
     for os_ in ("win", "lin", "mac"):
         assert not vpx_realtime_only({"cpu:arch": "x86", "cpu:manufacturer": "amd"}, os_)
     assert not vpx_realtime_only({}, "lin")
+
+
+# A Mac with a named x86 CPU is an Intel Mac: its screen and cores are drawn
+# as one has them (coherence.intel_mac_conditions), as NewContext draws it.
+# Drawn without them, 41% of launches picked an Apple Silicon panel
+# (1728x1117, 1470x956, ...) beside which no Intel Mac GPU is recorded, and
+# raised "No recorded mac GPU fits a 1728x1117 screen".
+def test_a_named_x86_cpu_launches_an_intel_mac():
+    for _ in range(25):
+        config, _ = _launch(os="macos", cpu={"arch": "x86"})
+        assert config["cpu:arch"] == "x86"
+        assert (config["screen.width"], config["screen.height"]) not in coherence.APPLE_SILICON_PANELS
+        assert config["navigator.hardwareConcurrency"] in coherence.INTEL_MAC_DGPU_CORES
+
+
+def test_a_named_x86_cpu_draws_its_os_then_the_mac_conditions():
+    drawn = set()
+    for _ in range(40):
+        config, _ = _launch(os=["macos", "windows"], cpu={"arch": "x86"})
+        assert config["cpu:arch"] == "x86"
+        drawn.add(config["navigator.platform"])
+    assert drawn == {"MacIntel", "Win32"}

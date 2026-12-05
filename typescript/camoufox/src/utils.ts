@@ -145,6 +145,7 @@ import {
 	warningText,
 } from "./warnings.js";
 import {
+	drawOsAmong,
 	drawWithinHost,
 	firefoxGpus,
 	type HostWebGl,
@@ -1231,6 +1232,22 @@ export function armEmulationFast(executablePath?: string | null): boolean {
 		!Array.isArray(capabilities) &&
 		capabilities.armEmulation === "fast"
 	);
+}
+
+/** The OS names an `os` launch option may draw: all of them when it names none. */
+function osNamesOf(os: unknown): string[] {
+	const names =
+		typeof os === "string" ? [os] : Array.isArray(os) ? [...os] : [];
+	return names.length ? names : Object.values(OS_NAMES);
+}
+
+/** The architecture a caller's `cpu` names on `targetOs`, null if no such machine. */
+function namedCpuArch(cpu: unknown, targetOs: string): string | null {
+	try {
+		return coherence.resolveCpu(cpu, targetOs)["cpu:arch"] ?? null;
+	} catch {
+		return null;
+	}
 }
 
 /**
@@ -3115,11 +3132,26 @@ async function buildLaunchOptions({
 	}
 
 	if (!usedPreset && fingerprint == null) {
+		// A Mac with a named x86 CPU is an Intel Mac, with a screen and cores
+		// one has (coherence.intelMacConditions), as NewContext draws it. The
+		// conditions bind only a Mac, so the OS is drawn first.
+		let machine: Record<string, (value: any) => boolean> | null = null;
+		const osNames = osNamesOf(targetOsOption);
+		if (
+			cpu != null &&
+			osNames.includes("macos") &&
+			namedCpuArch(cpu, "mac") === "x86"
+		) {
+			await ensureModel();
+			targetOsOption = drawOsAmong(osNames);
+			if (targetOsOption === "macos") machine = coherence.intelMacConditions();
+		}
 		// Default: synthetic generation via fpgen (infinite unique fingerprints)
 		fingerprint = await utilsDeps.generateFingerprint({
 			screen: screenCons ?? undefined,
 			window,
 			os: targetOsOption,
+			machine,
 		});
 	}
 

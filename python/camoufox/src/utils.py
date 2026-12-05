@@ -843,6 +843,27 @@ def arm_emulation_fast(path: Optional[Path] = None) -> bool:
     return isinstance(capabilities, dict) and capabilities.get('armEmulation') == 'fast'
 
 
+def _os_names(os: Optional[ListOrString]) -> List[str]:
+    """The OS names an `os` launch option may draw: all of them when it names none."""
+    names = [os] if isinstance(os, str) else list(os or [])
+    return names or [OS_NAMES[key] for key in OS_NAMES]
+
+
+def _named_cpu_arch(cpu: Dict[str, str], target_os: str) -> Optional[str]:
+    """The architecture a caller's `cpu` names on `target_os`, None if no such machine."""
+    try:
+        return coherence.resolve_cpu(cpu, target_os).get('cpu:arch')
+    except ValueError:
+        return None
+
+
+def _draw_os(names: List[str]) -> str:
+    """One of `names`, drawn as fpgen weighs Firefox's OSes."""
+    from .fingerprints import _generator
+
+    return str(_generator().generate(browser='Firefox', target='os', os=lambda v: v in names)).lower()
+
+
 def bundled_software_gl(path: Optional[Path] = None) -> Optional[Tuple[str, str]]:
     """The llvmpipe the build bundles, as (library dir, driver dir), from
     "softwareGl" in the capabilities.json it ships; None when it names none,
@@ -2561,11 +2582,20 @@ def launch_options(
         screen_cons = viewport_screen_bound(launch_viewport, os, screen_cons, window)
 
     if not _used_preset and fingerprint is None:
+        # A Mac with a named x86 CPU is an Intel Mac, with a screen and cores
+        # one has (coherence.intel_mac_conditions), as NewContext draws it.
+        # The conditions bind only a Mac, so the OS is drawn first.
+        machine = None
+        if cpu is not None and 'macos' in _os_names(os) and _named_cpu_arch(cpu, 'mac') == 'x86':
+            os = _draw_os(_os_names(os))
+            if os == 'macos':
+                machine = coherence.intel_mac_conditions()
         # Default: synthetic generation via fpgen (infinite unique fingerprints)
         fingerprint = generate_fingerprint(
             screen=screen_cons,
             window=window,
             os=os,
+            machine=machine,
         )
 
     if not _used_preset and fingerprint is not None:

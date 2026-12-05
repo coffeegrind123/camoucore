@@ -252,6 +252,11 @@ with its commits; anything not listed is upstream's.
   [25c4bac](https://github.com/lang315/camoufox/commit/25c4bac978bd94f5543aa7f10df5efb2f48e5531).
   ([10c8136](https://github.com/coffeegrind123/camoucore/commit/10c81369967b72b08a492b2d79ef49381bc7ae21),
   [9175b3a](https://github.com/coffeegrind123/camoucore/commit/9175b3aa2b41d94af9a6291b9b1707d16e7f9340))
+- **A named x86 CPU launches an Intel Mac.** `cpu={"arch": "x86"}` with a
+  drawn macOS took any Mac screen; 41% were Apple Silicon panels beside which
+  no Intel Mac GPU is recorded, and the launch raised. It now draws its OS
+  first and a Mac under the Intel Mac conditions contexts already used.
+  ([bf55682](https://github.com/coffeegrind123/camoucore/commit/bf5568244b342f5500d573253cca18a15cfde2cc))
 - **The claimed OS's WebGPU surface, with or without an adapter.** Firefox
   exposes `GPUDevice.importExternalTexture` on Windows and macOS and
   `navigator.gpu` in service workers wherever WebGPU is on; both were set only
