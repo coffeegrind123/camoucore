@@ -226,17 +226,29 @@ describe("font draws", () => {
 	});
 });
 
+/**
+ * The loops that replay a whole golden fixture: on an idle machine the voice
+ * draws take ~19 s (each Linux case builds and hashes ~14000 voices) and the
+ * screen-coherent WebGL draws ~11 s, so a loaded CI runner crossed the
+ * suite's 30 s (CI run 46931073928). A launch makes one draw of each.
+ */
+const FIXTURE_REPLAY_TIMEOUT = 120_000;
+
 describe("voice draws", () => {
 	const fx = load("voices.json.gz");
-	it(`reproduces ${fx.cases.length} voice lists`, () => {
-		for (const c of fx.cases) {
-			const voices = fp.generateRandomVoiceSubset(c.os, c.locale, c.seed);
-			const label = `${c.os} ${c.locale} seed ${c.seed}`;
-			if (c.voices) expect(voices, label).toEqual(c.voices);
-			expect(voices.length, label).toBe(c.len);
-			expect(h(voices), label).toBe(c.hash);
-		}
-	});
+	it(
+		`reproduces ${fx.cases.length} voice lists`,
+		() => {
+			for (const c of fx.cases) {
+				const voices = fp.generateRandomVoiceSubset(c.os, c.locale, c.seed);
+				const label = `${c.os} ${c.locale} seed ${c.seed}`;
+				if (c.voices) expect(voices, label).toEqual(c.voices);
+				expect(voices.length, label).toBe(c.len);
+				expect(h(voices), label).toBe(c.hash);
+			}
+		},
+		FIXTURE_REPLAY_TIMEOUT,
+	);
 	it("voice URIs", () => {
 		for (const [osKey, name, lang, uri] of fx.uris) {
 			expect(fp.voiceUri(osKey, name, lang)).toBe(uri);
@@ -325,14 +337,18 @@ describe("webgl", () => {
 			expect(webgl.firefoxGpus(osKey), osKey).toEqual(gpus);
 		}
 	});
-	it(`reproduces ${fx.forScreen.length} screen-coherent draws`, () => {
-		for (const c of fx.forScreen) {
-			const out = webgl.sampleWebglForScreen(c.os, c.w, c.h, big(c.seed));
-			const label = `${c.os} ${c.w}x${c.h} seed ${c.seed}`;
-			expect(out["webGl:renderer"], label).toBe(c.renderer);
-			expect(exact(out), label).toBe(c.hash);
-		}
-	});
+	it(
+		`reproduces ${fx.forScreen.length} screen-coherent draws`,
+		() => {
+			for (const c of fx.forScreen) {
+				const out = webgl.sampleWebglForScreen(c.os, c.w, c.h, big(c.seed));
+				const label = `${c.os} ${c.w}x${c.h} seed ${c.seed}`;
+				expect(out["webGl:renderer"], label).toBe(c.renderer);
+				expect(exact(out), label).toBe(c.hash);
+			}
+		},
+		FIXTURE_REPLAY_TIMEOUT,
+	);
 	it(`reproduces ${fx.forMachine.length} draws narrowed by the core count`, () => {
 		for (const c of fx.forMachine) {
 			const out = webgl.sampleWebglForScreen(
@@ -347,20 +363,24 @@ describe("webgl", () => {
 			expect(exact(out), label).toBe(c.hash);
 		}
 	});
-	it(`reproduces ${fx.forGpu.length} draws for a named GPU`, () => {
-		for (const c of fx.forGpu) {
-			let got: any;
-			try {
-				const out = webgl.webglForGpu(c.os, c.vendor, c.renderer, c.seed);
-				got = { ok: exact(out) };
-			} catch (e) {
-				got = { error: (e as Error).name, message: (e as Error).message };
+	it(
+		`reproduces ${fx.forGpu.length} draws for a named GPU`,
+		() => {
+			for (const c of fx.forGpu) {
+				let got: any;
+				try {
+					const out = webgl.webglForGpu(c.os, c.vendor, c.renderer, c.seed);
+					got = { ok: exact(out) };
+				} catch (e) {
+					got = { error: (e as Error).name, message: (e as Error).message };
+				}
+				expect(got, `${c.os} ${c.renderer} seed ${c.seed}`).toEqual(
+					"ok" in c ? { ok: c.ok } : { error: c.error, message: c.message },
+				);
 			}
-			expect(got, `${c.os} ${c.renderer} seed ${c.seed}`).toEqual(
-				"ok" in c ? { ok: c.ok } : { error: c.error, message: c.message },
-			);
-		}
-	});
+		},
+		FIXTURE_REPLAY_TIMEOUT,
+	);
 	it("raises as Python does", () => {
 		const { error, message } = fx.errors.unknownOs;
 		expect(() => webgl.sampleWebglForScreen("bsd", 1920, 1080, 0)).toThrow(
