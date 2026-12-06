@@ -267,6 +267,7 @@ describe("test_launch_environment: prefs", () => {
 					"video/vp9",
 				]);
 				expect(prefs["font.name-list.serif.th"]).toBe("Tahoma");
+				expect(config["fonts:raster"]).toBe(host === "lin" ? "windows" : undefined);
 			});
 		}
 		for (const [host, u] of [
@@ -279,6 +280,7 @@ describe("test_launch_environment: prefs", () => {
 				const { config, prefs } = await launchOn(host, u);
 				expect(CONFIG_KEYS.filter((k) => k in config)).toEqual([]);
 				expect(PREFS.filter((k) => k in prefs)).toEqual([]);
+				expect("fonts:raster" in config).toBe(false);
 			});
 		}
 		it("gives a macOS identity its fonts, codecs and glyph positions", async () => {
@@ -289,6 +291,7 @@ describe("test_launch_environment: prefs", () => {
 				expect(config["media:spoof_codecs"]).toBe(true);
 				expect("media:hwCodecs" in config).toBe(false);
 				expect("fonts:metrics" in config).toBe(false);
+				expect("fonts:raster" in config).toBe(false);
 				expect("ui.highlight" in prefs).toBe(false);
 			}
 		});

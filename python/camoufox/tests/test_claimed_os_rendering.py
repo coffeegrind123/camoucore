@@ -146,6 +146,30 @@ class TestFontMetrics:
         assert config["fonts:metrics"] == "freetype"
 
 
+class TestFontRaster:
+    """fonts:raster "windows": DirectWrite's glyph coverage on a FreeType host."""
+
+    def test_windows_identity_gets_windows_raster(self, launch):
+        config, _ = launch(WIN_UA)
+        assert config["fonts:raster"] == "windows"
+
+    @pytest.mark.parametrize("ua", [MAC_UA, LIN_UA])
+    def test_other_identities_keep_freetype_raster(self, launch, ua):
+        config, _ = launch(ua)
+        assert "fonts:raster" not in config
+
+    @pytest.mark.parametrize("host", ["win", "mac"])
+    def test_only_a_linux_host_sets_it(self, launch, monkeypatch, host):
+        """Only the GTK build has the DirectWrite rasterizer."""
+        monkeypatch.setattr(utils, "_host_os_key", lambda: host)
+        config, _ = launch(WIN_UA)
+        assert "fonts:raster" not in config
+
+    def test_caller_value_wins(self, launch):
+        config, _ = launch(WIN_UA, config={"fonts:raster": "freetype"})
+        assert config["fonts:raster"] == "freetype"
+
+
 class TestCodecs:
     """The codec matrix and decodingInfo() follow the claimed OS (#558)."""
 

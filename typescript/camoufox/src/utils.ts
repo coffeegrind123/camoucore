@@ -3481,6 +3481,13 @@ async function buildLaunchOptions({
 		setInto(config, "fonts:metrics", "windows");
 	}
 
+	// Glyph pixels: DirectWrite's coverage and TrueType hinting rules rather
+	// than FreeType's (font-raster-windows.patch). Only the Linux (GTK) build
+	// carries that rasterizer.
+	if (targetOs === "win" && hostOs === "lin") {
+		setInto(config, "fonts:raster", "windows");
+	}
+
 	// canPlayType()/isTypeSupported() and decodingInfo() answer for the claimed
 	// OS instead of the host's decoders (#558), power-efficient for the codecs
 	// a Windows GPU decodes.

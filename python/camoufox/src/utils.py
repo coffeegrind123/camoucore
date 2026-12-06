@@ -2893,6 +2893,15 @@ def launch_options(
     if target_os == 'win' and host_os != 'win':
         config.setdefault('fonts:metrics', 'windows')
 
+    # Glyph pixels: FreeType's light autohinting and gamma shade a glyph's
+    # edges differently from DirectWrite (17 coverage levels, its own
+    # TrueType hinting rules), so canvas readback of the same text differs
+    # from stock Windows. font-raster-windows.patch rasterizes a Windows
+    # identity's canvas glyphs as DirectWrite does. Only the Linux (GTK)
+    # build carries that rasterizer.
+    if target_os == 'win' and host_os == 'lin':
+        config.setdefault('fonts:raster', 'windows')
+
     # canPlayType()/isTypeSupported() list the host's decoders: a Linux
     # container answers "" for H.264 and HEVC, where every Windows and macOS
     # Firefox answers "probably" (#558). With the spoof and no system
