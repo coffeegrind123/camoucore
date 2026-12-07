@@ -13,10 +13,6 @@ or [About CamouCore](#about-camoucore) below.
 This fork follows upstream `main`. Every change it carries is listed below,
 with its commits; anything not listed is upstream's.
 
-> [!NOTE]
-> Under development: the launcher fixes from camoufox-free are still being
-> ported. Until that is done, camoufox-free's own launcher is the complete one.
-
 ## What this fork adds
 
 ### Removed
@@ -92,7 +88,10 @@ with its commits; anything not listed is upstream's.
   screen is moved onto the claimed one, so the launch's contexts do not draw
   a larger screen to hold a window off it. Upstream's 9c7f289 dropped this
   clamp with the rest of daijro/camoufox#1136; sizes are still kept as given.
-  ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98); test
+  A window already in stock's maximized form (the available area plus its
+  borders, at -8,-8) keeps its position.
+  ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98),
+  [3c51514](https://github.com/coffeegrind123/camoucore/commit/3c51514b650ba47fccc6d5d39effaf497c518ca1); test
   [test_launch_geometry.py](python/camoufox/tests/test_launch_geometry.py))
 
 ### Ported from camoufox-free's launcher
@@ -195,7 +194,7 @@ with its commits; anything not listed is upstream's.
 - **Font lists match what the camoufox-free bundle renders.** Windows' font
   unit rates are recomputed from the pinned model, and the macOS essential
   floor keeps only aliases every base carries. camoucore's lists came from
-  font-bundle-v4 while camoufox-free ships v1; measured on cg.19,
+  font-bundle-v4 while camoufox-free ships v1 (now cf1); measured on cg.19,
   `SimSun-ExtG` renders on no Windows identity and is no longer claimed, the
   localized names of macOS's system font render and are claimed, and Linux's
   fontconfig aliases render through their targets and stay claimed.
@@ -251,7 +250,8 @@ with its commits; anything not listed is upstream's.
   [b02a3e0](https://github.com/lang315/camoufox/commit/b02a3e0019178676fc8d442adc9910c83db04de3) and
   [25c4bac](https://github.com/lang315/camoufox/commit/25c4bac978bd94f5543aa7f10df5efb2f48e5531).
   ([10c8136](https://github.com/coffeegrind123/camoucore/commit/10c81369967b72b08a492b2d79ef49381bc7ae21),
-  [9175b3a](https://github.com/coffeegrind123/camoucore/commit/9175b3aa2b41d94af9a6291b9b1707d16e7f9340))
+  [9175b3a](https://github.com/coffeegrind123/camoucore/commit/9175b3aa2b41d94af9a6291b9b1707d16e7f9340),
+  [a254f16](https://github.com/coffeegrind123/camoucore/commit/a254f16266525ca88227bae55a30b398f19336a0))
 - **A named x86 CPU launches an Intel Mac.** `cpu={"arch": "x86"}` with a
   drawn macOS took any Mac screen; 41% were Apple Silicon panels beside which
   no Intel Mac GPU is recorded, and the launch raised. It now draws its OS
@@ -315,6 +315,21 @@ with its commits; anything not listed is upstream's.
   `LIBGL_DRIVERS_PATH`, before the probes that read the host's limits. A GPU
   host keeps its own driver.
   ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934))
+- **The host probe reads what a Windows identity gets.** camoufox-free
+  exposes `WEBGL_provoking_vertex` under a Windows or macOS identity where the
+  host's GL backs it (camoufox-free
+  [#82](https://github.com/coffeegrind123/camoufox-free/pull/82)), and every
+  recorded Windows and macOS device lists it. The probe launched with no
+  identity, so its reading never listed it and the draw refused those
+  devices. It now claims Windows through `navigator.platform` alone, so no
+  limit is clamped; on a build without #82 the reading is unchanged.
+  ([b0a5a03](https://github.com/coffeegrind123/camoucore/commit/b0a5a03bdbd5db22c300d0734286d18cb7de0ff4))
+- **Ubuntu 24.04 identities claim Bitstream Charter and Courier 10 Pitch.**
+  Ubuntu 24.04's desktop installs xfonts-scalable, so a 24.04 machine has
+  both families (daijro/camoufox#1148). camoufox-free's `font-bundle-cf1`
+  ships the eight Type 1 faces and both render on a 159 build; they join the
+  `ubuntu2404` base only, since 26.04 no longer installs the package.
+  ([e9f309f](https://github.com/coffeegrind123/camoucore/commit/e9f309ffe28a6cca373bd3294f5fb3422770af9d))
 
 ### Build, releases and defaults
 
