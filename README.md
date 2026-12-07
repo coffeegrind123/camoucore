@@ -315,6 +315,14 @@ with its commits; anything not listed is upstream's.
   `LIBGL_DRIVERS_PATH`, before the probes that read the host's limits. A GPU
   host keeps its own driver.
   ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934))
+- **A Windows identity's glyphs are drawn as DirectWrite draws them.** On a
+  Linux host, a Windows identity gets `fonts:raster` `"windows"`, which
+  camoufox-free (from cg.20,
+  [#91](https://github.com/coffeegrind123/camoufox-free/pull/91)) reads to
+  hint and rasterize canvas text with DirectWrite's TrueType rules instead of
+  FreeType's; measured pixel for pixel against DirectWrite on 24 faces. A
+  caller's value wins; other hosts and identities are unchanged.
+  ([7b81ab5](https://github.com/coffeegrind123/camoucore/commit/7b81ab597e88ddfe75bbf5e39d1a110efbfedbf9))
 - **The host probe reads what a Windows identity gets.** camoufox-free
   exposes `WEBGL_provoking_vertex` under a Windows or macOS identity where the
   host's GL backs it (camoufox-free
