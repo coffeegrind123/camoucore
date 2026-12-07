@@ -267,7 +267,9 @@ describe("test_launch_environment: prefs", () => {
 					"video/vp9",
 				]);
 				expect(prefs["font.name-list.serif.th"]).toBe("Tahoma");
-				expect(config["fonts:raster"]).toBe(host === "lin" ? "windows" : undefined);
+				expect(config["fonts:raster"]).toBe(
+					host === "lin" ? "windows" : undefined,
+				);
 			});
 		}
 		for (const [host, u] of [
