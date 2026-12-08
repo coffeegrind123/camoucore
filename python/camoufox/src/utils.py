@@ -896,19 +896,21 @@ def with_bundled_software_gl(
     prefs: Dict[str, Any],
 ) -> Dict[str, Union[str, float, bool]]:
     """`env` loading the build's bundled llvmpipe (bundled_software_gl) when
-    this Linux host's own WebGL renders on llvmpipe, else `env` unchanged.
+    this Linux host's own WebGL renders on llvmpipe or is absent, else `env` unchanged.
 
     Its libEGL is found first on LD_LIBRARY_PATH and its driver through
     LIBGL_DRIVERS_PATH. The host is read without it (host_gpu, cached), so a
     host with a GPU, or a software rasterizer the caller chose that is not
-    llvmpipe, keeps its own driver."""
+    llvmpipe, keeps its own driver. A host without WebGL loads it too: one
+    without a system GL driver (a runner or container without Mesa) renders on
+    the bundle, which needs none, where it had no WebGL at all."""
     if _host_os_key() != 'lin':
         return env
     bundle = bundled_software_gl(Path(executable_path) if executable_path else None)
     if bundle is None:
         return env
     gpu = host_gpu(executable_path or launch_path(), headless, env, prefs)
-    if not gpu or 'llvmpipe' not in gpu[1]:
+    if gpu and 'llvmpipe' not in gpu[1]:
         return env
     lib, dri = bundle
     inherited = env.get('LD_LIBRARY_PATH')

@@ -1306,11 +1306,14 @@ export function bundledSoftwareGl(
 
 /**
  * `env` loading the build's bundled llvmpipe (bundledSoftwareGl) when this
- * Linux host's own WebGL renders on llvmpipe, else `env` unchanged. Its
+ * Linux host's own WebGL renders on llvmpipe or is absent, else `env`
+ * unchanged. Its
  * libEGL is found first on LD_LIBRARY_PATH and its driver through
  * LIBGL_DRIVERS_PATH. The host is read without it (hostGpu, cached), so a host
  * with a GPU, or a software rasterizer the caller chose that is not
- * llvmpipe, keeps its own driver.
+ * llvmpipe, keeps its own driver. A host without WebGL loads it too: one
+ * without a system GL driver (a runner or container without Mesa) renders on
+ * the bundle, which needs none, where it had no WebGL at all.
  */
 export async function withBundledSoftwareGl(
 	executablePath: string,
@@ -1322,7 +1325,7 @@ export async function withBundledSoftwareGl(
 	const bundle = utilsDeps.bundledSoftwareGl(executablePath);
 	if (bundle === null) return env;
 	const gpu = await utilsDeps.hostGpu(executablePath, headless, env, prefs);
-	if (!gpu || !gpu[1].includes("llvmpipe")) return env;
+	if (gpu && !gpu[1].includes("llvmpipe")) return env;
 	const [lib, dri] = bundle;
 	const inherited = env.LD_LIBRARY_PATH;
 	return {
