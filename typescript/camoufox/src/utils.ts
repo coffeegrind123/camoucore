@@ -3992,7 +3992,7 @@ async function buildLaunchOptions({
 		(cpu !== undefined && cpu !== null) ||
 			callerKeys.has("cpu:arch") ||
 			callerKeys.has("cpu:manufacturer"),
-		() => utilsDeps.armEmulationFast(executable_path),
+		() => utilsDeps.armEmulationFast(resolvedExecutable),
 	);
 	if (cpuPref && !("general.cpu_identity" in firefox_user_prefs)) {
 		firefox_user_prefs["general.cpu_identity"] = cpuPref;
