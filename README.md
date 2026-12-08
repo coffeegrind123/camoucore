@@ -308,13 +308,18 @@ with its commits; anything not listed is upstream's.
   checked as before.
   ([3a98f16](https://github.com/coffeegrind123/camoucore/commit/3a98f16e242a8fb0ac7eae2543171f09b011dd69))
 - **The build's own llvmpipe on a software host.** camoufox-free's Linux
-  x86_64 build bundles a llvmpipe whose transform feedback takes 128
-  components (stock takes 64; Windows devices capture 120). Where the host's
-  own WebGL is llvmpipe and the build names it in `capabilities.json`
-  (`softwareGl`), the launch loads it through `LD_LIBRARY_PATH` and
-  `LIBGL_DRIVERS_PATH`, before the probes that read the host's limits. A GPU
-  host keeps its own driver.
-  ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934))
+  x86_64 build bundles a llvmpipe with Windows-class limits (128 transform
+  feedback components, a 32768 viewport, 8191-pixel points; stock llvmpipe
+  takes 64, 16384 and 256). Where the host's own WebGL is llvmpipe, or where
+  it has none (no system GL driver, as on a bare CI runner or container), and
+  the build names it in `capabilities.json` (`softwareGl`), the launch loads it
+  through `LD_LIBRARY_PATH` and `LIBGL_DRIVERS_PATH`, before the probes that
+  read the host's limits. A GPU host keeps its own driver. An identity claiming
+  the host's llvmpipe claims the host driver's own limits, or without one the
+  recorded device's, within what the bundle honours, not the bundle's.
+  ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934),
+  [aa8d99c](https://github.com/coffeegrind123/camoucore/commit/aa8d99c982e63bf679652f2f6754e8399e1f6763),
+  [2d1f5f2](https://github.com/coffeegrind123/camoucore/commit/2d1f5f2a53d384fdcd340f38e7ecfd5220cc7d37))
 - **A Windows identity's glyphs are drawn as DirectWrite draws them.** On a
   Linux host, a Windows identity gets `fonts:raster` `"windows"`, which
   camoufox-free (from cg.20,
