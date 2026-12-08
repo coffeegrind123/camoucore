@@ -82,13 +82,18 @@ describe("withBundledSoftwareGl", () => {
 		};
 	};
 
-	it("loads the bundle on a llvmpipe host", async () => {
-		const { binary, env } = await envFor(LLVMPIPE, { env: { DISPLAY: ":1" } });
-		const dir = path.dirname(binary);
-		expect(env.LD_LIBRARY_PATH).toBe(path.join(dir, "mesa", "lib"));
-		expect(env.LIBGL_DRIVERS_PATH).toBe(path.join(dir, "mesa", "lib", "dri"));
-		expect(env.DISPLAY).toBe(":1");
-	});
+	// null: no WebGL at all, as on a host without a system GL driver (a runner
+	// or container without Mesa). The bundle needs none, and a Windows or macOS
+	// identity without WebGL is one no real machine has.
+	for (const gpu of [LLVMPIPE, null]) {
+		it(`loads the bundle on ${JSON.stringify(gpu)}`, async () => {
+			const { binary, env } = await envFor(gpu, { env: { DISPLAY: ":1" } });
+			const dir = path.dirname(binary);
+			expect(env.LD_LIBRARY_PATH).toBe(path.join(dir, "mesa", "lib"));
+			expect(env.LIBGL_DRIVERS_PATH).toBe(path.join(dir, "mesa", "lib", "dri"));
+			expect(env.DISPLAY).toBe(":1");
+		});
+	}
 
 	it("keeps the caller's library path after it", async () => {
 		const { binary, env } = await envFor(LLVMPIPE, {
@@ -99,7 +104,7 @@ describe("withBundledSoftwareGl", () => {
 		);
 	});
 
-	for (const gpu of [GTX_980, SOFTPIPE, null]) {
+	for (const gpu of [GTX_980, SOFTPIPE]) {
 		it(`keeps the host's driver on ${JSON.stringify(gpu)}`, async () => {
 			const { env } = await envFor(gpu, { env: { DISPLAY: ":1" } });
 			expect(env).toEqual({ DISPLAY: ":1" });
@@ -152,6 +157,12 @@ describe("launchOptions", () => {
 		expect(options.env.LIBGL_DRIVERS_PATH).toBe(dri);
 		expect(seen.length).toBeGreaterThan(0);
 		for (const p of seen) expect(String(p).split(":")[0]).toBe(lib);
+	});
+
+	it("loads it on a host without WebGL", async () => {
+		const { options, lib, dri } = await launch(null);
+		expect(String(options.env.LD_LIBRARY_PATH).split(":")[0]).toBe(lib);
+		expect(options.env.LIBGL_DRIVERS_PATH).toBe(dri);
 	});
 
 	it("keeps a GPU host's own driver", async () => {

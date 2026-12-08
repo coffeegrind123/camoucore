@@ -84,8 +84,10 @@ import {
 	type Gpu,
 	gpuFamily,
 	hasCanvasPlaceholder,
+	hostDriverEnvOf,
 	hostGpu,
 	hostWebgl,
+	rememberHostDriverEnv,
 	rendersOnHardware,
 	setWebgpu,
 	WINDOWS_WEBGPU_LIMITS,
@@ -1306,11 +1308,14 @@ export function bundledSoftwareGl(
 
 /**
  * `env` loading the build's bundled llvmpipe (bundledSoftwareGl) when this
- * Linux host's own WebGL renders on llvmpipe, else `env` unchanged. Its
+ * Linux host's own WebGL renders on llvmpipe or is absent, else `env`
+ * unchanged. Its
  * libEGL is found first on LD_LIBRARY_PATH and its driver through
  * LIBGL_DRIVERS_PATH. The host is read without it (hostGpu, cached), so a host
  * with a GPU, or a software rasterizer the caller chose that is not
- * llvmpipe, keeps its own driver.
+ * llvmpipe, keeps its own driver. A host without WebGL loads it too: one
+ * without a system GL driver (a runner or container without Mesa) renders on
+ * the bundle, which needs none, where it had no WebGL at all.
  */
 export async function withBundledSoftwareGl(
 	executablePath: string,
@@ -1322,14 +1327,52 @@ export async function withBundledSoftwareGl(
 	const bundle = utilsDeps.bundledSoftwareGl(executablePath);
 	if (bundle === null) return env;
 	const gpu = await utilsDeps.hostGpu(executablePath, headless, env, prefs);
-	if (!gpu || !gpu[1].includes("llvmpipe")) return env;
+	if (gpu && !gpu[1].includes("llvmpipe")) return env;
 	const [lib, dri] = bundle;
 	const inherited = env.LD_LIBRARY_PATH;
-	return {
+	const bundled = {
 		...env,
 		LD_LIBRARY_PATH: inherited ? `${lib}:${inherited}` : lib,
 		LIBGL_DRIVERS_PATH: dri,
 	};
+	rememberHostDriverEnv(bundled, env);
+	return bundled;
+}
+
+/**
+ * hostWebgl, and where `env` renders on the build's bundled llvmpipe, beside
+ * each context the host's own driver's reading as `stock` (null without one),
+ * which withBundledSoftwareGl took before loading the bundle.
+ * webgl.withHostLimits claims that one; draws are still filtered by what the
+ * bundle honours.
+ */
+export async function hostWebglAsStock(
+	executablePath: string,
+	headless: boolean,
+	env: Record<string, any>,
+	prefs: Record<string, any>,
+): Promise<HostWebGl | null> {
+	const reading = await utilsDeps.hostWebgl(
+		executablePath,
+		headless,
+		env,
+		prefs,
+	);
+	const hostDriverEnv = hostDriverEnvOf(env);
+	if (reading === null || hostDriverEnv === null) return reading;
+	const stock =
+		(await utilsDeps.hostWebgl(
+			executablePath,
+			headless,
+			hostDriverEnv,
+			prefs,
+		)) ?? {};
+	return Object.fromEntries(
+		Object.entries(reading).map(([ctx, onHost]) => [
+			ctx,
+			onHost ? { ...onHost, stock: stock[ctx] ?? null } : onHost,
+		]),
+	);
 }
 
 /**
@@ -1708,7 +1751,7 @@ export function launchHostWebgl(
 	const prefs = fromOptions.firefoxUserPrefs ?? {};
 	if (prefs["webgl.disabled"]) return null;
 	return () =>
-		utilsDeps.hostWebgl(
+		hostWebglAsStock(
 			fromOptions.executablePath,
 			fromOptions.headless,
 			fromOptions.env,
@@ -3888,12 +3931,7 @@ async function buildLaunchOptions({
 				? [config["webGl:vendor"], config["webGl:renderer"]]
 				: null;
 		const limits = () =>
-			utilsDeps.hostWebgl(
-				resolvedExecutable,
-				headless,
-				env,
-				firefox_user_prefs,
-			);
+			hostWebglAsStock(resolvedExecutable, headless, env, firefox_user_prefs);
 		if (named) {
 			// A GPU the caller or preset named on the host's own OS raises when
 			// the host refuses all its devices; on another OS nothing can fit.

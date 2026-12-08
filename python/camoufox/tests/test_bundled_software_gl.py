@@ -60,8 +60,12 @@ class TestEnv:
         with mock.patch.multiple(utils, _host_os_key=lambda: os_key, host_gpu=lambda *a, **k: host_gpu):
             return utils.with_bundled_software_gl(str(binary), True, dict(env or {}), {})
 
-    def test_a_llvmpipe_host_loads_the_bundle(self, tmp_path):
-        env = self.env_for(tmp_path, LLVMPIPE, env={"DISPLAY": ":1"})
+    @pytest.mark.parametrize("gpu", [LLVMPIPE, None])
+    def test_a_llvmpipe_host_loads_the_bundle(self, tmp_path, gpu):
+        # None: no WebGL at all, as on a host without a system GL driver (a
+        # runner or container without Mesa). The bundle needs none, and a
+        # Windows or macOS identity without WebGL is one no real machine has.
+        env = self.env_for(tmp_path, gpu, env={"DISPLAY": ":1"})
         assert env["LD_LIBRARY_PATH"] == str(tmp_path / "mesa" / "lib")
         assert env["LIBGL_DRIVERS_PATH"] == str(tmp_path / "mesa" / "lib" / "dri")
         assert env["DISPLAY"] == ":1"
@@ -70,10 +74,9 @@ class TestEnv:
         env = self.env_for(tmp_path, LLVMPIPE, env={"LD_LIBRARY_PATH": "/opt/mine"})
         assert env["LD_LIBRARY_PATH"] == f"{tmp_path / 'mesa' / 'lib'}:/opt/mine"
 
-    @pytest.mark.parametrize("gpu", [GTX_980, SOFTPIPE, None])
+    @pytest.mark.parametrize("gpu", [GTX_980, SOFTPIPE])
     def test_another_host_keeps_its_driver(self, tmp_path, gpu):
-        # A GPU, a software rasterizer the caller chose that is not llvmpipe,
-        # or no WebGL at all.
+        # A GPU, or a software rasterizer the caller chose that is not llvmpipe.
         env = self.env_for(tmp_path, gpu, env={"DISPLAY": ":1"})
         assert env == {"DISPLAY": ":1"}
 
@@ -118,6 +121,11 @@ class TestLaunch:
         assert options["env"]["LIBGL_DRIVERS_PATH"] == dri
         # The limits the identity is drawn within are the bundled driver's.
         assert seen and all(path and path.split(":")[0] == lib for path in seen)
+
+    def test_a_host_without_webgl_launches_on_the_bundle(self, tmp_path):
+        options, lib, dri = self.launch(tmp_path, None)
+        assert options["env"]["LD_LIBRARY_PATH"].split(":")[0] == lib
+        assert options["env"]["LIBGL_DRIVERS_PATH"] == dri
 
     def test_a_gpu_host_launches_on_its_own_driver(self, tmp_path):
         options, lib, _ = self.launch(tmp_path, GTX_980)

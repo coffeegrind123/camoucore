@@ -286,6 +286,24 @@ _SYSTEM_GL_DIRS = (
     '/usr/share/glvnd/egl_vendor.d',
     '/etc/glvnd/egl_vendor.d',
 )
+
+# Each environment that loads the build's bundled llvmpipe, and the one the
+# host's own driver renders under (utils.with_bundled_software_gl), keyed as
+# the probe keys an environment: a context reads the launch's final one, which
+# by then holds the identity too.
+_HOST_DRIVER_ENVS: Dict[Tuple[Tuple[str, str], ...], Dict[str, Any]] = {}
+
+
+def remember_host_driver_env(bundled: Mapping[str, Any], host_driver: Mapping[str, Any]) -> None:
+    """Record that `bundled` loads the bundled llvmpipe in place of the host
+    driver `host_driver` renders on."""
+    _HOST_DRIVER_ENVS[_probe_key('', False, bundled, {})[2]] = dict(host_driver)
+
+
+def host_driver_env_of(env: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The environment the host's own driver renders under, when `env` loads
+    the bundled llvmpipe instead (remember_host_driver_env); None otherwise."""
+    return _HOST_DRIVER_ENVS.get(_probe_key('', False, env, {})[2])
 # Numbers each probe's own DEBUG_FILE, so a second probe in one process
 # (raw and sanitized) does not truncate the first one's log.
 _PROBE_LOGS = itertools.count(1)
