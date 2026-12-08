@@ -110,6 +110,11 @@ export interface HostContext {
 	supportedExtensions: string[];
 	/** Limits the build answers above the host as claimed (host_rendering.emulatedAboveHost). */
 	emulatedAboveHost?: string[];
+	/**
+	 * Read on the build's bundled llvmpipe: the host's own driver's reading
+	 * of this context, null without one (utils.hostWebglAsStock).
+	 */
+	stock?: HostContext | null;
 }
 
 /** What the host's WebGL honours, per context; null for a context it cannot make. */
@@ -185,6 +190,13 @@ export function refusedLimits(
  * testing a limit meets this machine's either way. Stock Firefox on this
  * machine reports these values, so the claim is the host's whichever way the
  * recording differs, above or below.
+ *
+ * A context read on the build's bundled llvmpipe carries the host's own
+ * driver's reading as `stock` (utils.hostWebglAsStock): stock Firefox reads
+ * that one here, and no stock llvmpipe reports the bundle's larger limits. The
+ * claim is then stock's, or without a host driver (stock null) the recorded
+ * device's, either within what the bundle honours; the browser holds the page
+ * to the claim.
  */
 export function withHostLimits<T extends Record<string, any>>(
 	config: T,
@@ -194,14 +206,49 @@ export function withHostLimits<T extends Record<string, any>>(
 		const onHost = host[ctx];
 		const parameters = config[`${ctx}:parameters`];
 		if (!onHost || !parameters || !Object.keys(parameters).length) continue;
-		for (const [pname, value] of Object.entries(onHost.parameters)) {
-			if (HOST_LIMITS.has(Number(pname))) parameters[pname] = value;
+		if (!("stock" in onHost)) {
+			for (const [pname, value] of Object.entries(onHost.parameters)) {
+				if (HOST_LIMITS.has(Number(pname))) parameters[pname] = value;
+			}
+			(config as Record<string, any>)[`${ctx}:supportedExtensions`] = [
+				...onHost.supportedExtensions,
+			];
+			continue;
 		}
-		(config as Record<string, any>)[`${ctx}:supportedExtensions`] = [
-			...onHost.supportedExtensions,
-		];
+		// Read on the bundled llvmpipe: stock's claim, or without a host driver
+		// the recorded device's, within what the bundle honours.
+		const stock = onHost.stock;
+		if (stock) {
+			for (const [pname, value] of Object.entries(stock.parameters)) {
+				if (HOST_LIMITS.has(Number(pname))) parameters[pname] = value;
+			}
+		}
+		const extensions: string[] = stock
+			? stock.supportedExtensions
+			: (config[`${ctx}:supportedExtensions`] ?? []);
+		for (const [pname, honoured] of Object.entries(onHost.parameters)) {
+			const limit = HOST_LIMITS.get(Number(pname));
+			if (limit && pname in parameters)
+				parameters[pname] = within(limit[1], parameters[pname], honoured);
+		}
+		(config as Record<string, any>)[`${ctx}:supportedExtensions`] =
+			extensions.filter((e) => onHost.supportedExtensions.includes(e));
 	}
 	return config;
+}
+
+/** `claimed`, moved only as far as needed to sit where `bound` lets the host honour it. */
+function within(bound: Bound, claimed: any, host: any): any {
+	if (bound === Bound.Range)
+		return [Math.max(claimed[0], host[0]), Math.min(claimed[1], host[1])];
+	const pick = bound === Bound.Min ? Math.max : Math.min;
+	if (Array.isArray(claimed)) {
+		const hosts = Array.isArray(host) ? host : claimed.map(() => host);
+		return claimed
+			.slice(0, Math.min(claimed.length, hosts.length))
+			.map((c, i) => pick(c, hosts[i]));
+	}
+	return pick(claimed, host);
 }
 
 /**

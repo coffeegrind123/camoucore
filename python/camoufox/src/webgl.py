@@ -216,16 +216,48 @@ def with_host_limits(config: Dict[str, Any], host: HostWebGl) -> Dict[str, Any]:
     a page testing a limit meets this machine's either way. Stock Firefox on this
     machine reports these values, so the claim is the host's whichever way the
     recording differs, above or below.
+
+    A context read on the build's bundled llvmpipe carries the host's own
+    driver's reading as 'stock' (utils.host_webgl_as_stock): stock Firefox
+    reads that one here, and no stock llvmpipe reports the bundle's larger
+    limits. The claim is then stock's, or without a host driver (stock None)
+    the recorded device's, either within what the bundle honours; the browser
+    holds the page to the claim.
     """
     for ctx in WEBGL_CONTEXTS:
         on_host = host.get(ctx)
         if not on_host or not config.get(f'{ctx}:parameters'):
             continue
-        config[f'{ctx}:parameters'].update(
-            {pname: value for pname, value in on_host['parameters'].items() if int(pname) in HOST_LIMITS}
-        )
-        config[f'{ctx}:supportedExtensions'] = list(on_host['supportedExtensions'])
+        parameters = config[f'{ctx}:parameters']
+        if 'stock' not in on_host:
+            parameters.update(
+                {pname: value for pname, value in on_host['parameters'].items() if int(pname) in HOST_LIMITS}
+            )
+            config[f'{ctx}:supportedExtensions'] = list(on_host['supportedExtensions'])
+            continue
+        stock = on_host['stock']
+        if stock:
+            parameters.update(
+                {pname: value for pname, value in stock['parameters'].items() if int(pname) in HOST_LIMITS}
+            )
+        extensions = stock['supportedExtensions'] if stock else config.get(f'{ctx}:supportedExtensions', ())
+        for pname, honoured in on_host['parameters'].items():
+            limit = HOST_LIMITS.get(int(pname))
+            if limit and pname in parameters:
+                parameters[pname] = _within(limit[1], parameters[pname], honoured)
+        config[f'{ctx}:supportedExtensions'] = [e for e in extensions if e in on_host['supportedExtensions']]
     return config
+
+
+def _within(bound: Bound, claimed: Any, host: Any) -> Any:
+    """`claimed`, moved only as far as needed to sit where `bound` lets the host honour it."""
+    if bound is Bound.RANGE:
+        return [max(claimed[0], host[0]), min(claimed[1], host[1])]
+    pick = max if bound is Bound.MIN else min
+    if isinstance(claimed, list):
+        hosts = host if isinstance(host, list) else [host] * len(claimed)
+        return [pick(c, h) for c, h in zip(claimed, hosts)]
+    return pick(claimed, host)
 
 
 class HostRefusesDevice(ValueError):

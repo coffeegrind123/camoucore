@@ -11,7 +11,7 @@ from os import environ
 from os.path import abspath
 from pathlib import Path
 from pprint import pprint
-from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, Union
 
 import numpy as np
 import orjson
@@ -66,8 +66,10 @@ from .host_rendering import (
     add_canvas_placeholder,
     gpu_family,
     has_canvas_placeholder,
+    host_driver_env_of,
     host_gpu,
     host_webgl,
+    remember_host_driver_env,
     renders_on_hardware,
     set_webgpu,
 )
@@ -914,11 +916,29 @@ def with_bundled_software_gl(
         return env
     lib, dri = bundle
     inherited = env.get('LD_LIBRARY_PATH')
-    return {
+    bundled = {
         **env,
         'LD_LIBRARY_PATH': f'{lib}:{inherited}' if inherited else lib,
         'LIBGL_DRIVERS_PATH': dri,
     }
+    remember_host_driver_env(bundled, env)
+    return bundled
+
+
+def host_webgl_as_stock(
+    executable_path: str, headless: bool, env: Mapping[str, Any], prefs: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """host_webgl, and where `env` renders on the build's bundled llvmpipe,
+    beside each context the host's own driver's reading as 'stock' (None
+    without one), which with_bundled_software_gl took before loading the bundle.
+    webgl.with_host_limits claims that one; draws are still filtered by what
+    the bundle honours."""
+    reading = host_webgl(executable_path, headless, env, prefs)
+    host_driver_env = host_driver_env_of(env)
+    if reading is None or host_driver_env is None:
+        return reading
+    stock = host_webgl(executable_path, headless, host_driver_env, prefs) or {}
+    return {ctx: {**on_host, 'stock': stock.get(ctx)} if on_host else on_host for ctx, on_host in reading.items()}
 
 
 def launch_cpu_identity_pref(
@@ -1769,7 +1789,7 @@ def launch_host_webgl(from_options: Dict[str, Any]) -> Optional[Callable[[], Opt
     prefs = from_options.get('firefox_user_prefs', {})
     if prefs.get('webgl.disabled'):
         return None
-    return lambda: host_webgl(
+    return lambda: host_webgl_as_stock(
         from_options['executable_path'], from_options['headless'], from_options['env'], prefs
     )
 
@@ -3217,7 +3237,7 @@ def launch_options(
             if config.get('webGl:vendor') and config.get('webGl:renderer')
             else None
         )
-        limits = lambda: host_webgl(browser_binary, headless, env, firefox_user_prefs)  # noqa: E731
+        limits = lambda: host_webgl_as_stock(browser_binary, headless, env, firefox_user_prefs)  # noqa: E731
         if named:
             # A GPU the caller or preset named on the host's own OS raises when
             # the host refuses all its devices; on another OS nothing can fit.

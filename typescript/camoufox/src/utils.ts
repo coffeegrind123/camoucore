@@ -84,8 +84,10 @@ import {
 	type Gpu,
 	gpuFamily,
 	hasCanvasPlaceholder,
+	hostDriverEnvOf,
 	hostGpu,
 	hostWebgl,
+	rememberHostDriverEnv,
 	rendersOnHardware,
 	setWebgpu,
 	WINDOWS_WEBGPU_LIMITS,
@@ -1328,11 +1330,49 @@ export async function withBundledSoftwareGl(
 	if (gpu && !gpu[1].includes("llvmpipe")) return env;
 	const [lib, dri] = bundle;
 	const inherited = env.LD_LIBRARY_PATH;
-	return {
+	const bundled = {
 		...env,
 		LD_LIBRARY_PATH: inherited ? `${lib}:${inherited}` : lib,
 		LIBGL_DRIVERS_PATH: dri,
 	};
+	rememberHostDriverEnv(bundled, env);
+	return bundled;
+}
+
+/**
+ * hostWebgl, and where `env` renders on the build's bundled llvmpipe, beside
+ * each context the host's own driver's reading as `stock` (null without one),
+ * which withBundledSoftwareGl took before loading the bundle.
+ * webgl.withHostLimits claims that one; draws are still filtered by what the
+ * bundle honours.
+ */
+export async function hostWebglAsStock(
+	executablePath: string,
+	headless: boolean,
+	env: Record<string, any>,
+	prefs: Record<string, any>,
+): Promise<HostWebGl | null> {
+	const reading = await utilsDeps.hostWebgl(
+		executablePath,
+		headless,
+		env,
+		prefs,
+	);
+	const hostDriverEnv = hostDriverEnvOf(env);
+	if (reading === null || hostDriverEnv === null) return reading;
+	const stock =
+		(await utilsDeps.hostWebgl(
+			executablePath,
+			headless,
+			hostDriverEnv,
+			prefs,
+		)) ?? {};
+	return Object.fromEntries(
+		Object.entries(reading).map(([ctx, onHost]) => [
+			ctx,
+			onHost ? { ...onHost, stock: stock[ctx] ?? null } : onHost,
+		]),
+	);
 }
 
 /**
@@ -1711,7 +1751,7 @@ export function launchHostWebgl(
 	const prefs = fromOptions.firefoxUserPrefs ?? {};
 	if (prefs["webgl.disabled"]) return null;
 	return () =>
-		utilsDeps.hostWebgl(
+		hostWebglAsStock(
 			fromOptions.executablePath,
 			fromOptions.headless,
 			fromOptions.env,
@@ -3891,12 +3931,7 @@ async function buildLaunchOptions({
 				? [config["webGl:vendor"], config["webGl:renderer"]]
 				: null;
 		const limits = () =>
-			utilsDeps.hostWebgl(
-				resolvedExecutable,
-				headless,
-				env,
-				firefox_user_prefs,
-			);
+			hostWebglAsStock(resolvedExecutable, headless, env, firefox_user_prefs);
 		if (named) {
 			// A GPU the caller or preset named on the host's own OS raises when
 			// the host refuses all its devices; on another OS nothing can fit.

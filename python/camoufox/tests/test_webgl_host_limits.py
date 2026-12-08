@@ -334,3 +334,97 @@ class TestEmulatedAboveHost:
         claimed = webgl.with_host_limits(webgl_for_gpu('lin', *LLVMPIPE_GPU, seed=0), host)
         assert claimed['webGl2:parameters'][str(0x8D57)] == LLVMPIPE['webGl2']['parameters'][str(0x8D57)]
         assert 'emulatedAboveHost' not in json.dumps(claimed)
+
+
+def bundled(host):
+    """`host` as read on camoufox-free's bundled llvmpipe: a 32768 viewport,
+    8191-pixel points, 128 transform feedback components, and one extension
+    the system driver lacks."""
+    out = json.loads(json.dumps(host))
+    for ctx, reading in out.items():
+        reading['parameters'].update({'3386': [32768, 32768], '33901': [1, 8191]})
+        if ctx == 'webGl2':
+            reading['parameters'].update({'35978': 128, '35979': 128})
+        reading['supportedExtensions'] = sorted(reading['supportedExtensions'] + ['EXT_bundle_only'])
+    return out
+
+
+def with_stock(host, stock):
+    """`host` as host_webgl_as_stock reads it on the bundled llvmpipe: beside
+    each context, the host's own driver's reading (None without one)."""
+    return {
+        ctx: {**reading, 'stock': (stock or {}).get(ctx)} if reading else reading for ctx, reading in host.items()
+    }
+
+
+class TestBundledHostClaims:
+    """On the bundled llvmpipe an identity claiming the host's llvmpipe claims
+    what stock Firefox reads on this machine, its own driver's limits, not the
+    bundle's: no stock llvmpipe reports a 32768 viewport or 128 components."""
+
+    def device(self):
+        return recorded_devices('lin', *LLVMPIPE_GPU)[0]
+
+    def test_it_claims_the_host_drivers_reading(self):
+        claimed = webgl.with_host_limits(self.device(), with_stock(bundled(LLVMPIPE), LLVMPIPE))
+        assert claimed['webGl2:parameters']['3386'] == [16384, 16384]
+        assert claimed['webGl2:parameters']['33901'] == [1, 256]
+        assert claimed['webGl2:parameters']['35978'] == 64
+        assert claimed['webGl2:supportedExtensions'] == LLVMPIPE['webGl2']['supportedExtensions']
+        assert not refused_limits(claimed, bundled(LLVMPIPE))
+
+    def test_a_host_driver_limit_past_the_bundle_claims_the_bundles(self):
+        stock = json.loads(json.dumps(LLVMPIPE))
+        stock['webGl2']['parameters']['36347'] = 8192
+        stock['webGl2']['parameters']['33901'] = [0.5, 256]
+        stock['webGl2']['supportedExtensions'].append('EXT_driver_only')
+        claimed = webgl.with_host_limits(self.device(), with_stock(bundled(LLVMPIPE), stock))
+        assert claimed['webGl2:parameters']['36347'] == 4096
+        assert claimed['webGl2:parameters']['33901'] == [1, 256]
+        assert 'EXT_driver_only' not in claimed['webGl2:supportedExtensions']
+        assert not refused_limits(claimed, bundled(LLVMPIPE))
+
+    def test_without_a_host_driver_it_claims_the_recorded_device_within_the_bundle(self):
+        device = self.device()
+        claimed = webgl.with_host_limits(json.loads(json.dumps(device)), with_stock(bundled(LLVMPIPE), None))
+        assert claimed['webGl2:parameters']['3386'] == device['webGl2:parameters']['3386']
+        assert claimed['webGl2:parameters']['35978'] == device['webGl2:parameters']['35978']
+        assert not refused_limits(claimed, bundled(LLVMPIPE))
+
+    def test_a_host_driver_without_the_bundle_claims_the_hosts_reading(self):
+        claimed = webgl.with_host_limits(self.device(), LLVMPIPE)
+        assert claimed['webGl2:parameters']['3386'] == [16384, 16384]
+        assert claimed['webGl2:supportedExtensions'] == LLVMPIPE['webGl2']['supportedExtensions']
+
+    def test_the_launch_claims_the_host_drivers_reading(self, tmp_path):
+        """launch_options reads the host's driver before it loads the bundle; that
+        reading, already taken, is the claim."""
+        lib, dri = str(tmp_path / 'mesa' / 'lib'), str(tmp_path / 'mesa' / 'lib' / 'dri')
+        reads = []
+
+        def host_webgl(path, headless, env, prefs):
+            reads.append(env.get('LIBGL_DRIVERS_PATH'))
+            return bundled(LLVMPIPE) if env.get('LIBGL_DRIVERS_PATH') == dri else LLVMPIPE
+
+        with mock.patch.multiple(
+            utils,
+            _host_os_key=lambda: 'lin',
+            bundled_software_gl=lambda path=None: (lib, dri),
+            host_gpu=lambda *a, **k: LLVMPIPE_GPU,
+            host_webgl=host_webgl,
+            has_display=lambda env: False,
+            installed_verstr=lambda: '159.0.1',
+            launch_path=lambda **k: '/nonexistent/camoufox',
+        ), warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            options = utils.launch_options(os='linux', headless=True, i_know_what_im_doing=True)
+        config = json.loads(''.join(v for k, v in sorted(options['env'].items()) if k.startswith('CAMOU_CONFIG_')))
+        assert options['env']['LIBGL_DRIVERS_PATH'] == dri
+        assert config['webGl2:parameters']['3386'] == [16384, 16384]
+        assert config['webGl2:parameters']['35978'] == 64
+        assert None in reads and dri in reads
+        # A context of that browser claims the same (NewContext reads the
+        # launch's options, whose env by then holds the identity too).
+        with mock.patch.multiple(utils, host_webgl=host_webgl):
+            context_limits = utils.launch_host_webgl(options)()
+        assert context_limits['webGl2']['stock'] == LLVMPIPE['webGl2']

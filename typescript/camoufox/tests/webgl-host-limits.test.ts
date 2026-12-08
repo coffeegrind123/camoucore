@@ -472,3 +472,116 @@ describe("the probe", () => {
 		expect(listed).toEqual([...HOST_LIMITS.keys()].sort((a, b) => a - b));
 	});
 });
+
+/** `host` as read on camoufox-free's bundled llvmpipe: a 32768 viewport,
+ * 8191-pixel points, 128 transform feedback components, and one extension the
+ * system driver lacks. */
+function bundled(host: HostWebGl): HostWebGl {
+	const out = JSON.parse(JSON.stringify(host));
+	for (const [ctx, reading] of Object.entries<any>(out)) {
+		Object.assign(reading.parameters, {
+			"3386": [32768, 32768],
+			"33901": [1, 8191],
+		});
+		if (ctx === "webGl2")
+			Object.assign(reading.parameters, { "35978": 128, "35979": 128 });
+		reading.supportedExtensions = [
+			...reading.supportedExtensions,
+			"EXT_bundle_only",
+		].sort();
+	}
+	return out;
+}
+
+/** `host` as hostWebglAsStock reads it on the bundled llvmpipe. */
+function withStock(host: HostWebGl, stock: HostWebGl | null): HostWebGl {
+	return Object.fromEntries(
+		Object.entries(host).map(([ctx, reading]) => [
+			ctx,
+			reading ? { ...reading, stock: stock?.[ctx] ?? null } : reading,
+		]),
+	);
+}
+
+describe("on the bundled llvmpipe", () => {
+	// An identity claiming the host's llvmpipe claims what stock Firefox reads
+	// on this machine, its own driver's limits: no stock llvmpipe reports a
+	// 32768 viewport or 128 components.
+	const device = () =>
+		structuredClone(recordedDevices("lin", ...LLVMPIPE_GPU)[0]);
+
+	it("claims the host driver's reading", () => {
+		const claimed = withHostLimits(
+			device(),
+			withStock(bundled(LLVMPIPE), LLVMPIPE),
+		);
+		expect(claimed["webGl2:parameters"]["3386"]).toEqual([16384, 16384]);
+		expect(claimed["webGl2:parameters"]["33901"]).toEqual([1, 256]);
+		expect(claimed["webGl2:parameters"]["35978"]).toBe(64);
+		expect(claimed["webGl2:supportedExtensions"]).toEqual(
+			LLVMPIPE.webGl2?.supportedExtensions,
+		);
+		expect(refusedLimits(claimed, bundled(LLVMPIPE))).toEqual([]);
+	});
+
+	it("claims the bundle's limit where the host driver's is past it", () => {
+		const stock = JSON.parse(JSON.stringify(LLVMPIPE));
+		stock.webGl2.parameters["36347"] = 8192;
+		stock.webGl2.parameters["33901"] = [0.5, 256];
+		stock.webGl2.supportedExtensions.push("EXT_driver_only");
+		const claimed = withHostLimits(
+			device(),
+			withStock(bundled(LLVMPIPE), stock),
+		);
+		expect(claimed["webGl2:parameters"]["36347"]).toBe(4096);
+		expect(claimed["webGl2:parameters"]["33901"]).toEqual([1, 256]);
+		expect(claimed["webGl2:supportedExtensions"]).not.toContain(
+			"EXT_driver_only",
+		);
+		expect(refusedLimits(claimed, bundled(LLVMPIPE))).toEqual([]);
+	});
+
+	it("claims the recorded device within the bundle without a host driver", () => {
+		const recorded = device();
+		const claimed = withHostLimits(
+			device(),
+			withStock(bundled(LLVMPIPE), null),
+		);
+		expect(claimed["webGl2:parameters"]["3386"]).toEqual(
+			recorded["webGl2:parameters"]["3386"],
+		);
+		expect(claimed["webGl2:parameters"]["35978"]).toBe(
+			recorded["webGl2:parameters"]["35978"],
+		);
+		expect(refusedLimits(claimed, bundled(LLVMPIPE))).toEqual([]);
+	});
+
+	it("the launch and its contexts claim the host driver's reading", async () => {
+		const lib = path.join(HOME, "mesa-stock", "lib");
+		const dri = path.join(lib, "dri");
+		const reads: unknown[] = [];
+		stubHost();
+		deps.hostOsKey = () => "lin";
+		deps.bundledSoftwareGl = () => [lib, dri];
+		deps.hostGpu = async () => LLVMPIPE_GPU;
+		deps.hostWebgl = async (_p, _h, env: Record<string, any>) => {
+			reads.push(env.LIBGL_DRIVERS_PATH);
+			return env.LIBGL_DRIVERS_PATH === dri ? bundled(LLVMPIPE) : LLVMPIPE;
+		};
+		const options = await quietly(() =>
+			utils.launchOptions({
+				os: "linux",
+				headless: true,
+				i_know_what_im_doing: true,
+			}),
+		);
+		const config = configOf(options);
+		expect(options.env.LIBGL_DRIVERS_PATH).toBe(dri);
+		expect(config["webGl2:parameters"]["3386"]).toEqual([16384, 16384]);
+		expect(config["webGl2:parameters"]["35978"]).toBe(64);
+		expect(reads).toContain(undefined);
+		expect(reads).toContain(dri);
+		const contextLimits = await utils.launchHostWebgl(options)?.();
+		expect(contextLimits?.webGl2?.stock).toEqual(LLVMPIPE.webGl2);
+	});
+});

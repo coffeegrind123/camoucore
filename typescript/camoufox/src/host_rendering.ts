@@ -164,6 +164,43 @@ interface Probe {
 const probes = new Map<string, Probe>();
 
 /**
+ * Each environment that loads the build's bundled llvmpipe, and the one the
+ * host's own driver renders under (utils.withBundledSoftwareGl), keyed as the
+ * probe keys an environment: a context reads the launch's final one, which by
+ * then holds the identity too.
+ */
+const hostDriverEnvs = new Map<
+	string,
+	Record<string, string | number | boolean>
+>();
+
+function envKey(env: Record<string, string | number | boolean>): string {
+	return JSON.stringify(
+		Object.entries(env)
+			.filter(([key]) => !LAUNCHER_ENV.some((prefix) => key.startsWith(prefix)))
+			.map(([key, value]) => [key, String(value)])
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+	);
+}
+
+/** Record that `bundled` loads the bundled llvmpipe in place of the host
+ * driver `hostDriver` renders on. */
+export function rememberHostDriverEnv(
+	bundled: Record<string, string | number | boolean>,
+	hostDriver: Record<string, string | number | boolean>,
+): void {
+	hostDriverEnvs.set(envKey(bundled), { ...hostDriver });
+}
+
+/** The environment the host's own driver renders under, when `env` loads the
+ * bundled llvmpipe instead (rememberHostDriverEnv); null otherwise. */
+export function hostDriverEnvOf(
+	env: Record<string, string | number | boolean>,
+): Record<string, string | number | boolean> | null {
+	return hostDriverEnvs.get(envKey(env)) ?? null;
+}
+
+/**
  * Reads the GPU, and per context the limits webgl.HOST_LIMITS lists and the
  * extensions, into the page's own document as JSON. It runs as a page script:
  * ranges and viewport dims are typed arrays, which Juggler's isolated world
