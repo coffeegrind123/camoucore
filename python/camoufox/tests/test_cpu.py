@@ -7,6 +7,8 @@ cpu-probe). The CPU is part of the identity: drawn once with it, consistent
 with its GPU and OS, and sent to the browser as general.cpu_identity.
 """
 
+from unittest import mock
+
 import pytest
 
 from camoucore.camoufox import coherence
@@ -298,6 +300,31 @@ def test_a_drawn_mac_launches_without_the_arm_emulation():
             continue
         arm += 1
         assert "general.cpu_identity" not in prefs
+    assert arm, "no ARM Mac drawn in 6 launches (59 of 60 are)"
+
+
+@pytest.mark.parametrize("launched, installed, sent", [('{"armEmulation": "fast"}', None, True), (None, '{"armEmulation": "fast"}', False)])
+def test_the_launched_build_says_whether_its_arm_emulation_is_fast(tmp_path, monkeypatch, launched, installed, sent):
+    """Read from the binary the launch starts, not the installed default: with
+    none installed, reading that one downloaded the latest release."""
+    (tmp_path / "launched").mkdir()
+    (tmp_path / "installed").mkdir()
+    launched_build = _build(tmp_path / "launched", launched)
+    installed_build = _build(tmp_path / "installed", installed)
+    installed_path = utils.get_path
+    monkeypatch.setattr(
+        utils,
+        "get_path",
+        lambda name: str(installed_build.parent / name) if name == "capabilities.json" else installed_path(name),
+    )
+    arm = 0
+    for _ in range(6):
+        with host("159.0.1"), mock.patch.object(utils, "launch_path", lambda **kwargs: str(launched_build)):
+            options = utils.launch_options(os="macos", headless=True, i_know_what_im_doing=True)
+        if config_of(options).get("cpu:arch") != "arm":
+            continue
+        arm += 1
+        assert ("general.cpu_identity" in options["firefox_user_prefs"]) is sent
     assert arm, "no ARM Mac drawn in 6 launches (59 of 60 are)"
 
 
