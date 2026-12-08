@@ -12,12 +12,16 @@
  * WebGPU hands the page the host's adapter, so the identity gets it only when it
  * claims the host's GPU.
  */
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { firefox } from "playwright-core";
 import { isSoftwareRenderer } from "./fingerprints.js";
 import { GPU_PREFS } from "./gpudisplay.js";
-import { LAUNCHER_CONSTANTS } from "./paths.js";
+import { INSTALL_DIR, LAUNCHER_CONSTANTS } from "./paths.js";
 import { buildFile } from "./pkgman.js";
+import { PRODUCT } from "./product.js";
 import { Bound, HOST_LIMITS, type HostWebGl } from "./webgl.js";
 
 export const BASELINE_OVERRIDES_PREF =
@@ -162,6 +166,61 @@ interface Probe {
 }
 
 const probes = new Map<string, Probe>();
+
+/**
+ * Each probe is a browser launch (~4.5 s, and a host rendering in software is
+ * probed twice: once to learn it is llvmpipe, once on the bundled llvmpipe),
+ * so on Linux a reading is kept on disk for the next process. It is used only
+ * while the build and the host's GL stack fingerprint the same
+ * (probeFingerprint) and for at most a day. Elsewhere no cheap signal says the
+ * GPU driver changed, and a stale reading would claim limits the host no
+ * longer honours, so readings stay in memory. This variable names another
+ * directory than the install directory's host-probe/, or 0 for memory only.
+ * Twin of host_rendering.py's.
+ */
+export const PROBE_CACHE_ENV = PRODUCT.envVar("HOST_PROBE_CACHE");
+export const PROBE_CACHE_TTL_MS = 24 * 3600 * 1000;
+const PROBE_CACHE_VERSION = 1;
+// The environment that can choose the device or driver Firefox renders on. A
+// saved reading is keyed by these alone: the rest changes between processes
+// for no reason of the GPU's (systemd's INVOCATION_ID differs on every service
+// start), and may hold secrets that have no place on disk.
+const GPU_ENV = [
+	"DISPLAY",
+	"WAYLAND_",
+	"XDG_SESSION_TYPE",
+	"XDG_RUNTIME_DIR",
+	"LD_LIBRARY_PATH",
+	"LD_PRELOAD",
+	"LIBGL_",
+	"GALLIUM_",
+	"MESA_",
+	"EGL_",
+	"__GLX_",
+	"__EGL_",
+	"__GL_",
+	"__NV_",
+	"DRI_PRIME",
+	"VK_",
+	"MOZ_",
+	"GDK_BACKEND",
+];
+// A system Mesa or NVIDIA driver is installed and updated here; installing a
+// library rewrites ld.so.cache too. "*" is one path segment.
+const SYSTEM_GL_DIRS = [
+	"/usr/lib/*/dri",
+	"/usr/lib64/dri",
+	"/usr/lib/dri",
+	"/usr/share/glvnd/egl_vendor.d",
+	"/etc/glvnd/egl_vendor.d",
+];
+
+/** Injection points for tests. */
+export const hostProbeDeps = {
+	platform: (): NodeJS.Platform => process.platform,
+	now: (): number => Date.now(),
+	hostGlFingerprint: (): Record<string, unknown> => hostGlFingerprint(),
+};
 
 /**
  * Reads the GPU, and per context the limits webgl.HOST_LIMITS lists and the
@@ -329,11 +388,13 @@ function hostProbe(
 	const key = JSON.stringify([executablePath, headless, hostEnv, hostPrefs]);
 	let probe = probes.get(key);
 	if (!probe) {
-		const reading = readGpu(
-			executablePath,
-			headless,
-			Object.fromEntries(hostEnv),
-			Object.fromEntries(hostPrefs),
+		const reading = savedProbe(key, executablePath, () =>
+			readGpu(
+				executablePath,
+				headless,
+				Object.fromEntries(hostEnv),
+				Object.fromEntries(hostPrefs),
+			),
 		);
 		// Remember a reading, not a failure: the next launch tries again.
 		reading.catch(() => probes.delete(key));
@@ -347,6 +408,181 @@ function hostProbe(
 		probes.set(key, probe);
 	}
 	return probe;
+}
+
+/** The probe's reading for `key`, from disk while its fingerprint holds. */
+async function savedProbe(
+	key: string,
+	executablePath: string,
+	probe: () => Promise<HostReading>,
+): Promise<HostReading> {
+	const directory = probeCacheDir();
+	if (directory === null) return probe();
+	const [exe, headless, env, prefs] = JSON.parse(key) as [
+		string,
+		boolean,
+		[string, string][],
+		[string, unknown][],
+	];
+	const gpuEnv = env.filter(([name]) =>
+		GPU_ENV.some((prefix) => name.startsWith(prefix)),
+	);
+	const fingerprint = JSON.stringify(
+		probeFingerprint(executablePath, Object.fromEntries(env)),
+	);
+	const canonical = JSON.stringify([
+		"typescript",
+		exe,
+		headless,
+		gpuEnv,
+		prefs,
+	]);
+	const file = path.join(
+		directory,
+		`${createHash("sha256").update(canonical).digest("hex")}.json`,
+	);
+	try {
+		const saved = JSON.parse(fs.readFileSync(file, "utf-8"));
+		const age = hostProbeDeps.now() - saved.written;
+		if (
+			saved.key === canonical &&
+			JSON.stringify(saved.fingerprint) === fingerprint &&
+			age >= 0 &&
+			age < PROBE_CACHE_TTL_MS
+		)
+			return saved.reading;
+	} catch {
+		// Missing, unreadable or from another version: probe again.
+	}
+	const reading = await probe();
+	try {
+		fs.mkdirSync(directory, { recursive: true });
+		const partial = `${file}.${process.pid}.tmp`;
+		fs.writeFileSync(
+			partial,
+			JSON.stringify({
+				key: canonical,
+				fingerprint: JSON.parse(fingerprint),
+				written: hostProbeDeps.now(),
+				reading,
+			}),
+		);
+		fs.renameSync(partial, file);
+	} catch {
+		// An unwritable cache costs the next process a probe, not this launch.
+	}
+	return reading;
+}
+
+function probeCacheDir(): string | null {
+	if (hostProbeDeps.platform() !== "linux") return null;
+	const chosen = process.env[PROBE_CACHE_ENV];
+	if (chosen === "0") return null;
+	return chosen ? chosen : path.join(INSTALL_DIR, "host-probe");
+}
+
+/**
+ * What a reading depends on besides its key: the build, the GL libraries its
+ * environment points the browser at (the bundled llvmpipe), and the host's GL
+ * stack.
+ */
+function probeFingerprint(
+	executablePath: string,
+	env: Record<string, string>,
+): Record<string, unknown> {
+	let exe = path.resolve(executablePath);
+	try {
+		exe = fs.realpathSync(exe);
+	} catch {
+		// Fingerprinted as it is named.
+	}
+	const glDirs = ["LD_LIBRARY_PATH", "LIBGL_DRIVERS_PATH"].flatMap((name) =>
+		(env[name] ?? "").split(path.delimiter).filter(Boolean),
+	);
+	return {
+		version: PROBE_CACHE_VERSION,
+		build: {
+			exe: [exe, statOf(exe)],
+			...Object.fromEntries(
+				["application.ini", "capabilities.json", "libxul.so"].map((name) => [
+					name,
+					statOf(buildFile(exe, name)),
+				]),
+			),
+		},
+		env: Object.fromEntries(glDirs.map((dir) => [dir, listing(dir)])),
+		host: hostProbeDeps.hostGlFingerprint(),
+	};
+}
+
+/** Changes when a GPU driver is installed or updated, a GPU appears or goes,
+ * or the machine reboots. */
+export function hostGlFingerprint(): Record<string, unknown> {
+	let dri: [string, number][] | null;
+	try {
+		dri = fs
+			.readdirSync("/dev/dri")
+			.sort()
+			.map((name) => [name, fs.statSync(`/dev/dri/${name}`).rdev]);
+	} catch {
+		dri = null;
+	}
+	const gl: Record<string, unknown> = {};
+	for (const pattern of SYSTEM_GL_DIRS) {
+		for (const dir of expandSegment(pattern)) gl[dir] = listing(dir);
+	}
+	return {
+		kernel: [os.release(), os.version()],
+		boot: readText("/proc/sys/kernel/random/boot_id"),
+		ldcache: statOf("/etc/ld.so.cache"),
+		dri,
+		nvidia: readText("/proc/driver/nvidia/version"),
+		gl,
+	};
+}
+
+/** The existing directories a pattern with at most one "*" segment names. */
+function expandSegment(pattern: string): string[] {
+	const at = pattern.indexOf("*");
+	if (at < 0) return fs.existsSync(pattern) ? [pattern] : [];
+	const parent = pattern.slice(0, at - 1);
+	const rest = pattern.slice(at + 1);
+	let names: string[];
+	try {
+		names = fs.readdirSync(parent).sort();
+	} catch {
+		return [];
+	}
+	return names
+		.map((name) => `${parent}/${name}${rest}`)
+		.filter((dir) => fs.existsSync(dir));
+}
+
+function statOf(file: string): [number, string] | null {
+	try {
+		const st = fs.statSync(file, { bigint: true });
+		return [Number(st.size), st.mtimeNs.toString()];
+	} catch {
+		return null;
+	}
+}
+
+function listing(dir: string): [string, [number, string] | null][] | null {
+	let names: string[];
+	try {
+		names = fs.readdirSync(dir).sort();
+	} catch {
+		return null;
+	}
+	return names.map((name) => [name, statOf(path.join(dir, name))]);
+}
+
+function readText(file: string): string | null {
+	try {
+		return fs.readFileSync(file, "utf-8").trim();
+	} catch {
+		return null;
+	}
 }
 
 async function readGpu(
