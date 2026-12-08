@@ -11,18 +11,22 @@ WebGPU hands the page the host's adapter, so the identity gets it only when it
 claims the host's GPU.
 """
 
+import glob
+import hashlib
 import itertools
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from .fingerprints import is_software_renderer
 from .gpudisplay import GPU_PREFS
-from .pkgman import LAUNCHER_CONSTANTS, build_file
+from .pkgman import INSTALL_DIR, LAUNCHER_CONSTANTS, build_file
+from .product import PRODUCT
 
 BASELINE_OVERRIDES_PREF = 'privacy.baselineFingerprintingProtection.overrides'
 
@@ -238,6 +242,51 @@ def _probe_key(
 
 _PROBED: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
 
+# Each probe is a browser launch (~4.5 s, and a host rendering in software is
+# probed twice: once to learn it is llvmpipe, once on the bundled llvmpipe), so
+# on Linux a reading is kept on disk for the next process. It is used only
+# while the build and the host's GL stack fingerprint the same
+# (_probe_fingerprint) and for at most a day. Elsewhere no cheap signal says
+# the GPU driver changed, and a stale reading would claim limits the host no
+# longer honours, so readings stay in memory. This variable names another
+# directory than the install directory's host-probe/, or 0 for memory only.
+PROBE_CACHE_ENV = PRODUCT.env_var('HOST_PROBE_CACHE')
+PROBE_CACHE_TTL_S = 24 * 3600
+_PROBE_CACHE_VERSION = 1
+# The environment that can choose the device or driver Firefox renders on. A
+# saved reading is keyed by these alone: the rest changes between processes
+# for no reason of the GPU's (systemd's INVOCATION_ID differs on every service
+# start), and may hold secrets that have no place on disk.
+_GPU_ENV = (
+    'DISPLAY',
+    'WAYLAND_',
+    'XDG_SESSION_TYPE',
+    'XDG_RUNTIME_DIR',
+    'LD_LIBRARY_PATH',
+    'LD_PRELOAD',
+    'LIBGL_',
+    'GALLIUM_',
+    'MESA_',
+    'EGL_',
+    '__GLX_',
+    '__EGL_',
+    '__GL_',
+    '__NV_',
+    'DRI_PRIME',
+    'VK_',
+    'MOZ_',
+    'GDK_BACKEND',
+)
+# A system Mesa or NVIDIA driver is installed and updated here; installing a
+# library rewrites ld.so.cache too.
+_SYSTEM_GL_DIRS = (
+    '/usr/lib/*/dri',
+    '/usr/lib64/dri',
+    '/usr/lib/dri',
+    '/usr/share/glvnd/egl_vendor.d',
+    '/etc/glvnd/egl_vendor.d',
+)
+
 # Each environment that loads the build's bundled llvmpipe, and the one the
 # host's own driver renders under (utils.with_bundled_software_gl), keyed as
 # the probe keys an environment: a context reads the launch's final one, which
@@ -269,8 +318,113 @@ def _host_probe(
     """The probe's reading, {'gpu': [vendor, renderer] or None, 'webgl': ...}, once per key."""
     key = (executable_path, headless, env, prefs)
     if key not in _PROBED:
-        _PROBED[key] = _probe_host(executable_path, headless, env, prefs)
+        _PROBED[key] = _saved_probe(key)
     return _PROBED[key]
+
+
+def _saved_probe(key: Tuple[Any, ...]) -> Dict[str, Any]:
+    """The probe's reading for `key`, from disk while its fingerprint holds."""
+    directory = _probe_cache_dir()
+    if directory is None:
+        return _probe_host(*key)
+    executable_path, headless, env, prefs = key
+    gpu_env = [[name, value] for name, value in env if name.startswith(_GPU_ENV)]
+    fingerprint = _probe_fingerprint(executable_path, dict(env))
+    canonical = json.dumps(['python', executable_path, headless, gpu_env, prefs], default=list)
+    path = directory / f'{hashlib.sha256(canonical.encode()).hexdigest()}.json'
+    try:
+        saved = json.loads(path.read_bytes())
+        age = time.time() - saved['written']
+        if saved['key'] == canonical and saved['fingerprint'] == fingerprint and 0 <= age < PROBE_CACHE_TTL_S:
+            return saved['reading']
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    reading = _probe_host(*key)
+    entry = {'key': canonical, 'fingerprint': fingerprint, 'written': time.time(), 'reading': reading}
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+        partial.write_text(json.dumps(entry))
+        os.replace(partial, path)
+    except OSError:
+        pass
+    return reading
+
+
+def _probe_cache_dir() -> Optional[Path]:
+    if not sys.platform.startswith('linux'):
+        return None
+    chosen = os.environ.get(PROBE_CACHE_ENV)
+    if chosen == '0':
+        return None
+    return Path(chosen) if chosen else INSTALL_DIR / 'host-probe'
+
+
+def _probe_fingerprint(executable_path: str, env: Mapping[str, str]) -> Dict[str, Any]:
+    """What a reading depends on besides its key: the build, the GL libraries
+    its environment points the browser at (the bundled llvmpipe), and the
+    host's GL stack."""
+    exe = os.path.realpath(executable_path)
+    gl_dirs = [
+        directory
+        for name in ('LD_LIBRARY_PATH', 'LIBGL_DRIVERS_PATH')
+        for directory in env.get(name, '').split(os.pathsep)
+        if directory
+    ]
+    return {
+        'version': _PROBE_CACHE_VERSION,
+        'build': {
+            'exe': [exe, _stat(exe)],
+            **{name: _stat(build_file(exe, name)) for name in ('application.ini', 'capabilities.json', 'libxul.so')},
+        },
+        'env': {directory: _listing(directory) for directory in gl_dirs},
+        'host': _host_gl_fingerprint(),
+    }
+
+
+def _host_gl_fingerprint() -> Dict[str, Any]:
+    """Changes when a GPU driver is installed or updated, a GPU appears or goes,
+    or the machine reboots."""
+    uname = os.uname()
+    try:
+        dri = sorted([name, os.stat(f'/dev/dri/{name}').st_rdev] for name in os.listdir('/dev/dri'))
+    except OSError:
+        dri = None
+    return {
+        'kernel': [uname.release, uname.version],
+        'boot': _read_text('/proc/sys/kernel/random/boot_id'),
+        'ldcache': _stat('/etc/ld.so.cache'),
+        'dri': dri,
+        'nvidia': _read_text('/proc/driver/nvidia/version'),
+        'gl': {
+            directory: _listing(directory)
+            for pattern in _SYSTEM_GL_DIRS
+            for directory in sorted(glob.glob(pattern))
+        },
+    }
+
+
+def _stat(path: Any) -> Optional[List[int]]:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _listing(directory: str) -> Optional[List[Any]]:
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return None
+    return [[name, _stat(os.path.join(directory, name))] for name in names]
+
+
+def _read_text(path: str) -> Optional[str]:
+    try:
+        return Path(path).read_text(errors='replace').strip()
+    except OSError:
+        return None
 
 
 def _probe_host(

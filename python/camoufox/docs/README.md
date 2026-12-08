@@ -207,6 +207,17 @@ come from the real OS, driver and GPU, whatever the identity claims. By default
 
 `canvas_noise=True` turns the protection on for any OS.
 
+Reading the host is a browser launch of its own (two where the host renders on
+`llvmpipe` and the build ships its own llvmpipe: one to learn it, one on the
+bundled driver). On Linux the reading is kept in `host-probe/` under the
+browser install directory and reused by later processes while the build, the
+GL libraries the launch points at, the host's GPU drivers (`ld.so.cache`, the
+system DRI and GLVND directories, `/dev/dri`, NVIDIA's version) and the boot
+are unchanged, for at most a day. It is keyed by the display and GL variables
+of the launch's environment only, and holds no other environment value.
+`CAMOUFOX_HOST_PROBE_CACHE` names another directory, or `0` to probe once per
+process, as macOS and Windows always do.
+
 WebGPU follows the same rule. `navigator.gpu` exists only where Firefox on the
 claimed device has it (Windows and Apple Silicon Macs), and the adapter is the
 host's only when the identity claims the host's GPU. Otherwise
