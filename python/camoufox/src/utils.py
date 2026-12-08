@@ -3316,7 +3316,7 @@ def launch_options(
     _cpu_pref = launch_cpu_identity_pref(
         config,
         cpu is not None or bool({'cpu:arch', 'cpu:manufacturer'} & _caller_keys),
-        lambda: arm_emulation_fast(executable_path),
+        lambda: arm_emulation_fast(browser_binary),
     )
     if _cpu_pref:
         firefox_user_prefs.setdefault('general.cpu_identity', _cpu_pref)

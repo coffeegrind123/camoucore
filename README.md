@@ -136,13 +136,15 @@ with its commits; anything not listed is upstream's.
   emulation gives ARM's bits, but on a build without the speed-up it runs
   canvas composites 6-87x slower than native on x86-64, which a page can
   time, and macOS identities draw ARM almost always. A drawn ARM CPU gets
-  `general.cpu_identity` 3 when the browser ships a `capabilities.json` saying
-  `"armEmulation": "fast"`, and otherwise computes as the host; one the
+  `general.cpu_identity` 3 when the browser it launches ships a
+  `capabilities.json` saying `"armEmulation": "fast"`, and otherwise computes
+  as the host; one the
   caller names (`cpu=`, or `cpu:arch` / `cpu:manufacturer` in config) always
   gets the emulation, and `cpuIdentityArmWhenDrawn` in
   `launcher-constants.json` forces it on any build.
   ([5d0a688](https://github.com/coffeegrind123/camoucore/commit/5d0a68842104d6ae341b678e50ac721961c6f77a),
-  [cb47f2b](https://github.com/coffeegrind123/camoucore/commit/cb47f2b0347a184a2122bf97401bcf9642e24369); from
+  [cb47f2b](https://github.com/coffeegrind123/camoucore/commit/cb47f2b0347a184a2122bf97401bcf9642e24369),
+  [60cc55d](https://github.com/coffeegrind123/camoucore/commit/60cc55def53ee1d71f5bf30befee619f658b7529); from
   [c072827](https://github.com/coffeegrind123/camoufox-free/commit/c0728275f5bee2bc7a16c71d0a810ebb3cb114c1))
 - **One GPU per launch and per context.** An explicit `webgl_config` beside a
   preset kept the preset's vendor and renderer over the other GPU's measured
