@@ -21,6 +21,7 @@ export default defineConfig({
 					include: ["camoufox/tests/**/*.test.ts"],
 					// Records the goldens from the Python twin before any test reads them.
 					globalSetup: ["camoufox/tests/golden-setup.ts"],
+					setupFiles: ["camoufox/tests/probe-cache-setup.ts"],
 					testTimeout: 30_000,
 					hookTimeout: 30_000,
 				},

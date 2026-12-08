@@ -29,6 +29,16 @@ SETTINGS = Path(__file__).resolve().parent / 'data'
 
 
 @pytest.fixture(autouse=True)
+def host_probe_cache(monkeypatch, tmp_path):
+    """The host probe saves its readings for later processes
+    (host_rendering.PROBE_CACHE_ENV); a test's readings go to its own
+    directory, never the user's cache or another test's."""
+    from camoucore.camoufox.host_rendering import PROBE_CACHE_ENV
+
+    monkeypatch.setenv(PROBE_CACHE_ENV, str(tmp_path / 'host-probe-cache'))
+
+
+@pytest.fixture(autouse=True)
 def no_host_gpu_probe(monkeypatch):
     """launch_options launches the browser to read the host's GPU when an
     identity claims the host's OS. This suite has no browser, and its results
