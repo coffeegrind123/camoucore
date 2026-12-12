@@ -75,11 +75,11 @@ import {
 	identitySalt,
 	identitySeed,
 	inMaximizedForm,
+	liftNetbookScreen,
 	loadOsFonts,
 	placeWindow,
 	presentWindowFrame,
 	RECORDED_WINDOW_CHROME,
-	raiseScreenToModernFloor,
 	Screen,
 	screenFloor,
 	setCpuDefault,
@@ -509,7 +509,7 @@ export const utilsDeps = {
 	clampScreenToDisplay,
 	clampWindowDimensions,
 	clampWindowPosition,
-	raiseScreenToModernFloor,
+	liftNetbookScreen,
 	generateRandomFontSubset,
 	generateRandomVoiceSubset,
 	drawVoiceConfig,
@@ -3146,7 +3146,7 @@ async function buildLaunchOptions({
 	// A preset whose screen is a phone viewport is not a real desktop device.
 	if (!userSetScreenWindow && coherence.screenIsImplausible(config)) {
 		coherence.repairScreenOrientation(config);
-		utilsDeps.raiseScreenToModernFloor(config);
+		utilsDeps.liftNetbookScreen(config, targetOs);
 	}
 
 	// Correct fingerprint inconsistencies that leak as headless /
@@ -3164,7 +3164,7 @@ async function buildLaunchOptions({
 		// before the display clamp below so a genuinely small real monitor still
 		// wins (#729). Synthetic draws only: a preset is a real device.
 		if (!usedPreset) {
-			utilsDeps.raiseScreenToModernFloor(config);
+			utilsDeps.liftNetbookScreen(config, targetOs);
 		}
 		// Headful on a real monitor only: this bound exists so the window fits
 		// the screen it is drawn on. headless has no window to overflow, and

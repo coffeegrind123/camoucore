@@ -270,3 +270,40 @@ def test_a_maximized_window_keeps_its_hanging_position():
     assert (config["window.screenX"], config["window.screenY"]) == (-8, -8)
     assert config["window.maximized"] is True
     assert utils.fit_context_screen(utils.launch_geometry(options), {"noViewport": True}) is None
+
+
+# fpgen's Firefox-on-macOS screens under the 1366x768 floor (about 3% of Mac
+# draws): scaled modes of real Mac panels.
+MAC_SMALL = {(1280, 800), (1280, 832), (1296, 810)}
+MODERN_SCREEN_FLOOR = (1366, 768)
+
+
+def test_a_drawn_mac_keeps_a_screen_macs_report():
+    """A headless Mac launch drawn under a 1296x832 bound, with a window that
+    screen holds (Playwright's default viewport would draw a larger screen),
+    gets one of fpgen's small Mac screens. The netbook floor lifted it to 1366
+    wide, which no Mac reports; it is kept as drawn."""
+    # The bound is best-effort (a draw it rules out entirely is drawn without
+    # it), so the claim is on every draw: none is 1366 wide.
+    with host(None):
+        screens = [
+            launch(os="macos", headless=True, window=(1000, 600), screen=Screen(max_width=1296, max_height=832))
+            for _ in range(10)
+        ]
+    sizes = [(config["screen.width"], config["screen.height"]) for config in screens]
+    assert all(width != MODERN_SCREEN_FLOOR[0] for width, _ in sizes), sizes
+    assert any(size in MAC_SMALL for size in sizes), sizes
+
+
+def test_a_drawn_mac_context_keeps_a_screen_macs_report():
+    from camoucore.camoufox.fingerprints import generate_context_fingerprint
+
+    sizes = [
+        (config["screen.width"], config["screen.height"])
+        for config in (
+            generate_context_fingerprint(os="macos", screen_bound=Screen(max_width=1296, max_height=832))["config"]
+            for _ in range(10)
+        )
+    ]
+    assert all(width != MODERN_SCREEN_FLOOR[0] for width, _ in sizes), sizes
+    assert any(size in MAC_SMALL for size in sizes), sizes
