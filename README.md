@@ -56,9 +56,11 @@ with its commits; anything not listed is upstream's.
   rendering as the claimed OS on a Linux host (font prefs, colour scheme,
   legacy aliases, codec answers), launch rules, viewport fit, the resumable
   browser download and `proxy_optimistic_data`. This fork keeps the rendering,
-  viewport fit, launch rules, resumable download and `proxy_optimistic_data`,
+  viewport fit, launch rules and `proxy_optimistic_data`,
   and the two cut keys camoufox-free's `properties.json` declares,
-  `fonts:metrics` and `media:hwCodecs`. The other nine (the `mediaDevices:`
+  `fonts:metrics` and `media:hwCodecs`. (The resumable download was dropped
+  at the 2026-12-12 sync: nothing ever set the partial file it resumed from.)
+  The other nine (the `mediaDevices:`
   capture limits and channel counts, `webrtc:hostipv6`,
   `geolocation:systemPermission`, `AudioContext:outputLatencyDelayMs` and the
   two Windows font load times) are in neither browser's `properties.json` and
@@ -290,17 +292,20 @@ with its commits; anything not listed is upstream's.
 - **Downloads ride out a longer outage.** A 429, 5xx or dropped connection is
   retried after 5, 10, 20 and 40 s instead of 1 and 2 s. Ported from lang315's
   [d6eb472](https://github.com/lang315/camoufox/commit/d6eb4724eca24fa5fe53cba5e3f1531e0bbe03c1). ([5f5eb00](https://github.com/coffeegrind123/camoucore/commit/5f5eb00c3c54e52e856e902d8562557ad510ceb0))
+  Upstream's npm read timeout (30 s without data) covered the retry sleeps and
+  cut that short; here it pauses while a retry sleeps, per attempt as Python's
+  `timeout=` is. ([b33fcb8](https://github.com/coffeegrind123/camoucore/commit/b33fcb8d3e5a308858870a2fa8aa0d6baace99ac))
 - **The host GPU probe keeps out of the caller's debug log.** The probe's
   child interpreter inherited Playwright's `DEBUG_FILE`, and each driver opens
   that file for writing, so the probe browser's lines overwrote the caller's.
   The probe now logs to a numbered file beside it
   (`<stem>.host-gpu-probe-N<suffix>`).
   ([617cc26](https://github.com/coffeegrind123/camoucore/commit/617cc261587f1423878ae26329f28efbc11a5993))
-- **A failed CPU pin warns.** A launch that reports fewer cores than the
-  machine has pins the browser so parallel workers measure the reported
-  count; a pin that did not take was silent, and a page measured every core.
-  Both launchers now warn (`cpu_pin_failed`, daijro/camoufox#1085).
-  ([201c3f4](https://github.com/coffeegrind123/camoucore/commit/201c3f49eb442e88d209f42d8ef43419a1a12ecd))
+- **A failed CPU pin's warning honours `i_know_what_im_doing`.** Upstream now
+  warns when a pin does not take (its `pin_driver`, which replaced this fork's
+  [201c3f4](https://github.com/coffeegrind123/camoucore/commit/201c3f49eb442e88d209f42d8ef43419a1a12ecd)),
+  but always; here the launch's `i_know_what_im_doing` silences it, as it does
+  every other `LeakWarning`. ([b33fcb8](https://github.com/coffeegrind123/camoucore/commit/b33fcb8d3e5a308858870a2fa8aa0d6baace99ac))
 - **Only WebGL limits the host honours.** The browser reports the identity's
   WebGL limits but validates every call against the host's GL, so a claim
   above it fails on the page (texStorage2D at a claimed 32768 on a 16384 host).
@@ -365,6 +370,13 @@ with its commits; anything not listed is upstream's.
   its professionalism rules, `CONTRIBUTING.md` and the pull request template
   follow, and `scripts/upstream_pr_drift.py` is camoufox-free's drift check
   pointed at this repository's upstream.
+- **The browsers' shared CI points at this fork.** `browser-ci/` fetches
+  camoucore from coffeegrind123/camoucore, `.github/browser-fork-owners`
+  names coffeegrind123, `scripts/pair.py --apply` acts only on
+  coffeegrind123's repositories, and CI runs it for Firefox only. Its sundial
+  stage logs in to upstream's own detection service and opens the browser
+  build there; AGENTS.md says never to enable it.
+  ([b33fcb8](https://github.com/coffeegrind123/camoucore/commit/b33fcb8d3e5a308858870a2fa8aa0d6baace99ac))
 - **CI compiles every part's sources.** Upstream's compile step still names
   `python/src`, gone since the flattened layout; `compileall` exits 0 on a
   missing directory, so the step checked nothing. It compiles
