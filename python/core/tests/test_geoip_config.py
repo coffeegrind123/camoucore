@@ -251,3 +251,20 @@ def test_a_failed_download_without_a_local_database_raises(monkeypatch):
     monkeypatch.setattr(geolocation, "download_mmdb", _offline)
     with pytest.raises(ConnectionError):
         geolocation.get_geolocation("203.0.113.7")
+
+
+def test_geoip_is_a_core_dependency():
+    """A proxied launch places the identity at the exit only when maxminddb
+    imports. As an optional extra, an install without it kept the host's
+    timezone and locale behind the proxy's IP, with only a warning: a page
+    comparing them sees a machine that is in two places. The npm package
+    already depends on maxmind outright."""
+    import tomllib
+    from pathlib import Path
+
+    pyproject = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(encoding="utf-8"))
+    names = {dep.split(";")[0].split("[")[0].split("<")[0].split(">")[0].split("=")[0].strip().lower()
+             for dep in pyproject["project"]["dependencies"]}
+    assert "maxminddb" in names
+    # Kept, so `camoufox[geoip]` and `camoucore[geoip]` installs still resolve.
+    assert pyproject["project"]["optional-dependencies"]["geoip"] == ["maxminddb"]

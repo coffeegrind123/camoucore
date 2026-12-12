@@ -2871,8 +2871,8 @@ def launch_options(
     # A proxied identity is a machine at the exit: its position, timezone and
     # locale are the exit's. Without geoip a page that is allowed location gets
     # no position there (or, where Firefox can locate, this host's), so a real
-    # proxy resolves the exit through itself whenever the geoip extra is
-    # installed; the caller's geoip=False or own coordinates win.
+    # proxy resolves the exit through itself (maxminddb is a dependency); the
+    # caller's geoip=False or own coordinates win.
     if (
         geoip is None
         and ALLOW_GEOIP

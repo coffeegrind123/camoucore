@@ -239,6 +239,12 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **GeoIP is always installed.** A proxied launch is placed at the proxy's
+  exit only when `maxminddb` imports; as an optional extra, an install without
+  it kept the host's timezone and locale behind the exit's IP. It is a core
+  dependency now (the `geoip` extra stays). From lang315's
+  [9cfdfff](https://github.com/lang315/camoufox/commit/9cfdfff315314547a97871ae6092a4caeb456753).
+  ([9cb6582](https://github.com/coffeegrind123/camoucore/commit/9cb65828d0cb85f268aaf8ab276b4c7851a54d83))
 - **A Mac keeps the screen Macs report.** The netbook floor (1366x768) lifted
   fpgen's small Mac screens, 1280x800, 1280x832 and 1296x810 (about 3% of
   Firefox Mac draws, all scaled modes of real Mac panels), to 1366 wide, a
