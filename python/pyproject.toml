@@ -70,6 +70,10 @@ dependencies = [
     # release does not reach users unreviewed. 2.1.0 was read for network
     # access, telemetry and feature gating (none found).
     "cursory==2.1.0",
+    # GeoIP: a proxied launch places the identity at the proxy's exit only
+    # with it, and without it kept this host's timezone and locale behind the
+    # exit's IP. The `geoip` extra below stays so existing installs resolve.
+    "maxminddb",
 ]
 
 [project.optional-dependencies]

@@ -42,7 +42,7 @@
   },
   "geoip": {
     "default": null,
-    "about": "Take timezone, locale, geolocation and the WebRTC IP from an IP address: true looks up the public IP (through the proxy when there is one), a string uses that IP. null turns it on behind a proxy when the geoip extra is installed. Needs pip install \"camoufox[geoip]\".",
+    "about": "Take timezone, locale, geolocation and the WebRTC IP from an IP address: true looks up the public IP (through the proxy when there is one), a string uses that IP. null turns it on behind a proxy.",
     "examples": [true, "203.0.113.7", false]
   },
   "geoip_db": {
