@@ -31,9 +31,7 @@ class GpuDisplay {
 	kill = vi.fn();
 }
 
-const PRODUCTS = [
-	new Product("camoutestfox", "Camoutestfox", FIREFOX),
-];
+const PRODUCTS = [new Product("camoutestfox", "Camoutestfox", FIREFOX)];
 
 let server: {
 	on: ReturnType<typeof vi.fn>;

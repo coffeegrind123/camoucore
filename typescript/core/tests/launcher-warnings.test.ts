@@ -14,9 +14,7 @@ const OWN = {
 	own_message: "Only {title_kept} here.",
 };
 
-const PRODUCTS = [
-	new Product("camoutestfox", "Camoutestfox", FIREFOX),
-];
+const PRODUCTS = [new Product("camoutestfox", "Camoutestfox", FIREFOX)];
 
 function messages(
 	product: Product,

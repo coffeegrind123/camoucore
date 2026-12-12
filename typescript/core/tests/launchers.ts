@@ -46,9 +46,7 @@ export const CONSTRAINTS: core.Constraints = {
 
 export class NotInstalled extends BrowserNotInstalled {}
 
-export const ENGINES: Array<[string, Engine]> = [
-	["camoutestfox", FIREFOX],
-];
+export const ENGINES: Array<[string, Engine]> = [["camoutestfox", FIREFOX]];
 
 export type TestLauncher = ReturnType<typeof bind>;
 
