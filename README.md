@@ -239,6 +239,14 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **A Mac keeps the screen Macs report.** The netbook floor (1366x768) lifted
+  fpgen's small Mac screens, 1280x800, 1280x832 and 1296x810 (about 3% of
+  Firefox Mac draws, all scaled modes of real Mac panels), to 1366 wide, a
+  width no Mac reports. A Mac identity keeps its drawn screen; Windows and
+  Linux netbook panels are still lifted. Upstream fixed the same for its
+  Chromium launcher only, by snapping to a list without those sizes.
+  ([556157f](https://github.com/coffeegrind123/camoucore/commit/556157f46707318af787539df66e71beec4d650c),
+  `test_launch_geometry.py`, `webgl.test.ts`)
 - **The host's GPU reading outlives the process on Linux.** Reading the host
   is a browser launch of its own, twice on a host rendering on llvmpipe, so
   every first launch in a process spent about 9 s before the browser was up.

@@ -1857,7 +1857,7 @@ def generate_context_fingerprint(
             # netbook geometry, then keep the GPU consistent with whatever
             # screen this identity ended up with. This path has no real
             # display to reconcile against, so the floor is unconditional.
-            raise_screen_to_modern_floor(config)
+            lift_netbook_screen(config, _target_os(config))
             if not webgl_config:
                 try:
                     webgl_fp = _within_host(
@@ -2111,6 +2111,16 @@ def from_fpgen(fingerprint: Dict[str, Any], ff_version: Optional[str] = None) ->
     _set_app_version(camoufox_data)
 
     return camoufox_data
+
+
+def lift_netbook_screen(config: Dict[str, Any], target_os: str) -> None:
+    """raise_screen_to_modern_floor() for an identity on `target_os`, except a
+    Mac. fpgen's Mac screens under the 1366x768 floor (1280x800, 1280x832,
+    1296x810) are scaled modes of real Mac panels, not netbook ones, and the
+    floor lifted them to 1366 wide, a width no Mac reports."""
+    if target_os == 'mac':
+        return
+    raise_screen_to_modern_floor(config)
 
 
 def place_window(config: Dict[str, Any], outer_width: int, outer_height: int) -> None:

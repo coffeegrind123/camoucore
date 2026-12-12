@@ -15,10 +15,12 @@ import {
 	getRandomPreset,
 	gpuScreenIsPlausible,
 	isSoftwareRenderer,
+	liftNetbookScreen,
 	loadPresets,
 	MODERN_SCREEN_FLOOR,
 	raiseScreenToModernFloor,
 	rendererBucket,
+	Screen,
 } from "../src/fingerprints.js";
 import { orjsonDumps } from "../src/pycompat.js";
 import {
@@ -613,6 +615,50 @@ describe("WebGL <-> screen coherence (test_webgl_screen_consistency.py)", () => 
 		]);
 		expect(config["screen.height"] - config["screen.availHeight"]).toBe(40);
 		expect(config["screen.width"] - config["screen.availWidth"]).toBe(0);
+	});
+
+	it.each([
+		[1280, 800],
+		[1280, 832],
+		[1296, 810],
+	])("a %ix%i Mac screen is kept, a netbook one is lifted", (width, height) => {
+		// fpgen records Firefox on macOS at these (about 3% of Mac draws): scaled
+		// modes of real Mac panels, which the floor lifted to 1366 wide, a width
+		// no Mac reports.
+		const mac = {
+			"screen.width": width,
+			"screen.height": height,
+			"screen.availWidth": width,
+			"screen.availHeight": height - 25,
+		};
+		const before = { ...mac };
+		liftNetbookScreen(mac, "mac");
+		expect(mac).toEqual(before);
+		const win = {
+			"screen.width": 1024,
+			"screen.height": 600,
+			"screen.availWidth": 1024,
+			"screen.availHeight": 560,
+		};
+		liftNetbookScreen(win, "win");
+		expect([win["screen.width"], win["screen.height"]]).toEqual([
+			...MODERN_SCREEN_FLOOR,
+		]);
+	});
+
+	it("a drawn Mac context keeps a screen Macs report", () => {
+		// The bound is best-effort, so the claim is on every draw: none is 1366
+		// wide, and the bound reaches the small Mac screens.
+		const small = ["1280x800", "1280x832", "1296x810"];
+		const sizes = Array.from({ length: 10 }, () => {
+			const { config } = generateContextFingerprint({
+				os: "macos",
+				screen_bound: new Screen({ maxWidth: 1296, maxHeight: 832 }),
+			});
+			return `${config["screen.width"]}x${config["screen.height"]}`;
+		});
+		expect(sizes.filter((size) => size.startsWith("1366x"))).toEqual([]);
+		expect(sizes.some((size) => small.includes(size))).toBe(true);
 	});
 
 	it("the screen floor leaves an adequate screen, or no screen, alone", () => {

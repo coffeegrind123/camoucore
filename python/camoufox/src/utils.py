@@ -35,7 +35,7 @@ from .exceptions import (
     UnknownIPLocation,
     UnknownProperty,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, core_count_note, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, core_count_note, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, lift_netbook_screen, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
@@ -2540,7 +2540,7 @@ def launch_options(
     # IS a real machine, which 736x414 disproves.
     if not _user_set_screen_window and coherence.screen_is_implausible(config):
         coherence.repair_screen_orientation(config)
-        raise_screen_to_modern_floor(config)
+        lift_netbook_screen(config, target_os)
 
     # Correct fingerprint inconsistencies that leak as headless /
     # impossible-geometry tells, unless the user is driving these themselves.
@@ -2558,7 +2558,7 @@ def launch_options(
         # about, and _user_set_screen_window is read before the preset merges
         # in, so it does not cover this.
         if not _used_preset:
-            raise_screen_to_modern_floor(config)
+            lift_netbook_screen(config, target_os)
         # Headful on a real monitor only: this bound exists so the window fits
         # the screen it is drawn on. headless has no window to overflow, and
         # headless='virtual' reaches here as headless=False (see async_api) with

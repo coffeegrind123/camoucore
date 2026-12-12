@@ -272,3 +272,23 @@ def test_preset_screens_are_never_lifted():
             preset["screen"]["width"],
             preset["screen"]["height"],
         )
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (1280, 832), (1296, 810)])
+def test_a_mac_screen_under_the_floor_is_kept(size):
+    """fpgen records Firefox on macOS at 1280x800, 1280x832 and 1296x810 (about
+    3% of Mac draws): scaled modes of real Mac panels. The netbook floor lifted
+    them to 1366 wide, a width no Mac reports. Only a Mac is spared; a Windows
+    or Linux netbook panel is still lifted."""
+    from camoucore.camoufox.fingerprints import lift_netbook_screen
+
+    width, height = size
+    mac = {"screen.width": width, "screen.height": height, "screen.availWidth": width, "screen.availHeight": height - 25}
+    before = dict(mac)
+    lift_netbook_screen(mac, "mac")
+    assert mac == before
+
+    win = {"screen.width": 1024, "screen.height": 600, "screen.availWidth": 1024, "screen.availHeight": 560}
+    lift_netbook_screen(win, "win")
+    assert (win["screen.width"], win["screen.height"]) == MODERN_SCREEN_FLOOR
+

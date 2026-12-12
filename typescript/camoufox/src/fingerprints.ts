@@ -2197,7 +2197,7 @@ export function generateContextFingerprint({
 		) {
 			// Same coherence treatment launchOptions applies (#729): lift netbook
 			// geometry, then keep the GPU consistent with the resulting screen.
-			raiseScreenToModernFloor(config);
+			liftNetbookScreen(config, targetOsFor(config));
 			if (!webgl_config) {
 				let webglFp: ReturnType<typeof sampleWebglForScreen>;
 				try {
@@ -2492,6 +2492,17 @@ export function fromFpgen(
 	handleScreenXY(camoufoxData, fingerprint);
 	setAppVersion(camoufoxData);
 	return camoufoxData;
+}
+
+/**
+ * raiseScreenToModernFloor() for an identity on `targetOs`, except a Mac.
+ * fpgen's Mac screens under the 1366x768 floor (1280x800, 1280x832, 1296x810)
+ * are scaled modes of real Mac panels, not netbook ones, and the floor lifted
+ * them to 1366 wide, a width no Mac reports. Twin of lift_netbook_screen().
+ */
+export function liftNetbookScreen(config: Config, targetOs: string): void {
+	if (targetOs === "mac") return;
+	raiseScreenToModernFloor(config);
 }
 
 /**
