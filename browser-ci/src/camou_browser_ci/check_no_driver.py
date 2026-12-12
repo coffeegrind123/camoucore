@@ -22,7 +22,7 @@ import sys
 import tarfile
 import urllib.request
 from pathlib import Path, PurePosixPath
-from typing import Callable, Iterable, List, Optional, Set
+from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from .pair import driver_ref
 from .util import BROWSER, REPO_ROOT, WORK_DIR, log, run
@@ -107,7 +107,9 @@ def camoucore_ref(root: Path = REPO_ROOT) -> str:
 
 
 def launcher_modules(ref: str, fetch: Optional[Callable[[str], bytes]] = None) -> Set[str]:
-    """The modules of camoucore.<launcher> at `ref` (a tag, branch or commit).
+    """The modules of camoucore.<launcher> at `ref` (a tag, branch or commit):
+    for an old name (a launcher whose product.py lists it in its aliases), the
+    launcher's.
 
     Read from camoucore's sources at that ref, so it needs no install and no
     camoucore on this interpreter: python/<launcher>/src/ holds the subpackage.
@@ -122,17 +124,28 @@ def launcher_modules(ref: str, fetch: Optional[Callable[[str], bytes]] = None) -
             data = resp.read()
     else:
         data = fetch(url)
-    found: Set[str] = set()
+    # Each launcher folder's modules, and the old names a launcher lists in its
+    # product.py: after a rename (Camoufox is Camoucat), python/<old>/src holds
+    # only the alias's own files, and <old>.<module> is the launcher's module.
+    modules: Dict[str, Set[str]] = {}
+    renamed_to: Optional[str] = None
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        for name in tar.getnames():
-            parts = PurePosixPath(name).parts
+        for member in tar.getmembers():
+            parts = PurePosixPath(member.name).parts
             # <root>/python/<launcher>/src/<module>.py or <module>/__init__.py
-            if len(parts) < 5 or parts[1:4] != ("python", LAUNCHER, "src"):
+            if len(parts) < 5 or parts[1] != "python" or parts[3] != "src":
                 continue
+            own = modules.setdefault(parts[2], set())
             if len(parts) == 5 and parts[4].endswith(".py"):
-                found.add(parts[4][:-3])
+                own.add(parts[4][:-3])
             elif len(parts) == 6 and parts[5] == "__init__.py":
-                found.add(parts[4])
+                own.add(parts[4])
+            if len(parts) == 5 and parts[4] == "product.py" and parts[2] != LAUNCHER:
+                text = tar.extractfile(member).read().decode("utf-8", "replace")
+                aliases = re.search(r"aliases\s*=\s*\(([^)]*)\)", text)
+                if aliases and re.search(rf"[\'\"]{re.escape(LAUNCHER)}[\'\"]", aliases[1]):
+                    renamed_to = parts[2]
+    found = modules.get(LAUNCHER, set()) | modules.get(renamed_to, set())
     if not found:
         raise SystemExit(f"camoucore at {ref} has no python/{LAUNCHER}/src/ modules")
     if fetch is None:

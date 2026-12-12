@@ -1,25 +1,26 @@
 {
   "name": "camoucore",
-  "version": "0.7.1",
-  "description": "The Camoufox launcher and the core it is built on",
+  "version": "0.8.0",
+  "description": "The Camoucat (formerly Camoufox) launcher and the core it is built on",
   "type": "module",
   "main": "dist/core/src/index.js",
   "types": "dist/core/src/index.d.ts",
   "exports": {
     ".": "./dist/core/src/index.js",
+    "./camoucat": "./dist/camoucat/src/index.js",
     "./camoufox": "./dist/camoufox/src/index.js",
-    "./camoucat": "./dist/camoufox/src/index.js",
     "./package.json": "./package.json",
-    "./camoufox/*.js": "./dist/camoufox/src/*.js",
-    "./camoucat/cli.js": "./dist/camoucat/src/cli.js",
-    "./camoucat/*.js": "./dist/camoufox/src/*.js",
+    "./camoucat/*.js": "./dist/camoucat/src/*.js",
+    "./camoufox/cli.js": "./dist/camoufox/src/cli.js",
+    "./camoufox/index.js": "./dist/camoufox/src/index.js",
+    "./camoufox/*.js": "./dist/camoucat/src/*.js",
     "./*.js": "./dist/core/src/*.js"
   },
   "scripts": {
     "build": "rimraf dist && tsc && node scripts/copy-files.mjs",
     "test": "pnpm build && vitest run",
     "test:core": "pnpm build && vitest run --project core",
-    "test:camoufox": "pnpm build && vitest run --project camoufox",
+    "test:camoucat": "pnpm build && vitest run --project camoucat",
     "test:watch": "vitest",
     "check": "biome check",
     "typecheck": "tsc --noEmit",
@@ -31,8 +32,8 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "keywords": [
-    "camoufox",
     "camoucat",
+    "camoufox",
     "firefox",
     "playwright",
     "fingerprint",

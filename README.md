@@ -75,7 +75,7 @@ with its commits; anything not listed is upstream's.
   ([64150de](https://github.com/coffeegrind123/camoucore/commit/64150de67e067d6ceef729c97ba2013f5762d0a8),
   [aeef973](https://github.com/coffeegrind123/camoucore/commit/aeef973efd5995b2b47fbced6a94b290eb0c6304),
   [531ee59](https://github.com/coffeegrind123/camoucore/commit/531ee591d5e40106f33242bdb6b619bd44f06429); guard
-  [test_removed_config_keys.py](python/camoufox/tests/test_removed_config_keys.py))
+  [test_removed_config_keys.py](python/camoucat/tests/test_removed_config_keys.py))
 - **A context's screen holds the launch window, or the context is refused.**
   The window is process-wide and every page reports where it is, so a
   `NewContext()` identity draws a recorded screen of its OS that holds it
@@ -84,7 +84,7 @@ with its commits; anything not listed is upstream's.
   the TypeScript launcher claimed any screen); a context of no OS draws among
   the OSes that have one. Upstream cut context screen fitting in 33764b0.
   ([22545f7](https://github.com/coffeegrind123/camoucore/commit/22545f7685f46f7e99fa3d0fcc89b62d1adbd3da); test
-  [test_context_geometry.py](python/camoufox/tests/test_context_geometry.py))
+  [test_context_geometry.py](python/camoucat/tests/test_context_geometry.py))
 - **A drawn window position stays on a caller's screen.** With a caller's
   screen or window and no position, the position fpgen drew on its own
   screen is moved onto the claimed one, so the launch's contexts do not draw
@@ -94,7 +94,7 @@ with its commits; anything not listed is upstream's.
   borders, at -8,-8) keeps its position.
   ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98),
   [3c51514](https://github.com/coffeegrind123/camoucore/commit/3c51514b650ba47fccc6d5d39effaf497c518ca1); test
-  [test_launch_geometry.py](python/camoufox/tests/test_launch_geometry.py))
+  [test_launch_geometry.py](python/camoucat/tests/test_launch_geometry.py))
 
 ### Ported from camoufox-free's launcher
 
@@ -238,6 +238,18 @@ with its commits; anything not listed is upstream's.
   [6d6892e](https://github.com/coffeegrind123/camoufox-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
 
 ### Other launcher fixes
+
+- **Camoufox, the launcher's old name, stays silent.** Upstream renamed the
+  launcher Camoucat (0.8.0) and warns once, on import and on the command, that
+  `camoufox` is an old name. This fork takes the rename (`camoucore.camoucat`
+  is the launcher, `camoucore.camoufox` the same modules) without the
+  warning, so code written against `camoufox` runs unchanged.
+  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
+- **Every launcher variable answers to its old name.** Upstream promises that
+  `CAMOUFOX_<key>` is read when `CAMOUCAT_<key>` is not set, but the probe
+  timeout, the virtual GPU and its wait, and (here) the host probe cache read
+  the new name alone. They read through `Product.getenv`.
+  ([3649261](https://github.com/coffeegrind123/camoucore/commit/36492616790a25a51946565e14cd8f488cc34077))
 
 - **GeoIP is always installed.** A proxied launch is placed at the proxy's
   exit only when `maxminddb` imports; as an optional extra, an install without
@@ -391,6 +403,20 @@ with its commits; anything not listed is upstream's.
   stage logs in to upstream's own detection service and opens the browser
   build there; AGENTS.md says never to enable it.
   ([b33fcb8](https://github.com/coffeegrind123/camoucore/commit/b33fcb8d3e5a308858870a2fa8aa0d6baace99ac))
+- **browser-ci checks this fork's wrappers.** Upstream moved the wrapper check
+  out of the browser repository into `browser-ci/`. Here it accepts camoucore
+  pinned by a coffeegrind123/camoucore commit (`--camoucore-commit`), checks
+  no MCP server and no rename warning, and takes a `camoufox` wrapper that
+  ships its own pin and camoucore pin, since this fork publishes no
+  `camoucat` wrapper for it to depend on.
+  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
+- **browser-ci reads a renamed launcher's modules.** `check_no_driver` reads
+  the modules a browser repository may import from its wrapper out of
+  `python/<launcher>/src`. After the rename that folder holds only the
+  alias's files, so every `camoufox.<module>` import failed as unaliased; an
+  old name now reads the modules of the launcher that lists it among its
+  aliases.
+  ([ee3463c](https://github.com/coffeegrind123/camoucore/commit/ee3463ceaf144e3c4a3520c752a9680838402463))
 - **CI compiles every part's sources.** Upstream's compile step still names
   `python/src`, gone since the flattened layout; `compileall` exits 0 on a
   missing directory, so the step checked nothing. It compiles
@@ -419,13 +445,13 @@ it.
 | Python | npm | What it is |
 |---|---|---|
 | `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/README.md) lists the modules. |
-| `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoufox/docs/README.md) lists every launch option; [the npm one](typescript/camoufox/docs/README.md) covers the TypeScript API. |
-| `camoucore.camoucat` | `camoucore/camoucat` | The Camoufox launcher under Camoucat, the name Camoufox is moving to: the same modules, not a copy. |
+| `camoucore.camoucat` | `camoucore/camoucat` | The launcher for Camoucat (formerly Camoufox), an anti-detect Firefox. [Its reference](python/camoucat/docs/README.md) lists every launch option; [the npm one](typescript/camoucat/docs/README.md) covers the TypeScript API. |
+| `camoucore.camoufox` | `camoucore/camoufox` | Camoucat under its old name: the same modules, not a copy, silent about the rename in this fork. |
 
 The package is released at one version ([RELEASING.md](RELEASING.md)), tested
 against the launcher's newest browser release and stamped with it. Users
 install the launcher through its browser repository's package
-(`pip install -U "camoufox[geoip]"`, `npm install camoufox playwright-core`),
+(`pip install -U "camoucat[geoip]"`, `npm install camoucat playwright-core`),
 a small wrapper that pins one camoucore release and the browser built with it,
 so the import package and CLI are named after the launcher
 ([RELEASING.md](RELEASING.md), "The wrapper packages").
@@ -448,7 +474,7 @@ Python 3.11 to 3.14, Node 22.15 or newer, pnpm 10 (`corepack enable`).
 python3 -m venv .venv
 .venv/bin/pip install -r python/requirements-dev.txt -e 'python[geoip]'
 cd python
-for suite in core camoufox; do
+for suite in core camoucat; do
   xvfb-run -a ../.venv/bin/python -m pytest "$suite/tests" -q
 done
 cd ..
@@ -457,9 +483,9 @@ cd ..
 pnpm install
 cd typescript
 pnpm typecheck && pnpm check && pnpm build && pnpm check:pack
-# Every suite (core, camoufox), or one with pnpm test:<suite>.
-# camoufox records its goldens from CAMOUFOX_PYTHON on every run.
-CAMOUFOX_PYTHON=../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
+# Every suite (core, camoucat), or one with pnpm test:<suite>.
+# camoucat records its goldens from CAMOUCAT_PYTHON on every run.
+CAMOUCAT_PYTHON=$PWD/../.venv/bin/python WAYLAND_DISPLAY= xvfb-run -a pnpm test
 ```
 
 No test downloads a browser: point `<LAUNCHER>_EXECUTABLE_PATH` at one.

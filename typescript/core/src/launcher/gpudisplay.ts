@@ -309,7 +309,7 @@ export class VirtualGpu {
 					"loaded, and are /dev/dri and /sys visible (--device /dev/dri in a container)?",
 			);
 		}
-		const wanted = String(selector ?? process.env[this.gpuEnvVar] ?? "")
+		const wanted = String(selector ?? this.product.getenv(GPU_KEY) ?? "")
 			.trim()
 			.toLowerCase();
 		if (!wanted) {
@@ -732,7 +732,7 @@ export class GpuDisplay extends VirtualDisplay {
 
 	async waitForGpu(): Promise<boolean> {
 		const waitS =
-			Number(process.env[this.virtualGpu.gpuWaitEnvVar]) || GPU_WAIT_S;
+			Number(this.virtualGpu.product.getenv(GPU_WAIT_KEY)) || GPU_WAIT_S;
 		const deadline = Date.now() + waitS * 1000;
 		while (Date.now() < deadline) {
 			if (this.usesGpu()) return true;

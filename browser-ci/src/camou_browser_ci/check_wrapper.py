@@ -8,21 +8,33 @@ it, with the Python that has the wrapper installed (not the repository's
 sources: run it outside the repository root, or the root <launcher>/ shadows
 the installed one):
 
-    <venv>/bin/python ci/check_wrapper.py [--pin-tag TAG] [--exact-camoucore] [--npm-dir DIR]
+    <venv>/bin/python ci/check_wrapper.py [--pin-tag TAG] [--exact-camoucore]
+                                          [--camoucore-commit SHA] [--npm-dir DIR]
 
   * every public submodule of camoucore.<launcher> is the same module object as
     <launcher>.<module>, and `<launcher>` exports what camoucore.<launcher> does
-    (for a launcher's alias, such as camoucat, the launcher's modules);
+    (for a launcher's old name, such as camoufox, the launcher's modules);
   * the wrapper package holds no module but its __init__ and __main__;
   * the pin the launcher reads is the wrapper's <launcher>_pin/browser-pin.json,
     or the same pin from the wrapper of another of its names installed beside
     it (with --pin-tag, naming TAG);
   * `<launcher> --help` and `python -m <launcher> --help` run camoucore's CLI;
-  * --exact-camoucore: the installed camoucore is the release the wrapper pins
-    (a ci/driver-ref install is a camoucore ref, whatever its version);
+  * the wrapper's metadata pins exactly one camoucore: `camoucore==X.Y.Z`
+    (upstream) or, in this fork, `camoucore @ git+https://github.com/
+    coffeegrind123/camoucore@<commit>#subdirectory=python`;
+  * --exact-camoucore: the installed camoucore is the release (or, for a git
+    pin, the commit) the wrapper pins;
+  * --camoucore-commit SHA: a ci/driver-ref install, of camoucore at SHA; the
+    wrapper must pin that commit, and the npm wrapper's camoucore version must
+    be the one installed (otherwise npm would fetch the registry's camoucore);
+  * a launcher's old name (camoufox, now camoucat): in upstream its wrapper
+    depends on the new name's and ships no pin. This fork publishes to no
+    registry, so its `camoufox` wrapper stays whole: it pins camoucore and
+    ships the browser pin itself. Either way, nothing warns of the rename
+    (this fork's camoucore.camoufox is silent);
   * --npm-dir DIR: in a project with the npm wrapper and camoucore installed,
     `<launcher>` exports exactly camoucore/<launcher>, the wrapper's pin wins,
-    `<launcher> --help` runs and `<launcher> mcp` reaches the MCP server;
+    and `<launcher> --help` runs (this fork ships no MCP server);
   * with both: the two packages are one release (npm's X.Y.Z-beta.N is PyPI's
     X.Y.Z bN, its X.Y.Z-dev.N PyPI's X.Y.Z.devN).
 
@@ -42,23 +54,30 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 from typing import List, Optional
 
 LAUNCHER = ""
 IMPL = ""
-PIN_PACKAGE = ""
+# A warning that the launcher has a new name, as upstream's
+# camoucore.launcher.alias words it. This fork's never warns.
+RENAMED = re.compile(r"Warning: \w+ is now \w+\.")
+# This fork's driver: camoucore by commit from coffeegrind123/camoucore, which
+# publishes no registry packages.
+GIT_PIN = re.compile(r"^camoucore\s*@\s*git\+https://github\.com/coffeegrind123/camoucore(?:\.git)?"
+                     r"@(?P<commit>[0-9a-f]{40})#subdirectory=python\s*$")
 
 
 def _set_launcher(name: str) -> None:
-    global LAUNCHER, IMPL, PIN_PACKAGE
-    LAUNCHER, IMPL, PIN_PACKAGE = name, f"camoucore.{name}", f"{name}_pin"
+    global LAUNCHER, IMPL
+    LAUNCHER, IMPL = name, f"camoucore.{name}"
 
 
 def public_modules(impl) -> List[str]:
     """Every camoucore.<launcher> module a user can import: no leading underscore, plus __version__.
 
-    For a launcher's alias (camoucore.camoucat, whose files are only its
+    For a launcher's old name (camoucore.camoufox, whose files are only its
     __init__ and __main__), the modules of the launcher it is.
     """
     launcher = importlib.import_module(importlib.import_module(f"{impl.__name__}.__version__").__package__)
@@ -66,13 +85,39 @@ def public_modules(impl) -> List[str]:
     return sorted(names | {"__version__"})
 
 
-def check_python(pin_tag: Optional[str], exact: bool, scratch: Path) -> List[str]:
+def installed_commit() -> Optional[str]:
+    """The git commit camoucore was installed from (PEP 610 direct_url.json), if any."""
+    from importlib import metadata
+
+    raw = metadata.distribution("camoucore").read_text("direct_url.json")
+    if not raw:
+        return None
+    return json.loads(raw).get("vcs_info", {}).get("commit_id")
+
+
+def own_pin(wrapper_dir: Path) -> bool:
+    """Whether the wrapper beside `wrapper_dir` ships a browser pin of its own."""
+    return (wrapper_dir.parent / f"{LAUNCHER}_pin" / "browser-pin.json").is_file()
+
+
+def check_python(pin_tag: Optional[str], exact: bool, scratch: Path,
+                 commit: Optional[str] = None) -> List[str]:
     from importlib import metadata
 
     problems: List[str] = []
-    wrapper = importlib.import_module(LAUNCHER)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        wrapper = importlib.import_module(LAUNCHER)
     impl = importlib.import_module(IMPL)
     wrapper_dir = Path(wrapper.__file__).parent
+    # The launcher's name: another for an old name's wrapper.
+    current = importlib.import_module(f"{IMPL}.product").PRODUCT.name
+    renamed = current != LAUNCHER
+    # This fork's old-name wrapper is whole: its own pin and camoucore pin.
+    standalone = renamed and own_pin(wrapper_dir)
+    warned = len([w for w in caught if RENAMED.search(f"Warning: {w.message}")])
+    if warned:
+        problems.append(f"importing {LAUNCHER} warned of a rename {warned} times; this fork's never warns")
 
     for name in public_modules(impl):
         try:
@@ -99,7 +144,9 @@ def check_python(pin_tag: Optional[str], exact: bool, scratch: Path) -> List[str
     browser_pin = importlib.import_module(f"{IMPL}.browser_pin")
     from importlib.resources import files
 
-    ours = Path(str(files(PIN_PACKAGE) / "browser-pin.json"))
+    # Upstream's old-name wrapper ships no pin: the wrapper it depends on does.
+    # This fork's ships its own (standalone).
+    ours = Path(str(files(f"{LAUNCHER if standalone else current}_pin") / "browser-pin.json"))
     # The wrapper's pin wins when it names a build. An empty one (`{}`, the
     # repository's copy before the release stamps it) leaves the driver's own
     # pin in force when that names one (camoucore's browser_pin.pin_file).
@@ -115,9 +162,24 @@ def check_python(pin_tag: Optional[str], exact: bool, scratch: Path) -> List[str
             problems.append(f"the launcher's pin is {pin and pin.tag}, expected {pin_tag}")
 
     requires = metadata.requires(LAUNCHER) or []
-    pinned = [r for r in requires if re.match(r"camoucore\s*\(?==", r)]
+    pinner = LAUNCHER
+    if renamed and not standalone:
+        want = f"{current}=={metadata.version(LAUNCHER)}"
+        if dependencies(requires) != [want]:
+            problems.append(f"{LAUNCHER} depends on {requires}; an old name's wrapper depends on {want} alone")
+        requires = metadata.requires(current) or []
+        pinner = current
+    pinned = [r for r in requires if re.match(r"camoucore\s*\(?==", r) or GIT_PIN.match(r)]
     if len(pinned) != 1:
-        problems.append(f"{LAUNCHER}'s metadata does not pin exactly one camoucore: {requires}")
+        problems.append(f"{pinner}'s metadata does not pin exactly one camoucore: {requires}")
+    elif GIT_PIN.match(pinned[0]):
+        want = GIT_PIN.match(pinned[0])["commit"]
+        if commit is not None and commit != want:
+            problems.append(f"ci/driver-ref installed camoucore {commit}; the wrapper pins {want}")
+        if exact and installed_commit() != want:
+            problems.append(f"camoucore from {installed_commit()} is installed; the wrapper pins {want}")
+    elif commit is not None:
+        problems.append(f"ci/driver-ref installed camoucore {commit}, but the wrapper pins {pinned[0]}")
     elif exact:
         want = re.search(r"==\s*([^\s);]+)", pinned[0])[1]
         if metadata.version("camoucore") != want:
@@ -136,6 +198,9 @@ def check_python(pin_tag: Optional[str], exact: bool, scratch: Path) -> List[str
         out = subprocess.run(cmd, cwd=scratch, env=env, capture_output=True, text=True)
         if out.returncode != 0 or "fetch" not in out.stdout:
             problems.append(f"`{what} --help` failed ({out.returncode}): {out.stderr.strip()[-400:]}")
+        elif RENAMED.search(out.stderr):
+            problems.append(f"`{what} --help` warned of a rename; this fork's never warns: "
+                            f"{out.stderr.strip()[-400:]}")
     print(f"python: {LAUNCHER} {metadata.version(LAUNCHER)} -> camoucore {metadata.version('camoucore')}, "
           f"{len(public_modules(impl))} modules aliased, pin {ours}")
     return problems
@@ -148,6 +213,13 @@ def pin_names_build(path: Path) -> bool:
         return bool(json.loads(path.read_text()).get("tag"))
     except (OSError, ValueError, AttributeError):
         return False
+
+
+def dependencies(requires: List[str]) -> List[str]:
+    """A distribution's requirements outside its extras, without spaces or
+    parentheses: `camoucat (==1.0)` (poetry) and `camoucat==1.0` (setuptools)
+    are both `camoucat==1.0`."""
+    return [re.sub(r"[\s()]", "", r) for r in requires if not re.search(r";\s*extra\s*==", r)]
 
 
 def same_pin(read: Path, expected: Path) -> bool:
@@ -174,21 +246,31 @@ const wrapper = await import(launcher);
 const a = Object.keys(impl).sort(), b = Object.keys(wrapper).sort();
 if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${launcher} exports differ from camoucore/${launcher}`);
 for (const k of a) if (wrapper[k] !== impl[k]) problems.push(`${launcher}.${k} is not camoucore/${launcher}'s`);
-const pin = require(`${launcher}/${launcher}_pin/browser-pin.json`);
+// The launcher's name: another for an old name's wrapper, which ships no pin
+// and depends on the new name's wrapper, which does.
+const { PRODUCT } = await import(`camoucore/${launcher}/product.js`);
+const own = require(`${launcher}/package.json`), core = require("camoucore/package.json");
+// This fork's old-name wrapper is whole: it exports its own pin and pins camoucore.
+const standalone = Boolean(own.exports?.[`./${launcher}_pin/browser-pin.json`]);
+const name = standalone ? launcher : PRODUCT.name, renamed = name !== launcher;
+const pin = require(`${name}/${name}_pin/browser-pin.json`);
 const { loadPin } = await import(`camoucore/${launcher}/browser-pin.js`);
 const read = loadPin();
 // The wrapper's pin wins when it names a build; an empty one leaves the driver's in force.
 if (pin.tag && read?.tag !== pin.tag) problems.push(`the launcher reads pin ${read?.tag}, the wrapper ships ${pin.tag}`);
 if (pinTag && pin.tag !== pinTag) problems.push(`the wrapper pins ${pin.tag}, expected ${pinTag}`);
-const ours = require(`${launcher}/package.json`), core = require("camoucore/package.json");
+const ours = renamed ? require(`${name}/package.json`) : own;
+if (renamed && JSON.stringify(own.dependencies) !== JSON.stringify({ [name]: own.version }))
+  problems.push(`${launcher} depends on ${JSON.stringify(own.dependencies)}; an old name's wrapper depends on ${name}@${own.version} alone`);
+if (renamed && own.exports?.[`./${launcher}_pin/browser-pin.json`]) problems.push(`${launcher} ships a pin; an old name's wrapper does not`);
 if (ours.dependencies?.camoucore !== core.version) problems.push(`camoucore ${core.version} is installed; the wrapper pins ${ours.dependencies?.camoucore}`);
 if (ours.peerDependencies?.["playwright-core"] !== core.peerDependencies?.["playwright-core"])
   problems.push(`playwright-core peer ${ours.peerDependencies?.["playwright-core"]} != camoucore's ${core.peerDependencies?.["playwright-core"]}`);
-console.log(JSON.stringify({ problems, wrapper: ours.version, camoucore: core.version, exports: a.length, pin: pin.tag ?? null }));
+console.log(JSON.stringify({ problems, wrapper: own.version, camoucore: core.version, exports: a.length, pin: pin.tag ?? null, renamed }));
 """
 
 
-def check_npm(npm_dir: Path, pin_tag: Optional[str], exact: bool) -> List[str]:
+def check_npm(npm_dir: Path, pin_tag: Optional[str], exact: bool, commit: Optional[str] = None) -> List[str]:
     problems: List[str] = []
     out = subprocess.run(["node", "--input-type=module", "-e", NODE_PROBE, LAUNCHER, pin_tag or ""],
                          cwd=npm_dir, capture_output=True, text=True)
@@ -196,20 +278,19 @@ def check_npm(npm_dir: Path, pin_tag: Optional[str], exact: bool) -> List[str]:
         return [f"npm: the probe failed: {out.stderr.strip()[-800:]}"]
     report = json.loads(out.stdout.strip().splitlines()[-1])
     for p in report["problems"]:
-        # A ci/driver-ref install is a camoucore ref, whatever version it carries.
-        if not exact and p.startswith("camoucore ") and "the wrapper pins" in p:
+        # A ci/driver-ref install is a camoucore ref, whatever version it
+        # carries -- except this fork's, where a version npm does not see
+        # installed makes it fetch the registry's (upstream's) camoucore.
+        if not exact and commit is None and p.startswith("camoucore ") and "the wrapper pins" in p:
             continue
         problems.append(f"npm: {p}")
     bin_ = npm_dir / "node_modules" / ".bin" / LAUNCHER
     helped = subprocess.run([str(bin_), "--help"], cwd=npm_dir, capture_output=True, text=True)
     if helped.returncode != 0 or "fetch" not in helped.stdout:
         problems.append(f"npm: `{LAUNCHER} --help` failed ({helped.returncode}): {helped.stderr.strip()[-400:]}")
-    # A stray positional: the MCP server refuses with its usage before loading
-    # anything, so this needs no browser.
-    mcp = subprocess.run([str(bin_), "mcp", "extra"], cwd=npm_dir, capture_output=True, text=True)
-    if mcp.returncode != 2 or f"usage: {LAUNCHER} mcp" not in mcp.stderr:
-        problems.append(f"npm: `{LAUNCHER} mcp` did not reach the MCP server ({mcp.returncode}): "
-                        f"{mcp.stderr.strip()[-400:]}")
+    elif RENAMED.search(helped.stderr):
+        problems.append(f"npm: `{LAUNCHER} --help` warned of a rename; this fork's never warns: "
+                        f"{helped.stderr.strip()[-400:]}")
     print(f"npm: {LAUNCHER} {report['wrapper']} -> camoucore {report['camoucore']}, "
           f"{report['exports']} exports, pin {report['pin']}")
     return problems
@@ -239,15 +320,19 @@ def main(argv: Optional[List[str]] = None, *, launcher: str) -> int:
     ap.add_argument("--pin-tag", help="the browser tag the installed pin must name")
     ap.add_argument("--exact-camoucore", action="store_true",
                     help="the installed camoucore must be the version the wrapper pins")
+    ap.add_argument("--camoucore-commit", metavar="SHA",
+                    help="the camoucore commit a ci/driver-ref install put in; the wrapper must pin it")
     ap.add_argument("--npm-dir", type=Path, help="a project with the npm wrapper installed")
     ap.add_argument("--no-python", action="store_true", help="check only the npm install")
     args = ap.parse_args(argv)
     problems: List[str] = []
     with tempfile.TemporaryDirectory() as scratch:
         if not args.no_python:
-            problems += check_python(args.pin_tag, args.exact_camoucore, Path(scratch))
+            problems += check_python(args.pin_tag, args.exact_camoucore, Path(scratch),
+                                     args.camoucore_commit)
     if args.npm_dir:
-        problems += check_npm(args.npm_dir.resolve(), args.pin_tag, args.exact_camoucore)
+        problems += check_npm(args.npm_dir.resolve(), args.pin_tag, args.exact_camoucore,
+                              args.camoucore_commit)
         if not args.no_python:
             problems += check_lockstep(args.npm_dir.resolve())
     for p in problems:
