@@ -1,53 +1,8 @@
 /**
- * Public API. Mirrors python/camoufox/src/__init__.py (Camoufox, NewBrowser,
- * NewContext, their Async* twins, DefaultAddons, launch_options), plus the
- * package-management and server helpers the TS port has always exported.
+ * camoucore/camoufox: Camoucat under its name before the rename. Unlike
+ * upstream's, it does not warn (core/src/launcher/alias.ts has the message
+ * upstream emits). Every other camoucore/camoufox/*.js is camoucat's own file
+ * (package.json).
  */
-// First: fail with the Node.js floor before any module needs it.
-import "./node-floor.js";
 
-export { VirtualDisplay } from "../../core/src/virtdisplay.js";
-export { attach } from "./_humanize_playwright.js";
-export type { DefaultAddon } from "./addons.js";
-export { DefaultAddons } from "./addons.js";
-export {
-	AsyncCamoufox,
-	AsyncNewBrowser,
-	AsyncNewContext,
-} from "./async_api.js";
-export {
-	generateContextFingerprint,
-	getRandomPreset,
-	loadPresets,
-	Screen,
-} from "./fingerprints.js";
-export {
-	cursory,
-	type HumanizeSetting,
-	type MyuriOptions,
-	myuri,
-	raw,
-} from "./humanize.js";
-export {
-	findInstalledVersion,
-	listInstalled,
-	printTree,
-} from "./multiversion.js";
-export { INSTALL_DIR, OS_NAME } from "./paths.js";
-export { CamoufoxFetcher, installedVerStr, RepoConfig } from "./pkgman.js";
-export { PRODUCT } from "./product.js";
-export { type LaunchServerOptions, launchServer } from "./server.js";
-export {
-	Camoufox,
-	type Headless,
-	NewBrowser,
-	type NewBrowserOptions,
-	NewContext,
-	type NewContextOptions,
-} from "./sync_api.js";
-export {
-	type LaunchOptions,
-	launchOptions,
-	launchOptions as launch_options,
-} from "./utils.js";
-export { FallbackWarning, LeakWarning } from "./warnings.js";
+export * from "../../camoucat/src/index.js";

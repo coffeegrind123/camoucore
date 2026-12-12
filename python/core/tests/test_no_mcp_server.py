@@ -38,12 +38,12 @@ def test_the_scanned_trees_are_found():
     # A negative scan is only as good as its control: the trees must exist and
     # hold the launcher's CLIs, and the manifest must hold its exports.
     parts = {(base.parent.parent.name, base.parent.name) for base in SOURCES}
-    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoufox')} <= parts
+    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoucat')} <= parts
     files = list(source_files())
     assert any(p.name == '__main__.py' for p in files)
     assert any(p.name == 'cli.ts' for p in files)
     pkg = package_json()
-    assert './camoufox' in pkg['exports']
+    assert './camoucat' in pkg['exports']
     assert 'commander' in pkg['dependencies']
     assert 'commander@' in (ROOT / 'pnpm-lock.yaml').read_text(encoding='utf-8')
 

@@ -53,21 +53,21 @@ def hits(path, pattern):
 
 
 def test_the_scanned_trees_are_found():
-    # A negative scan is only as good as its control: camoufox's launcher, the
+    # A negative scan is only as good as its control: camoucat's launcher, the
     # core's Firefox engine and their packaging entries must all be found by
     # the same reads the checks below make.
     parts = {(base.parent.parent.name, base.parent.name) for base in SOURCES}
-    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoufox')} <= parts
-    assert (PYTHON / 'camoufox' / 'src' / 'repos.yml').is_file()
-    assert (NPM / 'camoufox' / 'src' / 'cli.ts').is_file()
+    assert {(package, part) for package in ('python', 'typescript') for part in ('core', 'camoucat')} <= parts
+    assert (PYTHON / 'camoucat' / 'src' / 'repos.yml').is_file()
+    assert (NPM / 'camoucat' / 'src' / 'cli.ts').is_file()
     assert all(hits(base / name, re.compile(r'\bFIREFOX\b')) for base, name in zip(CORE, ('product.py', 'product.ts')))
     pkg = package_json()
-    assert './camoufox' in pkg['exports']
-    assert 'test:camoufox' in pkg['scripts']
+    assert './camoucat' in pkg['exports']
+    assert 'test:camoucat' in pkg['scripts']
     setuptools = pyproject()['tool']['setuptools']
-    assert 'camoucore.camoufox' in setuptools['packages']
-    assert 'camoucore.camoufox' in setuptools['package-dir']
-    assert any(hits(p, re.compile(r'camoufox', re.I)) for p in source_files())
+    assert 'camoucore.camoucat' in setuptools['packages']
+    assert 'camoucore.camoucat' in setuptools['package-dir']
+    assert any(hits(p, re.compile(r'camoucat', re.I)) for p in source_files())
 
 
 def test_no_camouwolf_part():
