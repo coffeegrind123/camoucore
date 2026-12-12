@@ -32,7 +32,7 @@ def probe_timeout(product: Product, default: float = HOST_GPU_PROBE_TIMEOUT_S) -
     """How many seconds the launcher's probe is given: `default`, or what
     <NAME>_GPU_PROBE_TIMEOUT_S says."""
     name = product.env_var(HOST_GPU_PROBE_TIMEOUT_KEY)
-    value = (os.environ.get(name) or '').strip()
+    value = (product.getenv(HOST_GPU_PROBE_TIMEOUT_KEY) or '').strip()
     if not value:
         return default
     try:

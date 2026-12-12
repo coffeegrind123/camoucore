@@ -521,7 +521,7 @@ async function savedProbe(
 
 function probeCacheDir(): string | null {
 	if (hostProbeDeps.platform() !== "linux") return null;
-	const chosen = process.env[PROBE_CACHE_ENV];
+	const chosen = PRODUCT.getenv("HOST_PROBE_CACHE");
 	if (chosen === "0") return null;
 	return chosen ? chosen : path.join(INSTALL_DIR, "host-probe");
 }

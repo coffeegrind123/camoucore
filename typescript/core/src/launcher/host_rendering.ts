@@ -32,7 +32,7 @@ export function probeTimeoutMs(
 	defaultMs: number = HOST_GPU_PROBE_TIMEOUT_MS,
 ): number {
 	const name = product.envVar(HOST_GPU_PROBE_TIMEOUT_KEY);
-	const value = (process.env[name] ?? "").trim();
+	const value = (product.getenv(HOST_GPU_PROBE_TIMEOUT_KEY) ?? "").trim();
 	if (!value) return defaultMs;
 	const seconds = Number(value);
 	if (!(Number.isFinite(seconds) && seconds > 0))

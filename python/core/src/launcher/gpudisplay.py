@@ -244,7 +244,7 @@ class VirtualGpu:
                 'loaded, and are /dev/dri and /sys visible (--device /dev/dri in a container)?'
             )
         if selector is None:
-            selector = os.environ.get(self.gpu_env_var, '')
+            selector = self.product.getenv(GPU_KEY) or ''
         selector = str(selector).strip().lower()
         if not selector:
             if len(gpus) == 1:
@@ -574,7 +574,7 @@ class GpuDisplay(VirtualDisplay):
         return False
 
     def wait_for_gpu(self) -> bool:
-        deadline = time.monotonic() + float(os.environ.get(self.virtual_gpu.gpu_wait_env_var) or GPU_WAIT_S)
+        deadline = time.monotonic() + float(self.virtual_gpu.product.getenv(GPU_WAIT_KEY) or GPU_WAIT_S)
         while time.monotonic() < deadline:
             if self.uses_gpu():
                 return True

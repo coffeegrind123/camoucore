@@ -209,3 +209,13 @@ def test_the_saved_reading_holds_no_other_environment_value(monkeypatch, tmp_pat
     saved = entry.read_text()
     assert ":99" in saved
     assert "hunter2" not in saved and "PROXY_PASSWORD" not in saved
+
+
+def test_the_probe_cache_folder_is_read_under_the_old_name(monkeypatch, tmp_path):
+    """CAMOUFOX_HOST_PROBE_CACHE still works when CAMOUCAT_HOST_PROBE_CACHE is unset."""
+    from camoucore.camoucat import host_rendering
+
+    monkeypatch.setattr(host_rendering.sys, 'platform', 'linux')
+    monkeypatch.delenv('CAMOUCAT_HOST_PROBE_CACHE', raising=False)
+    monkeypatch.setenv('CAMOUFOX_HOST_PROBE_CACHE', str(tmp_path))
+    assert host_rendering._probe_cache_dir() == tmp_path

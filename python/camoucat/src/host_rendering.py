@@ -355,7 +355,7 @@ def _saved_probe(key: Tuple[Any, ...]) -> Dict[str, Any]:
 def _probe_cache_dir() -> Optional[Path]:
     if not sys.platform.startswith('linux'):
         return None
-    chosen = os.environ.get(PROBE_CACHE_ENV)
+    chosen = PRODUCT.getenv('HOST_PROBE_CACHE')
     if chosen == '0':
         return None
     return Path(chosen) if chosen else INSTALL_DIR / 'host-probe'
