@@ -17,6 +17,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { firefox } from "playwright-core";
+import {
+	probeTimeoutMessage,
+	probeTimeoutMs,
+} from "../../core/src/launcher/host_rendering.js";
 import { isSoftwareRenderer } from "./fingerprints.js";
 import { GPU_PREFS } from "./gpudisplay.js";
 import { INSTALL_DIR, LAUNCHER_CONSTANTS } from "./paths.js";
@@ -293,8 +297,12 @@ export function readHostScript(): string {
 })()`;
 }
 
-/** A browser that cannot answer a WebGL probe must not hold the launch forever. */
-export const HOST_GPU_PROBE_TIMEOUT_MS = 30_000;
+/**
+ * A browser that cannot answer a WebGL probe must not hold the launch forever:
+ * HOST_GPU_PROBE_TIMEOUT_MS, or CAMOUFOX_GPU_PROBE_TIMEOUT_S on a slow or
+ * loaded machine.
+ */
+export { HOST_GPU_PROBE_TIMEOUT_MS } from "../../core/src/launcher/host_rendering.js";
 
 function within<T>(
 	promise: Promise<T>,
@@ -631,12 +639,14 @@ async function readGpu(
 	// A display that accepts connections but never answers the X handshake
 	// leaves Firefox inside getContext() forever. The launch, the read and the
 	// cleanup share one deadline, and a timeout says what it was waiting on.
-	const deadline = Date.now() + HOST_GPU_PROBE_TIMEOUT_MS;
-	const display = env.DISPLAY ? ` (DISPLAY=${env.DISPLAY})` : "";
-	const timeoutMessage =
-		`Host GPU probe timed out after ${HOST_GPU_PROBE_TIMEOUT_MS} ms ` +
-		`while launching ${executablePath}${display}. The browser did not answer ` +
-		"the WebGL probe; check that the display accepts X connections.";
+	const timeoutMs = probeTimeoutMs(PRODUCT);
+	const deadline = Date.now() + timeoutMs;
+	const timeoutMessage = probeTimeoutMessage(
+		PRODUCT,
+		timeoutMs,
+		executablePath,
+		env,
+	);
 	const remaining = () => Math.max(1, deadline - Date.now());
 	let browser: Awaited<ReturnType<typeof firefox.launch>> | undefined;
 	let result: HostReading = { gpu: null, webgl: null };

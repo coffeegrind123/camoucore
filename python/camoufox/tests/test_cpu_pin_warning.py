@@ -1,8 +1,8 @@
 """A launch that needs the browser pinned warns when the pin does not take.
 
 pinned_core_count asks for a pin when the identity reports fewer cores than the
-host has. When cpu_affinity.pin then changes nothing (the OS refused it) or there
-is no driver process to pin, the browser runs on every core while
+host has. When cpu_affinity.pin then fails (PinFailed: the OS refused it) or
+there is no driver process to pin, the browser runs on every core while
 navigator.hardwareConcurrency reports fewer, which a page timing parallel
 workers measures (daijro/camoufox#1085). It used to launch silently.
 """
@@ -28,7 +28,18 @@ def _stop(*args, **kwargs):
 
 
 def _pin_warnings(caught):
-    return [w for w in caught if issubclass(w.category, LeakWarning) and f"pinned to {CORES} cores" in str(w.message)]
+    return [w for w in caught if issubclass(w.category, LeakWarning) and f"pinned to the {CORES} CPU cores" in str(w.message)]
+
+
+def _pin(pin_result):
+    """cpu_affinity.pin answering `pin_result`, or refusing when it is None."""
+
+    def pin(pid, count):
+        if pin_result is None:
+            raise cpu_affinity.PinFailed("the OS refused it")
+        return pin_result
+
+    return pin
 
 
 def _patched(pin_result, pid=4321):
@@ -39,7 +50,7 @@ def _patched(pin_result, pid=4321):
         mock.patch.object(async_api, "spoofs_window_dimensions", lambda options: False),
         mock.patch.object(utils, "pinned_core_count", lambda options: CORES),
         mock.patch.object(utils, "driver_pid", lambda playwright: pid),
-        mock.patch.object(cpu_affinity, "pin", lambda pid, count: pin_result),
+        mock.patch.object(cpu_affinity, "pin", _pin(pin_result)),
         mock.patch.object(cpu_affinity, "restore", lambda pid, previous: None),
         # The first step after the pin: stop there, before any browser.
         mock.patch.object(sync_api, "host_identity", _stop),

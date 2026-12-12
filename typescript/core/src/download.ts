@@ -30,10 +30,19 @@ export function githubHeaders(url: string): Record<string, string> {
 const NETWORK_RETRY_DELAYS_MS = [5000, 10000, 20000, 40000];
 
 /**
+ * How long a download waits for the response to start, and then for each next
+ * piece of it (download.py's READ_TIMEOUT_S). Left to itself, fetch() waits
+ * five minutes each time, with the launch that asked for the file behind it.
+ * Not a limit on the whole download. Connecting has fetch()'s own ten seconds,
+ * download.py's CONNECT_TIMEOUT_S.
+ */
+export const READ_TIMEOUT_MS = 30_000;
+
+/**
  * fetch(), retried when the request fails without any response or gets a 429
- * or a 5xx, and naming the URL and cause when it gives up. Node's own error is
- * only "fetch failed", which says neither what was being downloaded nor why
- * (DNS, refused, reset, timeout).
+ * or a 5xx, and naming the URL and cause when it gives up. Node's own error is only "fetch failed",
+ * which says neither what was being downloaded nor why (DNS, refused, reset,
+ * timeout).
  *
  * Unlike requests.get(), which opens a connection per call, fetch() reuses
  * pooled keep-alive connections, and a server may close one just as it is
@@ -42,11 +51,17 @@ const NETWORK_RETRY_DELAYS_MS = [5000, 10000, 20000, 40000];
  * request was answered. A 429 or 5xx is the host being briefly down (a single
  * GitHub 500 once failed the fpgen model install), and the last one is
  * returned for the caller to raise; any other HTTP error is a real answer,
- * never retried.
+ * never retried, and neither is a request the caller's signal aborted.
+ *
+ * A caller timing the server's silence (webdl's READ_TIMEOUT_MS) passes
+ * `sleeping`: called with true before a retry's sleep and false after it, so
+ * the wait for data is per attempt, as Python's `timeout=` is. The sleeps
+ * (75 s in all) are no silence of the server's.
  */
 export async function request(
 	url: string,
 	init: RequestInit,
+	sleeping?: (asleep: boolean) => void,
 ): Promise<Response> {
 	for (let attempt = 0; ; attempt++) {
 		const last = attempt >= NETWORK_RETRY_DELAYS_MS.length;
@@ -57,6 +72,7 @@ export async function request(
 			}
 			await response.body?.cancel();
 		} catch (error) {
+			if (init.signal?.aborted) throw error;
 			if (last) {
 				const cause = (error as { cause?: { code?: string; message?: string } })
 					.cause;
@@ -69,9 +85,11 @@ export async function request(
 				);
 			}
 		}
+		sleeping?.(true);
 		await new Promise((resolve) =>
 			setTimeout(resolve, NETWORK_RETRY_DELAYS_MS[attempt]),
 		);
+		sleeping?.(false);
 	}
 }
 
@@ -122,7 +140,8 @@ export type ProgressCallback = (downloaded: number, total: number) => void;
  * otherwise accumulates and returns the bytes.
  *
  * An HTTP error raises requests' "<status> Client Error: ... for url: ..."
- * message, like the Python twin; see request() for network failures.
+ * message, like the Python twin; see request() for network failures. A
+ * response that does not start, or stops arriving, for READ_TIMEOUT_MS fails.
  */
 export async function webdl(
 	url: string,
@@ -131,7 +150,36 @@ export async function webdl(
 	buffer: Writable | null = null,
 	{ progressCallback }: { progressCallback?: ProgressCallback } = {},
 ): Promise<Buffer> {
-	const response = await request(url, { headers: githubHeaders(url) });
+	// The time the disk takes to accept a chunk is not the server's silence,
+	// so the wait runs only while the next piece is being waited for.
+	const stalled = new AbortController();
+	let timer: NodeJS.Timeout | undefined;
+	const arrived = () => clearTimeout(timer);
+	const wait = () => {
+		timer = setTimeout(
+			() =>
+				stalled.abort(
+					new Error(
+						`Could not download ${url}: no data for ${READ_TIMEOUT_MS / 1000} s`,
+					),
+				),
+			READ_TIMEOUT_MS,
+		);
+	};
+	wait();
+	let response: Response;
+	try {
+		response = await request(
+			url,
+			{
+				headers: githubHeaders(url),
+				signal: stalled.signal,
+			},
+			(asleep) => (asleep ? arrived() : wait()),
+		);
+	} finally {
+		arrived();
+	}
 	raiseForStatus(response, url);
 
 	const totalSize = Number.parseInt(
@@ -158,7 +206,9 @@ export async function webdl(
 		if (!response.body) {
 			throw new Error(`Response from ${url} had no body`);
 		}
+		wait();
 		for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+			arrived();
 			if (buffer) {
 				// A stream that already failed (disk full) never drains: surface
 				// its error instead of waiting on it. When it is merely slow,
@@ -180,8 +230,10 @@ export async function webdl(
 				const pct = (downloaded / totalSize) * 100;
 				process.stdout.write(`\r${desc}: ${pct.toFixed(0)}%`);
 			}
+			wait();
 		}
 	} finally {
+		arrived();
 		progressBar?.stop();
 	}
 	if (!progressCallback && !bar) {

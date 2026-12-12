@@ -330,9 +330,10 @@ def test_a_timed_out_host_gpu_probe_takes_its_browser_down(tmp_path, monkeypatch
     browser = tmp_path / "firefox"
     browser.write_text(f"#!/bin/sh\necho $$ > {pid_file}\nexec sleep 600\n")
     browser.chmod(0o755)
-    monkeypatch.setattr(host_rendering, "HOST_GPU_PROBE_TIMEOUT_S", 5)
+    # The launcher's own setting (camoucore#30), not a patched constant.
+    monkeypatch.setenv("CAMOUFOX_GPU_PROBE_TIMEOUT_S", "5")
     monkeypatch.setattr(host_rendering, "_PROBED", {})
-    with pytest.raises(TimeoutError, match=r"timed out after 5 s .*\(DISPLAY=:99\)"):
+    with pytest.raises(TimeoutError, match=r"timed out after 5 s .*\(DISPLAY=:99\).*CAMOUFOX_GPU_PROBE_TIMEOUT_S"):
         host_gpu(str(browser), True, {"DISPLAY": ":99"}, {})
     pid = int(pid_file.read_text())
     # The Playwright driver stops the browser once the probe's pipe closes.
@@ -373,6 +374,21 @@ def test_the_probe_logs_beside_the_callers_debug_file(tmp_path, monkeypatch):
     assert os.path.dirname(seen["DEBUG_FILE"]) == str(tmp_path)
     assert seen["DEBUG"] == "pw:browser"
     assert os.environ["DEBUG_FILE"] == str(session_log), "the caller's own environment is untouched"
+
+
+def test_the_probes_launch_has_the_probes_seconds(monkeypatch):
+    """Playwright ends a launch after 30 s of its own, which would end a probe
+    that CAMOUFOX_GPU_PROBE_TIMEOUT_S gave longer."""
+    browser = mock.MagicMock()
+    browser.new_page.return_value.evaluate.return_value = '{"vendor": "Vendor", "renderer": "Renderer"}'
+    playwright = mock.MagicMock()
+    playwright.return_value.__enter__.return_value.firefox.launch.return_value = browser
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", playwright)
+
+    assert host_rendering._read_host("/opt/browser", True, {}, {}, 120.0) == {"vendor": "Vendor", "renderer": "Renderer"}
+    launch = playwright.return_value.__enter__.return_value.firefox.launch
+    assert launch.call_args.kwargs["timeout"] == 120_000
+    browser.close.assert_called_once()
 
 
 def test_the_host_gpu_probe_reports_why_the_browser_did_not_start(monkeypatch):

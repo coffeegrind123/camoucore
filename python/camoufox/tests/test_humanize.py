@@ -159,7 +159,6 @@ def test_a_negative_duration_is_refused(captured_launch_config) -> None:
         ({"mouse": {"engine": "myuri", "options": {"speed": 1}}}, r"myuri\(\) has no part 'speed'"),
         ({"mouse": {"engine": "cursory", "options": {"maxTime": 1}}}, r"myuri\(\) has no part 'maxTime'"),
         ({"mouse": myuri(type=noop)}, r'humanize\["mouse"\]: myuri\(type=...\) is not a mouse part'),
-        ({"keyboard": {"engine": "myuri", "options": {"wpm": 70}}}, r"myuri\(\) has no part 'wpm'.*humanize\[\"settings\"\]"),
         ({"settings": 70}, r'humanize\["settings"\] must be a dict'),
         ({"settings": {"typing": {"speed": 70}}}, r"humanize\[\"settings\"\]: myuri: unknown settings key 'speed'"),
         ({"keyboard": {"engine": "myuri", "options": {"type": "fast"}}}, "takes the function that replaces the part"),

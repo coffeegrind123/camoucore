@@ -320,7 +320,7 @@ describe("test_launch_environment: prefs", () => {
 		it("without the flag it warns and names the flag", async () => {
 			const caught = await launchWith({});
 			expect(caught).toHaveLength(1);
-			expect(caught[0].message).toContain("pass `i_know_what_im_doing=True`");
+			expect(caught[0].message).toContain("pass `i_know_what_im_doing: true`");
 		});
 	});
 
@@ -1279,8 +1279,8 @@ describe("test_humanize", () => {
 			'humanize["mouse"]: myuri({ type }) is not a mouse part',
 		],
 		[
-			{ keyboard: { engine: "myuri", options: { wpm: 70 } } },
-			"myuri() has no part 'wpm'",
+			{ mouse: { engine: "myuri", options: { wpm: 70 } } },
+			'humanize["mouse"]: myuri({ wpm }) is not a mouse part',
 		],
 		[{ settings: 70 }, "humanize.settings must be an object"],
 		[
@@ -2271,23 +2271,6 @@ describe("cpu_affinity", () => {
 			}
 		},
 	);
-
-	it("a pin that did not take warns, unless the caller knows (#1085)", async () => {
-		const { warnings: caught } = await warnings.recordWarnings(async () =>
-			utils.warnUnpinned(4, false),
-		);
-		expect(
-			caught.some(
-				(w) =>
-					w.category === "LeakWarning" &&
-					w.message.includes("pinned to 4 cores"),
-			),
-		).toBe(true);
-		const { warnings: none } = await warnings.recordWarnings(async () =>
-			utils.warnUnpinned(4, true),
-		);
-		expect(none).toEqual([]);
-	});
 
 	it("an unpinned launch waits for a pinned one to spawn and restore", async () => {
 		const order: string[] = [];

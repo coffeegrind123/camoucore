@@ -23,6 +23,13 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
+from camoucore.launcher.host_rendering import (  # noqa: F401 -- part of this module's API
+    HOST_GPU_PROBE_TIMEOUT_S,
+    Gpu,
+    probe_timeout,
+    probe_timeout_message,
+)
+
 from .fingerprints import is_software_renderer
 from .gpudisplay import GPU_PREFS
 from .pkgman import INSTALL_DIR, LAUNCHER_CONSTANTS, build_file
@@ -72,12 +79,6 @@ _GPU_FAMILIES = (
 # What the launcher itself adds to the browser's environment; none of it
 # changes which device Firefox renders on.
 _LAUNCHER_ENV = ('CAMOU_', 'FONTCONFIG_FILE')
-
-Gpu = Tuple[str, str]
-
-# A display that accepts TCP but never completes the X handshake leaves Firefox's
-# GL initialization inside getContext() forever, which used to block every launch.
-HOST_GPU_PROBE_TIMEOUT_S = 30.0
 
 # The probe's browser claims Windows: camoufox-free exposes
 # WEBGL_provoking_vertex under a Windows or macOS identity wherever the GL backs
@@ -458,24 +459,28 @@ def _probe_host(
         env=child_env,
         text=True,
     )
+    # HOST_GPU_PROBE_TIMEOUT_S, or CAMOUFOX_GPU_PROBE_TIMEOUT_S on a slow or
+    # loaded machine; the child's browser launch gets the same seconds.
+    timeout = probe_timeout(PRODUCT, HOST_GPU_PROBE_TIMEOUT_S)
     request = json.dumps({
         'executable_path': executable_path,
         'headless': headless,
         'env': dict(env),
         'prefs': dict(prefs),
+        'timeout': timeout,
     })
+    deadline = time.monotonic() + timeout
     try:
-        out, err = child.communicate(request, timeout=HOST_GPU_PROBE_TIMEOUT_S)
+        out, err = child.communicate(request, timeout=timeout)
+        # The child's launch has the same seconds on a clock started later, so
+        # a failure this late is that launch running out of them.
+        timed_out = child.returncode != 0 and time.monotonic() >= deadline
     except subprocess.TimeoutExpired:
         child.terminate()
         child.communicate()
-        display = dict(env).get('DISPLAY')
-        context = f' (DISPLAY={display})' if display else ''
-        raise TimeoutError(
-            f'Host GPU probe timed out after {HOST_GPU_PROBE_TIMEOUT_S:g} s '
-            f'while launching {executable_path}{context}. The browser did not '
-            'answer the WebGL probe; check that the display accepts X connections.'
-        ) from None
+        timed_out = True
+    if timed_out:
+        raise TimeoutError(probe_timeout_message(PRODUCT, timeout, executable_path, dict(env))) from None
     if child.returncode != 0:
         raise RuntimeError(f'Host GPU probe failed while launching {executable_path}:\n{err.strip()}')
     return json.loads(out)
@@ -486,8 +491,10 @@ def _read_host(
     headless: bool,
     env: Dict[str, str],
     prefs: Dict[str, Any],
+    timeout: float = HOST_GPU_PROBE_TIMEOUT_S,
 ) -> Dict[str, Any]:
-    """Launch the binary once and read its WebGL vendor, renderer and limits."""
+    """Launch the binary once, given `timeout` seconds to start, and read its
+    WebGL vendor, renderer and limits."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
@@ -495,6 +502,8 @@ def _read_host(
             executable_path=executable_path,
             headless=headless,
             env={**env, **PROBE_IDENTITY},
+            # Playwright's own 30 s would end a probe that was given longer.
+            timeout=timeout * 1000,
             # The launch forces WebGL on, which can choose another device.
             firefox_user_prefs={**prefs, 'webgl.force-enabled': True},
         )

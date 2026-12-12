@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
  * The `camoufox` command, the bin of the browser repository's `camoufox` package
- * (RELEASING.md, "The wrapper packages"); the CLI itself is in __main__.ts.
+ * (RELEASING.md, "The wrapper packages"): core/src/launcher/bin.ts.
  */
 // First: fail with the Node.js floor before any module needs it.
 import "./node-floor.js";
+import { runBin } from "../../core/src/launcher/bin.js";
 
-await import("./__main__.js");
+await runBin("camoufox", () => import("./__main__.js"));
