@@ -394,6 +394,7 @@ it.
 |---|---|---|
 | `camoucore` | `camoucore` | The core: product and engine, locales, GeoIP, proxies, the fpgen model pin, virtual displays, passthrough, the defaults file. [Its README](python/README.md) lists the modules. |
 | `camoucore.camoufox` | `camoucore/camoufox` | The launcher for Camoufox, an anti-detect Firefox. [Its reference](python/camoufox/docs/README.md) lists every launch option; [the npm one](typescript/camoufox/docs/README.md) covers the TypeScript API. |
+| `camoucore.camoucat` | `camoucore/camoucat` | The Camoufox launcher under Camoucat, the name Camoufox is moving to: the same modules, not a copy. |
 
 The package is released at one version ([RELEASING.md](RELEASING.md)), tested
 against the launcher's newest browser release and stamped with it. Users
@@ -414,7 +415,7 @@ fork's Camoufox).
 
 ## Development
 
-Python 3.11 or newer, Node 22.15 or newer, pnpm 10 (`corepack enable`).
+Python 3.11 to 3.14, Node 22.15 or newer, pnpm 10 (`corepack enable`).
 
 ```bash
 # Python: the package, editable; one pytest run per suite

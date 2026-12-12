@@ -178,7 +178,7 @@ describe.skipIf(!MODEL.ok)("the host's OS", () => {
 			caught.some(
 				(w) =>
 					w.category === "LeakWarning" &&
-					w.message.includes("canvas_noise=False"),
+					w.message.includes("canvas_noise: false"),
 			),
 		).toBe(true);
 	});
@@ -258,7 +258,7 @@ describe.skipIf(!MODEL.ok)("another OS", () => {
 			caught.some(
 				(w) =>
 					w.category === "LeakWarning" &&
-					w.message.includes("canvas_noise=False"),
+					w.message.includes("canvas_noise: false"),
 			),
 		).toBe(true);
 	});
@@ -425,13 +425,38 @@ it("a host GPU probe that never answers times out and says so", async () => {
 			{},
 		);
 		const rejected = expect(pending).rejects.toThrow(
-			"Host GPU probe timed out after 30000 ms",
+			"Host GPU probe timed out after 30 s",
 		);
 
 		await vi.advanceTimersByTimeAsync(HOST_GPU_PROBE_TIMEOUT_MS);
 		await rejected;
 	} finally {
 		vi.useRealTimers();
+	}
+});
+
+it("the probe runs under the environment's timeout", async () => {
+	vi.stubEnv("CAMOUFOX_GPU_PROBE_TIMEOUT_S", "120");
+	vi.useFakeTimers();
+	try {
+		vi.spyOn(firefox, "launch").mockImplementation(
+			() => new Promise(() => undefined),
+		);
+		const pending = hostGpu("/nonexistent/slow-host-camoufox", true, {}, {});
+		let settled = false;
+		const rejected = expect(
+			pending.finally(() => {
+				settled = true;
+			}),
+		).rejects.toThrow(/timed out after 120 s .*CAMOUFOX_GPU_PROBE_TIMEOUT_S/);
+
+		await vi.advanceTimersByTimeAsync(HOST_GPU_PROBE_TIMEOUT_MS);
+		expect(settled).toBe(false);
+		await vi.advanceTimersByTimeAsync(120_000 - HOST_GPU_PROBE_TIMEOUT_MS);
+		await rejected;
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllEnvs();
 	}
 });
 
@@ -450,7 +475,7 @@ it("a timed-out page read closes its browser", async () => {
 		} as any);
 		const pending = hostGpu("/nonexistent/hung-page-camoufox", true, {}, {});
 		const rejected = expect(pending).rejects.toThrow(
-			"Host GPU probe timed out after 30000 ms",
+			"Host GPU probe timed out after 30 s",
 		);
 
 		await vi.advanceTimersByTimeAsync(HOST_GPU_PROBE_TIMEOUT_MS);

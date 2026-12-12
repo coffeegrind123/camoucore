@@ -58,8 +58,10 @@ import {
 	spoofsWindowDimensions,
 	startVirtualDisplay,
 	takeBackContextGeometry,
-	warnUnpinned,
 } from "./utils.js";
+
+/** snake_case -> camelCase: the server's (core/src/launcher/server.ts). */
+export { camelCase } from "../../core/src/launcher/server.js";
 
 export type { Headless } from "./utils.js";
 
@@ -187,8 +189,11 @@ export async function NewBrowser(
 		// The browser inherits the driver's mask at spawn, so two concurrent
 		// launches must not interleave pin/restore.
 		return await cpuAffinity.withPinLock(async () => {
-			const previous = cpuAffinity.pin(pid, pinTo);
-			if (!previous) warnUnpinned(pinTo, kwargs.i_know_what_im_doing);
+			const previous = cpuAffinity.pinDriver(
+				pid,
+				pinTo,
+				kwargs.i_know_what_im_doing,
+			);
 			try {
 				return await launch();
 			} finally {
@@ -274,18 +279,6 @@ export interface NewContextOptions extends Record<string, any> {
 	proxy?: ProxyConfig;
 	/** Per-context geolocation. */
 	geolocation?: { latitude: number; longitude: number; accuracy?: number };
-}
-
-/** snake_case -> camelCase, as camoufox.server.camel_case does. */
-export function camelCase(snake: string): string {
-	if (snake.length < 2) return snake;
-	const parts = snake.toLowerCase().split("_");
-	const joined = parts
-		.map((x) => (x ? x[0].toUpperCase() + x.slice(1) : ""))
-		.join("");
-	return (
-		(snake[0] === "_" ? "_" : "") + joined[0].toLowerCase() + joined.slice(1)
-	);
 }
 
 /**

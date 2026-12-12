@@ -38,7 +38,7 @@ fetches the browser camoucore's CI tested it with.
 |---|---|
 | Node.js | 22.15 or newer |
 | `playwright-core` | peer dependency, below 1.63 |
-| GeoIP | built in; the [GeoIP All-in-One](https://github.com/daijro/geoip-all-in-one) database downloads on first use, into `~/.cache/camoucore/geoip` on Linux (camoucore's cache, shared by every launcher built on it) |
+| GeoIP | built in; the [GeoIP All-in-One](https://github.com/daijro/geoip-all-in-one) database downloads on first use and is refreshed once it is a week old (a failed refresh keeps the local copy, with a warning), into `~/.cache/camoucore/geoip` on Linux (camoucore's cache, shared by every launcher built on it) |
 
 `camoufox fetch` installs the browser build this release is paired with.
 Without it, the first launch downloads it.
@@ -204,6 +204,12 @@ are unchanged, for at most a day. It is keyed by the display and GL variables
 of the launch's environment only, and holds no other environment value.
 `CAMOUFOX_HOST_PROBE_CACHE` names another directory, or `0` to probe once per
 process, as macOS and Windows always do.
+
+To read the host's GPU, the first launch in a process starts the browser once
+with no identity and asks WebGL. That read has 30 s; on a slow or loaded
+machine, `CAMOUFOX_GPU_PROBE_TIMEOUT_S` gives it more (in seconds). A read that
+runs out of time fails the launch: without it Camoufox cannot know whether the
+identity's GPU is the one the pixels come from.
 
 WebGPU follows the same rule. `navigator.gpu` exists only where Firefox on the
 claimed device has it (Windows and Apple Silicon Macs), and the adapter is the
@@ -408,7 +414,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `allow_addon_new_tab` | `boolean` | `false` | Let addons open tabs. |
 | `enable_cache` | `boolean` | `false` | Keep Firefox's page and request caches. Uses more memory. |
 | `low_bandwidth` | `number` | off | Spend fewer bytes on a proxy billed per byte; each level includes the one before. `1`: a 2 GiB disk cache instead of the 1 GB smart-size ceiling, which a page cannot see. `2`: also Firefox's cellular media preload, no link prefetch and no web fonts, which a page can see (warns). `3`: also blocks images, as `block_images` (and refuses `block_images: false`). Needs `enable_cache: true`. It intercepts no request: a route would make the browser fetch every revisit again. |
-| `pin_cpu_cores` | `boolean` | `false` | Linux and Windows: pin the browser to as many cores as `navigator.hardwareConcurrency` claims. Costs CPU and serializes concurrent launches. Off, the host's own count is reported, snapped to one real machines have; when that is below the host's (24 cores report 16), the browser is pinned to it anyway, or a page would measure more cores than it is told. |
+| `pin_cpu_cores` | `boolean` | `false` | Linux and Windows: pin the browser to as many cores as `navigator.hardwareConcurrency` claims. Costs CPU and serializes concurrent launches. Off, the host's own count is reported, snapped to one real machines have; when that is below the host's (24 cores report 16), the browser is pinned to it anyway, or a page would measure more cores than it is told. A pin the OS refuses (a restricted container) is a `LeakWarning`. |
 | `fingerprint` | fpgen fingerprint object | drawn | Use this fpgen fingerprint instead of drawing one. Warns. |
 | `fingerprint_preset` | `boolean \| object` | `undefined` | Opt into a recorded real-device preset instead of fpgen: `true` picks a random bundled one, an object uses that one. |
 | `ff_version` | `number` | the browser's own | Firefox version to claim. Warns: a mismatch with the engine is detectable. |

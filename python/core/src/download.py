@@ -34,6 +34,12 @@ DownloadBuffer: TypeAlias = Union[BytesIO, tempfile._TemporaryFileWrapper, Buffe
 LOCAL_DATA: Path = Path(__file__).parent
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+
+# How long a download waits to connect, and then for each next piece of the
+# response. With neither, a server that stops sending holds the launch that
+# asked for the file forever. The second is not a limit on the whole download.
+CONNECT_TIMEOUT_S = 10.0
+READ_TIMEOUT_S = 30.0
 console = Console()
 
 
@@ -63,7 +69,7 @@ def get_with_retry(url: str, headers: Dict[str, str]) -> requests.Response:
     """
     for delay in (*DOWNLOAD_RETRY_DELAYS, None):
         try:
-            response = requests.get(url, stream=True, headers=headers)
+            response = requests.get(url, stream=True, headers=headers, timeout=(CONNECT_TIMEOUT_S, READ_TIMEOUT_S))
         except requests.ConnectionError:
             if delay is None:
                 raise

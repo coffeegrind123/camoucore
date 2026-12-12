@@ -13,7 +13,8 @@ from camoucore.virtdisplay import VirtualDisplay
 FOX = Product('camoufox', 'Camoufox', FIREFOX, package=Path('/nonexistent/camoufox'))
 # A second launcher, on an engine whose virtual screen is not Firefox's, so the
 # display is seen to come from the product's engine and not a constant.
-TALL = Engine('firefox', virtual_screen='3840x2160x24')
+TALL = Engine('firefox', virtual_screen='3840x2160x24', launch_files=FIREFOX.launch_files,
+              linux_profile_dir=FIREFOX.linux_profile_dir)
 OTHER = Product('camoutest', 'Camoutest', TALL, package=Path('/nonexistent/camoutest'))
 
 

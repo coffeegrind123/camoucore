@@ -3,10 +3,11 @@
  * back rather than queue it in memory, and a network failure must say what
  * failed to download and why.
  */
+import * as http from "node:http";
 import * as net from "node:net";
 import { Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { webdl } from "../src/download.js";
+import { READ_TIMEOUT_MS, webdl } from "../src/download.js";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -59,9 +60,10 @@ it("a network failure names the URL and its cause", async () => {
 	const { port } = server.address() as net.AddressInfo;
 	await new Promise((resolve) => server.close(resolve));
 	const url = `http://127.0.0.1:${port}/geoip.zip`;
-	// Each refused attempt is real I/O; only the retry sleeps (75 s in all)
-	// are faked, and advanced while the attempts fail.
-	vi.useFakeTimers({ toFake: ["setTimeout"] });
+	// Each refused attempt is real I/O; only the timers (the retry sleeps,
+	// 75 s in all, and the read timeout they pause) are faked, and advanced
+	// while the attempts fail.
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	try {
 		let message: string | undefined;
 		webdl(url, "x", false).then(
@@ -147,6 +149,21 @@ describe("webdl network failures", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(5);
 	});
 
+	it("rides out 504s for longer than the read timeout", async () => {
+		// The retries sleep 75 s in all, past READ_TIMEOUT_MS: the wait for data
+		// is per attempt, as Python's timeout=, and a retry's sleep is no
+		// server silence. fetch() honours the signal, as Node's does.
+		const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+			if (init.signal?.aborted) throw init.signal.reason;
+			return fetchMock.mock.calls.length < 5
+				? new Response("", { status: 504 })
+				: new Response("model");
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		expect(await fetchWithRetries()).toBe("model");
+		expect(fetchMock).toHaveBeenCalledTimes(5);
+	});
+
 	it("raises the last 5xx once the retries are spent", async () => {
 		vi.useFakeTimers();
 		try {
@@ -187,5 +204,71 @@ describe("webdl network failures", () => {
 			}),
 		).rejects.toThrow("404 Client Error");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("a download that stops arriving", () => {
+	// webdl() had no timeout of its own, so a server that accepted the request
+	// and then sent nothing, or stopped partway through the body, kept a launch
+	// waiting on its GeoIP refresh (daijro/camoufox#1145).
+	let server: http.Server;
+
+	afterEach(async () => {
+		vi.useRealTimers();
+		server.closeAllConnections();
+		await new Promise((resolve) => server.close(resolve));
+	});
+
+	/** A server that sends `head` (headers and some body) and nothing more. */
+	async function stallAfter(
+		head: ((response: http.ServerResponse) => void) | null,
+	): Promise<{ url: string; requested: Promise<void> }> {
+		let seen: () => void = () => {};
+		const requested = new Promise<void>((resolve) => {
+			seen = resolve;
+		});
+		server = http.createServer((_request, response) => {
+			head?.(response);
+			seen();
+		});
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		const { port } = server.address() as net.AddressInfo;
+		return { url: `http://127.0.0.1:${port}/geoip.mmdb`, requested };
+	}
+
+	it("fails when no response starts", async () => {
+		const { url, requested } = await stallAfter(null);
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const failed = expect(webdl(url, "x", false)).rejects.toThrow(
+			`Could not download ${url}: no data for 30 s`,
+		);
+		await requested;
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+		await failed;
+	});
+
+	it("fails when the body stops", async () => {
+		const first = 65_536;
+		const { url } = await stallAfter((response) => {
+			response.writeHead(200, { "content-length": String(first * 4) });
+			response.write(Buffer.alloc(first));
+		});
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		let received: () => void = () => {};
+		const firstChunks = new Promise<void>((resolve) => {
+			received = resolve;
+		});
+		const failed = expect(
+			webdl(url, "x", false, null, {
+				progressCallback: (downloaded) => {
+					if (downloaded >= first) received();
+				},
+			}),
+		).rejects.toThrow(`Could not download ${url}: no data for 30 s`);
+		await firstChunks;
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+		await failed;
 	});
 });
