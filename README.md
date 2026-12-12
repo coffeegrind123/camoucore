@@ -239,6 +239,18 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **Camoufox, the launcher's old name, stays silent.** Upstream renamed the
+  launcher Camoucat (0.8.0) and warns once, on import and on the command, that
+  `camoufox` is an old name. This fork takes the rename (`camoucore.camoucat`
+  is the launcher, `camoucore.camoufox` the same modules) without the
+  warning, so code written against `camoufox` runs unchanged.
+  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
+- **Every launcher variable answers to its old name.** Upstream promises that
+  `CAMOUFOX_<key>` is read when `CAMOUCAT_<key>` is not set, but the probe
+  timeout, the virtual GPU and its wait, and (here) the host probe cache read
+  the new name alone. They read through `Product.getenv`.
+  ([3649261](https://github.com/coffeegrind123/camoucore/commit/36492616790a25a51946565e14cd8f488cc34077))
+
 - **GeoIP is always installed.** A proxied launch is placed at the proxy's
   exit only when `maxminddb` imports; as an optional extra, an install without
   it kept the host's timezone and locale behind the exit's IP. It is a core
@@ -391,6 +403,13 @@ with its commits; anything not listed is upstream's.
   stage logs in to upstream's own detection service and opens the browser
   build there; AGENTS.md says never to enable it.
   ([b33fcb8](https://github.com/coffeegrind123/camoucore/commit/b33fcb8d3e5a308858870a2fa8aa0d6baace99ac))
+- **browser-ci checks this fork's wrappers.** Upstream moved the wrapper check
+  out of the browser repository into `browser-ci/`. Here it accepts camoucore
+  pinned by a coffeegrind123/camoucore commit (`--camoucore-commit`), checks
+  no MCP server and no rename warning, and takes a `camoufox` wrapper that
+  ships its own pin and camoucore pin, since this fork publishes no
+  `camoucat` wrapper for it to depend on.
+  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
 - **CI compiles every part's sources.** Upstream's compile step still names
   `python/src`, gone since the flattened layout; `compileall` exits 0 on a
   missing directory, so the step checked nothing. It compiles
