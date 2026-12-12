@@ -131,6 +131,35 @@ def test_the_launchers_modules_are_read_from_camoucores_sources_at_the_ref():
     assert seen == ["https://codeload.github.com/coffeegrind123/camoucore/tar.gz/v1.2.3"]
 
 
+def _tarball_with(files):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def test_a_renamed_launchers_old_name_reads_the_launchers_modules(monkeypatch):
+    """After a rename (camoucore 0.8.0: Camoufox is Camoucat), python/camoufox/src
+    holds only the alias's __init__ and __main__; camoufox.<module> is
+    camoucat's module, so the modules to allow are camoucat's."""
+    import camou_browser_ci.check_no_driver as check
+
+    monkeypatch.setattr(check, "LAUNCHER", "camoufox")
+    tarball = _tarball_with({
+        "camoucore-abc/python/camoufox/src/__init__.py": "",
+        "camoucore-abc/python/camoufox/src/__main__.py": "",
+        "camoucore-abc/python/camoucat/src/__init__.py": "",
+        "camoucore-abc/python/camoucat/src/sync_api.py": "",
+        "camoucore-abc/python/camoucat/src/repos.yml": "",
+        "camoucore-abc/python/camoucat/src/product.py": "PRODUCT = Product('camoucat', aliases=('camoufox',))\n",
+    })
+    assert check.launcher_modules("abc", lambda url: tarball) == {"__init__", "__main__", "sync_api", "product"}
+
+
 def test_the_ref_is_the_driver_ref_else_the_pinned_release(tmp_path):
     (tmp_path / "pyproject.toml").write_text('dependencies = [\n    "camoucore==0.6.5",\n]\n')
     assert camoucore_ref(tmp_path) == "v0.6.5"
