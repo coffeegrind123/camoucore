@@ -410,6 +410,13 @@ with its commits; anything not listed is upstream's.
   ships its own pin and camoucore pin, since this fork publishes no
   `camoucat` wrapper for it to depend on.
   ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
+- **browser-ci reads a renamed launcher's modules.** `check_no_driver` reads
+  the modules a browser repository may import from its wrapper out of
+  `python/<launcher>/src`. After the rename that folder holds only the
+  alias's files, so every `camoufox.<module>` import failed as unaliased; an
+  old name now reads the modules of the launcher that lists it among its
+  aliases.
+  ([ee3463c](https://github.com/coffeegrind123/camoucore/commit/ee3463ceaf144e3c4a3520c752a9680838402463))
 - **CI compiles every part's sources.** Upstream's compile step still names
   `python/src`, gone since the flattened layout; `compileall` exits 0 on a
   missing directory, so the step checked nothing. It compiles
