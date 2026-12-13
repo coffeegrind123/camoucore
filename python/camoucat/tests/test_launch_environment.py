@@ -478,7 +478,11 @@ class TestHeadlessLinuxReadsTheDesktop:
     def test_headed_and_other_hosts_and_identities_are_left_alone(self, monkeypatch, isolated_launch_dependencies):
         for headless, ua, host in ((False, None, "lin"), (True, self.WIN_UA, "lin"), (True, None, "win")):
             prefs = self._prefs(monkeypatch, headless, ua=ua, host=host)
-            assert "ui.accentcolor" not in prefs and "ui.dragThresholdX" not in prefs, (headless, ua, host)
+            # This fork gives a Windows identity Windows's own accent (launcher-constants.json),
+            # so the check is that none gets GNOME's, not that none has an accent at all.
+            gnome = utils.HEADLESS_DESKTOP["lin"]["prefs"]
+            assert prefs.get("ui.accentcolor") != gnome["ui.accentcolor"], (headless, ua, host)
+            assert "ui.dragThresholdX" not in prefs, (headless, ua, host)
 
 
 class TestNativeWindowsVariantFonts:

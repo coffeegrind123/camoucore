@@ -791,7 +791,11 @@ describe("test_launch_environment: prefs", () => {
 				[true, LINUX_UA, "win"],
 			] as const) {
 				const prefs = await onHost(host, { ...ua(u), headless });
-				expect(prefs["ui.accentcolor"]).toBeUndefined();
+				// This fork gives a Windows identity Windows's own accent
+				// (launcher-constants.json): none gets GNOME's.
+				expect(prefs["ui.accentcolor"]).not.toBe(
+					paths.HEADLESS_DESKTOP.lin.prefs["ui.accentcolor"],
+				);
 				expect(prefs["ui.dragThresholdX"]).toBeUndefined();
 			}
 		});
