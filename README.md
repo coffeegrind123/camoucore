@@ -99,13 +99,15 @@ with its commits; anything not listed is upstream's.
 ### Ported from camoucat-pro-free's launcher
 
 - **camoucat-pro-free is the default browser.** `repos.yml` gains a
-  `CamoufoxFree` source and names it the default, so an unpinned fetch, the
+  `CamoucatProFree` source (listing the repository's old name,
+  coffeegrind123/camoufox-free, too) and names it the default, so an unpinned fetch, the
   default channel and the release's browser pin all resolve camoucat-pro-free
   releases; `scripts/browser-release.py` refuses to stamp a daijro release.
   Release tags carry a `-cg.N` suffix (`v159.0.1-beta.35-cg.19`) that both
   launchers strip when matching assets.
   ([5ee8241](https://github.com/coffeegrind123/camoucore/commit/5ee824189e74f5150e5342f8aaf699a5f5ef9582),
-  [0dd0ec7](https://github.com/coffeegrind123/camoucore/commit/0dd0ec7def31621c51bd09574c4ab5f5ff229098); from
+  [0dd0ec7](https://github.com/coffeegrind123/camoucore/commit/0dd0ec7def31621c51bd09574c4ab5f5ff229098),
+  [921566d](https://github.com/coffeegrind123/camoucore/commit/921566d3600901d8269887a898d959850e181da9); from
   [68daeb2](https://github.com/coffeegrind123/camoucat-pro-free/commit/68daeb25e5b875c12f7485c3d27632261dd7969f))
 - **Downloads retry a 429 or 5xx.** A single GitHub 500 used to fail an install;
   the core download and the browser download now retry transient answers.
@@ -361,6 +363,19 @@ with its commits; anything not listed is upstream's.
   ([2a43a74](https://github.com/coffeegrind123/camoucore/commit/2a43a745e5c09baf37cff0c04cf6ad637bdb5934),
   [aa8d99c](https://github.com/coffeegrind123/camoucore/commit/aa8d99c982e63bf679652f2f6754e8399e1f6763),
   [2d1f5f2](https://github.com/coffeegrind123/camoucore/commit/2d1f5f2a53d384fdcd340f38e7ecfd5220cc7d37))
+- **A headless render node only for a build that reads it.** Upstream gives a
+  display-less headless Linux launch a GPU through
+  `CAMOU_HEADLESS_RENDER_NODE`, which no public browser reads; with several
+  GPUs and no boot card the pick raises `AmbiguousGpuSelection` and fails a
+  launch that worked. Here a build opts in with `"headlessRenderNode": true`
+  in its `capabilities.json`; without it the launch draws in software as
+  before, and `gpu=` naming a card is refused rather than ignored.
+  ([81574eb](https://github.com/coffeegrind123/camoucore/commit/81574ebd828ccc03c69b54fae2e762804cda5439))
+- **The official source answers to its new name.** Upstream renamed
+  daijro/camoufox to daijro/camoucat but its `Official` source lists only the
+  old name; it lists both here, so a pin stamped with either resolves.
+  ([6a0ccf6](https://github.com/coffeegrind123/camoucore/commit/6a0ccf691b702c540deb655d123a101918f58939),
+  [e15619d](https://github.com/coffeegrind123/camoucore/commit/e15619d8605daebf8d4c1450238521bc983a6f70))
 - **A Windows identity's glyphs are drawn as DirectWrite draws them.** On a
   Linux host, a Windows identity gets `fonts:raster` `"windows"`, which
   camoucat-pro-free (from cg.20,
@@ -408,8 +423,11 @@ with its commits; anything not listed is upstream's.
   pinned by a coffeegrind123/camoucore commit (`--camoucore-commit`), checks
   no MCP server and no rename warning, and takes a `camoufox` wrapper that
   ships its own pin and camoucore pin, since this fork publishes no
-  `camoucat` wrapper for it to depend on.
-  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11))
+  `camoucat` wrapper for it to depend on. An old name's wrapper may depend on
+  the new name by `>=X`, by `==X`, or by a git URL to this fork's browser
+  repository, in Python and npm alike (upstream takes `>=X` only).
+  ([080e4c3](https://github.com/coffeegrind123/camoucore/commit/080e4c34e60eae5d724132f4179652dd5f193b11),
+  [bb58d17](https://github.com/coffeegrind123/camoucore/commit/bb58d17b764e84d27633aee07d9e1d516167b194))
 - **browser-ci reads a renamed launcher's modules.** `check_no_driver` reads
   the modules a browser repository may import from its wrapper out of
   `python/<launcher>/src`. After the rename that folder holds only the
