@@ -9,6 +9,7 @@ The real display is browser/tests/native/test_gpu_display.py.
 Mirrors typescript/camoucat/tests/gpudisplay.test.ts.
 """
 
+import json
 import sys
 from unittest import mock
 
@@ -123,6 +124,26 @@ class TestHeadlessGpu:
     @pytest.fixture(autouse=True)
     def linux(self, monkeypatch):
         monkeypatch.setattr(utils, '_host_os_key', lambda: 'lin')
+        # A build that reads CAMOU_HEADLESS_RENDER_NODE; tests of one that does not say so.
+        monkeypatch.setattr(utils, 'headless_render_node_supported', lambda path=None: True)
+
+    def test_a_build_that_cannot_use_a_render_node_is_not_handed_one(self, monkeypatch):
+        """No public build reads CAMOU_HEADLESS_RENDER_NODE (upstream's paid one does), so for
+        one that does not declare it the pick would only be a chance to raise
+        (AmbiguousGpuSelection) for a GPU the browser never draws on."""
+        monkeypatch.setattr(utils, 'headless_render_node_supported', lambda path=None: False)
+        monkeypatch.setattr(utils, 'headless_render_node', lambda gpu: pytest.fail('picked a GPU'))
+        kwargs = {'env': {'HOME': '/home/u'}}
+        display, headless = utils.start_virtual_display(True, False, kwargs)
+        assert (display, headless, kwargs) == (None, True, {'env': {'HOME': '/home/u'}})
+
+    def test_a_gpu_named_for_such_a_build_is_refused(self, monkeypatch):
+        monkeypatch.setattr(utils, 'headless_render_node_supported', lambda path=None: False)
+        with pytest.raises(ValueError, match='headlessRenderNode'):
+            utils.start_virtual_display(True, False, {'gpu': '01:00.0', 'env': {}})
+        kwargs = {'gpu': 'software', 'env': {}}
+        utils.start_virtual_display(True, False, kwargs)
+        assert kwargs == {'env': {}}
 
     def test_the_named_card_is_handed_to_the_browser(self, monkeypatch):
         picked = []
@@ -156,3 +177,17 @@ class TestHeadlessGpu:
     def test_require_gpu_is_refused(self):
         with pytest.raises(ValueError, match='require_gpu'):
             utils.start_virtual_display(True, False, {'require_gpu': True, 'env': {}})
+
+
+@pytest.mark.parametrize(('capabilities', 'supported'), [
+    ({'headlessRenderNode': True}, True),
+    ({'armEmulation': 'fast'}, False),
+    ({'headlessRenderNode': 'yes'}, False),
+    (None, False),
+])
+def test_a_build_declares_that_it_reads_a_render_node(tmp_path, capabilities, supported):
+    binary = tmp_path / 'camoucat-bin'
+    binary.touch()
+    if capabilities is not None:
+        (tmp_path / 'capabilities.json').write_text(json.dumps(capabilities))
+    assert utils.headless_render_node_supported(binary) is supported

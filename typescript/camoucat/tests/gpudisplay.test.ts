@@ -222,6 +222,8 @@ describe("the server", () => {
 describe("headless=true on Linux with no display draws with a GPU, as a desktop does", () => {
 	function linux(node: string | null = "/dev/dri/renderD129") {
 		deps.hostOsKey = () => "lin";
+		// A build that reads CAMOU_HEADLESS_RENDER_NODE (this fork's gate).
+		deps.headlessRenderNodeSupported = () => true;
 		const picked: unknown[] = [];
 		deps.headlessRenderNode = (gpu) => {
 			picked.push(gpu);
@@ -275,6 +277,33 @@ describe("headless=true on Linux with no display draws with a GPU, as a desktop 
 		await utils.startVirtualDisplay(true, false, options);
 		expect(picked).toEqual([]);
 		expect(options).toEqual({ env: {} });
+	});
+
+	// test_gpudisplay.py TestHeadlessGpu: no public build reads the render
+	// node, so one that does not declare it is handed none and never refused
+	// for a card it could not pick.
+	it("hands a build that cannot use a render node none", async () => {
+		const picked = linux();
+		deps.headlessRenderNodeSupported = () => false;
+		const options: Record<string, any> = { env: { HOME: "/home/u" } };
+		const [display, headless] = await utils.startVirtualDisplay(
+			true,
+			false,
+			options,
+		);
+		expect([display, headless, picked]).toEqual([null, true, []]);
+		expect(options).toEqual({ env: { HOME: "/home/u" } });
+	});
+
+	it("refuses a gpu named for such a build", async () => {
+		linux();
+		deps.headlessRenderNodeSupported = () => false;
+		await expect(
+			utils.startVirtualDisplay(true, false, {
+				gpu: "01:00.0",
+				env: {},
+			} as any),
+		).rejects.toThrow(/headlessRenderNode/);
 	});
 
 	it("refuses require_gpu", async () => {

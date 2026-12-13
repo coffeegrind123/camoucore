@@ -858,6 +858,43 @@ def arm_emulation_fast(path: Optional[Path] = None) -> bool:
     return isinstance(capabilities, dict) and capabilities.get('armEmulation') == 'fast'
 
 
+def headless_render_node_supported(path: Optional[Path] = None) -> bool:
+    """True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
+    true in the capabilities.json it ships. No public build does (upstream's
+    paid one does), and for one that does not the variable changes nothing, so
+    a display-less headless launch is not handed a GPU it would not draw on,
+    nor refused for one it could not pick (AmbiguousGpuSelection)."""
+    try:
+        if path is None:
+            from .pkgman import camoucat_path
+
+            path = Path(camoucat_path(download_if_missing=False)) / 'capabilities.json'
+            cap_file = path
+        else:
+            cap_file = build_file(path, 'capabilities.json')
+        with open(cap_file, 'rb') as f:
+            capabilities = json.loads(f.read())
+    except Exception:
+        return False
+    return isinstance(capabilities, dict) and capabilities.get('headlessRenderNode') is True
+
+
+def _launch_build(kwargs: Dict[str, Any], env: Mapping[str, str]) -> Optional[Path]:
+    """The executable a launch with these options runs, as far as it is known
+    before launch_options() resolves it, without downloading: executable_path,
+    the build browser= selects, or CAMOUCAT_EXECUTABLE_PATH. None: the
+    installed build."""
+    if kwargs.get('executable_path'):
+        return Path(kwargs['executable_path'])
+    if kwargs.get('browser'):
+        try:
+            return Path(selected_launch_path(kwargs['browser']))
+        except Exception:
+            return None
+    named = (PRODUCT.getenv('EXECUTABLE_PATH') or '').strip()
+    return Path(named) if named else None
+
+
 def _os_names(os: Optional[ListOrString]) -> List[str]:
     """The OS names an `os` launch option may draw: all of them when it names none."""
     names = [os] if isinstance(os, str) else list(os or [])
@@ -1927,6 +1964,15 @@ def start_virtual_display(
         # With a display, headless Firefox uses that display's GL instead.
         if require_gpu is not None:
             raise ValueError("require_gpu applies to headless='virtual-gpu' only")
+        if not headless_render_node_supported(_launch_build(kwargs, env)):
+            # This fork: the build draws in software whatever is picked.
+            if gpu is not None and gpu != 'software':
+                raise ValueError(
+                    f"gpu={gpu!r}: this build does not read {HEADLESS_RENDER_NODE_ENV} "
+                    "(no \"headlessRenderNode\": true in its capabilities.json), so a "
+                    "display-less headless launch draws in software; use headless='virtual-gpu'"
+                )
+            return None, headless
         node = headless_render_node(gpu)
         if node:
             kwargs['env'] = {**env, HEADLESS_RENDER_NODE_ENV: node}
@@ -2349,7 +2395,9 @@ def launch_options(
     # that launches with these options itself (Playwright's launch(), a Pro
     # lease) gets the same GPU.
     if (headless is True and _host_os_key() == 'lin' and HEADLESS_RENDER_NODE_ENV not in env
-            and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))):
+            and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))
+            and headless_render_node_supported(_launch_build(
+                {'executable_path': executable_path, 'browser': browser}, env))):
         node = headless_render_node(None)
         if node:
             env[HEADLESS_RENDER_NODE_ENV] = node

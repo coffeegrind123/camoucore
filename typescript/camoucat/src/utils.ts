@@ -524,6 +524,8 @@ export const utilsDeps = {
 	hostWebgl,
 	selectGpu,
 	headlessRenderNode,
+	headlessRenderNodeSupported: (path?: string | null) =>
+		headlessRenderNodeSupported(path),
 	// The WebGL draws read fpgen's model, fetched on first use like Python's.
 	firefoxGpus: async (targetOs: string) => {
 		await ensureModel();
@@ -1227,6 +1229,53 @@ export function armEmulationFast(executablePath?: string | null): boolean {
 		!Array.isArray(capabilities) &&
 		capabilities.armEmulation === "fast"
 	);
+}
+
+/**
+ * True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
+ * true in the capabilities.json it ships (utils.py headless_render_node_supported).
+ * No public build does, and for one that does not the variable changes nothing,
+ * so a display-less headless launch is not handed a GPU it would not draw on,
+ * nor refused for one it could not pick (AmbiguousGpuSelection).
+ */
+export function headlessRenderNodeSupported(
+	executablePath?: string | null,
+): boolean {
+	try {
+		const capFile = executablePath
+			? buildFile(executablePath, "capabilities.json")
+			: utilsDeps.getPath("capabilities.json");
+		const capabilities = JSON.parse(fs.readFileSync(capFile, "utf-8"));
+		return (
+			capabilities !== null &&
+			typeof capabilities === "object" &&
+			capabilities.headlessRenderNode === true
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The executable a launch with these options runs, as far as it is known
+ * before launchOptions() resolves it, without downloading (utils.py
+ * _launch_build): executable_path, the build browser selects, or
+ * CAMOUCAT_EXECUTABLE_PATH. null: the installed build.
+ */
+function launchBuild(options: {
+	executable_path?: string | null;
+	browser?: string | null;
+}): string | null {
+	if (options.executable_path) return String(options.executable_path);
+	if (options.browser) {
+		try {
+			return utilsDeps.selectedLaunchPath(options.browser);
+		} catch {
+			return null;
+		}
+	}
+	const named = (PRODUCT.getenv("EXECUTABLE_PATH") ?? "").trim();
+	return named || null;
 }
 
 /** The OS names an `os` launch option may draw: all of them when it names none. */
@@ -2586,6 +2635,21 @@ export async function startVirtualDisplay(
 				"require_gpu applies to headless='virtual-gpu' only",
 			);
 		}
+		if (
+			!utilsDeps.headlessRenderNodeSupported(
+				launchBuild(options as { executable_path?: string; browser?: string }),
+			)
+		) {
+			// This fork: the build draws in software whatever is picked.
+			if (gpu != null && gpu !== "software") {
+				throw new ValueError(
+					`gpu=${JSON.stringify(gpu)}: this build does not read ${HEADLESS_RENDER_NODE_ENV} ` +
+						'(no "headlessRenderNode": true in its capabilities.json), so a ' +
+						"display-less headless launch draws in software; use headless='virtual-gpu'",
+				);
+			}
+			return [null, headless];
+		}
 		const node = utilsDeps.headlessRenderNode(gpu);
 		if (node) options.env = { ...env, [HEADLESS_RENDER_NODE_ENV]: node };
 		return [null, headless];
@@ -2899,7 +2963,10 @@ async function buildLaunchOptions({
 		headless === true &&
 		utilsDeps.hostOsKey() === "lin" &&
 		env[HEADLESS_RENDER_NODE_ENV] == null &&
-		!(env.DISPLAY || env.WAYLAND_DISPLAY)
+		!(env.DISPLAY || env.WAYLAND_DISPLAY) &&
+		utilsDeps.headlessRenderNodeSupported(
+			launchBuild({ executable_path, browser }),
+		)
 	) {
 		const node = utilsDeps.headlessRenderNode(undefined);
 		if (node) env[HEADLESS_RENDER_NODE_ENV] = node;

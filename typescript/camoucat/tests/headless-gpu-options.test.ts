@@ -19,10 +19,12 @@ afterAll(() => fs.rmSync(SCRATCH, { recursive: true, force: true }));
 
 async function envOf(
 	env: Record<string, string>,
+	supported = true,
 ): Promise<Record<string, any>> {
 	isolateLaunch();
 	utils.utilsDeps.hostOsKey = () => "lin";
 	utils.utilsDeps.headlessRenderNode = () => "/dev/dri/renderD129";
+	utils.utilsDeps.headlessRenderNodeSupported = () => supported;
 	const options = (await quietly(() =>
 		utils.launchOptions({
 			env: { HOME, ...env },
@@ -42,6 +44,11 @@ describe("launchOptions names the GPU a display-less headless launch draws on", 
 	it("leaves a launch with a display on that display's GL", async () => {
 		expect(
 			(await envOf({ DISPLAY: ":0" }))[utils.HEADLESS_RENDER_NODE_ENV],
+		).toBeUndefined();
+	});
+	it("names none for a build that cannot use one", async () => {
+		expect(
+			(await envOf({}, false))[utils.HEADLESS_RENDER_NODE_ENV],
 		).toBeUndefined();
 	});
 	it("keeps the node gpu= already named", async () => {

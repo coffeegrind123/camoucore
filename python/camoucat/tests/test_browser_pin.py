@@ -153,8 +153,20 @@ def test_launch_options_alone_names_the_headless_gpu(selected_build, monkeypatch
     got no GPU for a display-less headless launch: only NewBrowser picked one, and the browser drew in software."""
     monkeypatch.setattr(utils, "_host_os_key", lambda: "lin")
     monkeypatch.setattr(utils, "headless_render_node", lambda gpu: "/dev/dri/renderD129")
+    monkeypatch.setattr(utils, "headless_render_node_supported", lambda path=None: True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         options = utils.launch_options(browser="beta.31", os="linux", canvas_noise=False, block_webgl=True,
                                        headless=True, i_know_what_im_doing=True, env={"HOME": str(tmp_path), **env})
     assert options["env"].get(utils.HEADLESS_RENDER_NODE_ENV) == node
+
+
+def test_launch_options_hands_no_render_node_to_a_build_that_cannot_use_one(selected_build, monkeypatch, tmp_path):
+    monkeypatch.setattr(utils, "_host_os_key", lambda: "lin")
+    monkeypatch.setattr(utils, "headless_render_node", lambda gpu: pytest.fail("picked a GPU"))
+    monkeypatch.setattr(utils, "headless_render_node_supported", lambda path=None: False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        options = utils.launch_options(browser="beta.31", os="linux", canvas_noise=False, block_webgl=True,
+                                       headless=True, i_know_what_im_doing=True, env={"HOME": str(tmp_path)})
+    assert utils.HEADLESS_RENDER_NODE_ENV not in options["env"]
