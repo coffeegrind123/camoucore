@@ -289,7 +289,8 @@ if (ours.dependencies?.camoucore !== core.version) problems.push(`camoucore ${co
 if (ours.peerDependencies?.["playwright-core"] !== core.peerDependencies?.["playwright-core"])
   problems.push(`playwright-core peer ${ours.peerDependencies?.["playwright-core"]} != camoucore's ${core.peerDependencies?.["playwright-core"]}`);
 console.log(JSON.stringify({ problems, wrapper: own.version, camoucore: core.version, exports: a.length, pin: pin.tag ?? null, renamed, name,
-  requires: Object.entries(own.dependencies ?? {}).map(([k, v]) => k + v) }));
+  // An exact npm version ("0.5.7") as PEP 508 spells it (==0.5.7).
+  requires: Object.entries(own.dependencies ?? {}).map(([k, v]) => k + (/^\d/.test(v) ? "==" + v : v)) }));
 """
 
 
@@ -307,9 +308,9 @@ def check_npm(npm_dir: Path, pin_tag: Optional[str], exact: bool, commit: Option
         if not exact and commit is None and p.startswith("camoucore ") and "the wrapper pins" in p:
             continue
         problems.append(f"npm: {p}")
-    if report["renamed"] and not any_later_release(report["requires"], report["name"]):
+    if report["renamed"] and not old_name_dependency(report["requires"], report["name"]):
         problems.append(f"npm: {LAUNCHER} depends on {report['requires']}; "
-                        f"an old name's wrapper depends on {report['name']}>=X.Y.Z alone")
+                        f"an old name's wrapper depends on {report['name']} alone")
     bin_ = npm_dir / "node_modules" / ".bin" / LAUNCHER
     helped = subprocess.run([str(bin_), "--help"], cwd=npm_dir, capture_output=True, text=True)
     if helped.returncode != 0 or "fetch" not in helped.stdout:
