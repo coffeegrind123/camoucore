@@ -186,7 +186,9 @@ describe("myuri", () => {
 		);
 		expect(
 			String(
-				adaptPageFn("const framed = node.ownerDocument.defaultView !== window;"),
+				adaptPageFn(
+					"const framed = node.ownerDocument.defaultView !== window;",
+				),
 			),
 		).toContain(
 			"node.ownerDocument.defaultView !== window && (!node.ownerDocument.defaultView.document || node.ownerDocument.defaultView.document !== document)",
