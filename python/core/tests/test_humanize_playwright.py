@@ -18,6 +18,7 @@ import asyncio
 import json
 import math
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -499,14 +500,25 @@ def test_myuri_reaches_into_an_iframe_at_its_offset():
     assert in_box(*moves[-1][1:], {**framed, "x": framed["x"] + FRAME[0], "y": framed["y"] + FRAME[1]})
 
 
+# myuri 5.1.0's page functions compared a frame's window with `window`, which
+# in the isolated realm is never the page's own (#1143); these are its forms.
+OLD_FRAME_WALK = 'for (let win = e.ownerDocument.defaultView; win && win !== window && win.frameElement; win = win.parent) {}'
+OLD_FRAME_TEST = 'const framed = node.ownerDocument.defaultView !== window;'
+UNGUARDED_WINDOW = re.compile(r'!== window(?! && \(!)')
+
+
 def test_adapt_page_fn_guards_frame_traversal():
-    adapted_scroll = hp._adapt_page_fn(SCROLL_PLAN_JS)
-    adapted_hit = hp._adapt_page_fn(HIT_TEST_JS)
-    assert "win !== window && (!win.document || win.document !== document)" in adapted_scroll
-    assert "win !== window && (!win.document || win.document !== document)" in adapted_hit
-    assert "node.ownerDocument.defaultView !== window && (!node.ownerDocument.defaultView.document || node.ownerDocument.defaultView.document !== document)" in adapted_scroll
+    assert "win !== window && (!win.document || win.document !== document)" in hp._adapt_page_fn(OLD_FRAME_WALK)
+    assert ("node.ownerDocument.defaultView !== window && (!node.ownerDocument.defaultView.document || "
+            "node.ownerDocument.defaultView.document !== document)") in hp._adapt_page_fn(OLD_FRAME_TEST)
     assert hp._adapt_page_fn("() => 42") == "() => 42"
     assert hp._adapt_page_fn(123) == 123
+
+
+def test_the_pinned_myuri_compares_no_frame_window_with_window_unguarded():
+    # myuri 5.1.1 compares with document.defaultView, the realm's own view.
+    for fn in (SCROLL_PLAN_JS, HIT_TEST_JS):
+        assert not UNGUARDED_WINDOW.search(hp._adapt_page_fn(fn))
 
 
 def test_myuri_wheels_an_element_into_view_in_mouse_notches():

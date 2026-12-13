@@ -171,20 +171,37 @@ describe("the scenario", () => {
 // ---- myuri's own parts -----------------------------------------------------
 
 describe("myuri", () => {
+	// myuri 5.1.0's page functions compared a frame's window with `window`,
+	// which in the isolated realm is never the page's own (#1143); these are
+	// its forms.
 	it("adaptPageFn guards frame traversal across isolated realms", () => {
-		const adaptedScroll = String(adaptPageFn(SCROLL_PLAN_JS));
-		const adaptedHit = String(adaptPageFn(HIT_TEST_JS));
-		expect(adaptedScroll).toContain(
+		expect(
+			String(
+				adaptPageFn(
+					"for (let win = e.ownerDocument.defaultView; win && win !== window && win.frameElement; win = win.parent) {}",
+				),
+			),
+		).toContain(
 			"win !== window && (!win.document || win.document !== document)",
 		);
-		expect(adaptedHit).toContain(
-			"win !== window && (!win.document || win.document !== document)",
-		);
-		expect(adaptedScroll).toContain(
+		expect(
+			String(
+				adaptPageFn(
+					"const framed = node.ownerDocument.defaultView !== window;",
+				),
+			),
+		).toContain(
 			"node.ownerDocument.defaultView !== window && (!node.ownerDocument.defaultView.document || node.ownerDocument.defaultView.document !== document)",
 		);
 		expect(adaptPageFn("() => 42")).toBe("() => 42");
 		expect(adaptPageFn(123 as unknown as string)).toBe(123);
+	});
+
+	// myuri 5.1.1 compares with document.defaultView, the realm's own view.
+	it("the pinned myuri compares no frame window with window unguarded", () => {
+		for (const fn of [SCROLL_PLAN_JS, HIT_TEST_JS]) {
+			expect(String(adaptPageFn(fn))).not.toMatch(/!== window(?! && \(!)/);
+		}
 	});
 
 	it("moves to a point in the box and clicks there", async () => {
