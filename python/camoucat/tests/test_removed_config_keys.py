@@ -75,7 +75,7 @@ def test_strict_mode_off_values(tmp_path, monkeypatch, value):
     validate_config({"fonts:metrics": "windows"}, path=binary)
 
 
-# The keys the launcher wrote that the camoufox-free browser does not read
+# The keys the launcher wrote that the camoucat-pro-free browser does not read
 # (absent from its properties.json); a CI run of that browser logged
 # "Skipping unknown patch" for each.
 UNREAD_KEYS = (
@@ -90,7 +90,7 @@ UNREAD_KEYS = (
 @pytest.mark.parametrize("host", ["lin", "win", "mac"])
 def test_no_launch_writes_a_key_the_browser_lacks(monkeypatch, os_name, host):
     """Real draws on every host, validated strictly (conftest sets
-    CAMOUCAT_STRICT_CONFIG) against the camoufox-free browser's properties.json,
+    CAMOUCAT_STRICT_CONFIG) against the camoucat-pro-free browser's properties.json,
     the snapshot in camoucat/tests/data: a writer for any other key raises
     UnknownProperty."""
     monkeypatch.setattr(utils, "_host_os_key", lambda: host)

@@ -1628,7 +1628,7 @@ def _build_init_script(values: Dict[str, Any]) -> str:
 
     # The GPU's parameters, extensions and shader precisions, as one JSON
     # string: the context answers from these instead of the launch GPU's. {}
-    # leaves the real context's values. Only the camoufox-free browser has
+    # leaves the real context's values. Only the camoucat-pro-free browser has
     # setWebGLConfig (webgl-spoofing.patch); another build skips the call.
     webgl_tables = values.get('webglConfig')
     if webgl_tables is not None:

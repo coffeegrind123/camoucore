@@ -1,8 +1,9 @@
 # Default configurations
 default:
-  # This fork of camoucore drives the camoufox-free browser: an unpinned fetch,
-  # the default channel and the release's browser pin all name this source.
-  browser: CamoufoxFree
+  # This fork of camoucore drives the camoucat-pro-free browser (named
+  # camoufox-free until 2026-12-13): an unpinned fetch, the default channel and
+  # the release's browser pin all name this source.
+  browser: CamoucatProFree
 
 # Browser repositories
 browsers:
@@ -21,8 +22,8 @@ browsers:
             max: "1"
           # Prerelease channel (including "alpha.*" builds) matches all versions
 
-  - repo: coffeegrind123/camoufox-free
-    name: CamoufoxFree
+  - repo: coffeegrind123/camoucat-pro-free, coffeegrind123/camoufox-free
+    name: CamoucatProFree
     pattern: "{name}-{version}-{build}-{os}.{arch}.zip"
     versions:
       - python_library:

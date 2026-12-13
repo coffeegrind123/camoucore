@@ -286,7 +286,7 @@ class TestSetMediaDevicesDefaults:
                 assert len(set(cams)) == len(cams)
 
     def test_draws_no_capture_capabilities(self):
-        """The camoufox-free browser reads no per-device capture capabilities
+        """The camoucat-pro-free browser reads no per-device capture capabilities
         (its properties.json has no such key), so none is drawn."""
         from camoucore.camoucat.fingerprints import _load_media_devices, draw_media_devices
 

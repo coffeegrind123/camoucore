@@ -231,7 +231,7 @@ const OS_NAMES = { win: "windows", mac: "macos", lin: "linux" } as const;
 export type OsName = (typeof OS_NAMES)[TargetOS];
 
 // Camoucat preferences to cache previous pages and requests
-/** The cursor path generators the camoufox-free browser's Juggler has
+/** The cursor path generators the camoucat-pro-free browser's Juggler has
  * (browser/additions/juggler/input/CursorTrajectory.js there). */
 export const HUMANIZE_ENGINES = ["cursory", "mousecrack"] as const;
 
@@ -1206,7 +1206,7 @@ export function cpuIdentityPref(config: Record<string, any>): number {
 /**
  * True when the build says its ARM64 emulation runs near native speed:
  * "armEmulation": "fast" in the capabilities.json it ships. A build without
- * the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+ * the file (upstream's, camoucat-pro-free's before the speed-up) runs it 6-87x
  * slower than native on canvas blends.
  */
 export function armEmulationFast(executablePath?: string | null): boolean {
@@ -1250,7 +1250,7 @@ function namedCpuArch(cpu: unknown, targetOs: string): string | null {
  * "softwareGl" in the capabilities.json it ships; null when it names none,
  * names a path outside the build, or the library is not there.
  *
- * camoufox-free bundles a llvmpipe whose transform feedback takes 128
+ * camoucat-pro-free bundles a llvmpipe whose transform feedback takes 128
  * components; stock llvmpipe takes 64, and recorded Windows devices capture
  * 120 (Linux ones up to 128), so on a host rendering in software a program
  * those devices link failed to link.
@@ -4016,7 +4016,7 @@ async function buildLaunchOptions({
 	);
 	// A passed-through adapter reports the limits of the host's wgpu backend,
 	// not of D3D12 on the Windows Firefox the identity claims (setWebgpu sets
-	// the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+	// the rest of the claimed OS's WebGPU surface). Only the camoucat-pro-free
 	// browser reads webGpu:limits (webgpu-limits-spoofing.patch).
 	if (
 		gpu_passthrough &&

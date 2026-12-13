@@ -211,7 +211,7 @@ def test_a_zoomed_fpgen_ratio_follows_the_caller_s_render_scale():
     assert config["screen.width"] == round(1760 * drawn)
 
 
-# camoufox-free's css-device-size-fractional guard: a caller's 1382x864 screen at
+# camoucat-pro-free's css-device-size-fractional guard: a caller's 1382x864 screen at
 # 2.5 with a 1280x816 window, and no position.
 CALLER_SCREEN_NO_POSITION = {
     "window.devicePixelRatio": 2.5, "screen.width": 1382, "screen.height": 864,
@@ -252,7 +252,7 @@ def test_a_caller_s_position_is_kept():
 
 
 def test_a_maximized_window_keeps_its_hanging_position():
-    """camoufox-free's window-sizing-claimed-os guard: a fingerprint whose
+    """camoucat-pro-free's window-sizing-claimed-os guard: a fingerprint whose
     window is stock's maximized one (the available area plus its borders, at
     -8,-8) with config={'window.devicePixelRatio': 1}. Any window.* key in the
     config counts as the caller's geometry, and the clamp for a caller's screen

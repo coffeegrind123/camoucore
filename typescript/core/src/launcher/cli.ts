@@ -346,7 +346,7 @@ export interface CliHooks {
 }
 
 /** A launcher's commander program, bound to its Pkgman and its hooks. */
-// A camoufox-free release tag adds a release number to the browser's version
+// A camoucat-pro-free release tag adds a release number to the browser's version
 // and build (v159.0.1-beta.35-cg.19), while its assets keep only the version
 // and build (camoufox-159.0.1-beta.35-lin.x86_64.zip): the tag names the
 // release to read, the rest names the build in it.

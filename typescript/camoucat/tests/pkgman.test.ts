@@ -63,8 +63,8 @@ describe("RepoConfig", () => {
 	});
 
 	it("defaults to the repo named in the config", () => {
-		expect(RepoConfig.getDefaultName()).toBe("CamoufoxFree");
-		expect(RepoConfig.getDefault().repo).toBe("coffeegrind123/camoufox-free");
+		expect(RepoConfig.getDefaultName()).toBe("CamoucatProFree");
+		expect(RepoConfig.getDefault().repo).toBe("coffeegrind123/camoucat-pro-free");
 	});
 
 	it("builds an asset regex that captures name/version/build", () => {
@@ -143,7 +143,7 @@ describe("repos.yml", () => {
 		);
 		const ours = fs.readFileSync(path.join(LOCAL_DATA, "repos.yml"), "utf-8");
 		expect(ours).toBe(shipped);
-		expect(loadDataFile("repos.yml").default.browser).toBe("CamoufoxFree");
+		expect(loadDataFile("repos.yml").default.browser).toBe("CamoucatProFree");
 	});
 });
 

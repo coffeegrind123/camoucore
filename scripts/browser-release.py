@@ -20,7 +20,7 @@ that browser pull request's CI uploaded (RELEASING.md, "A paired change").
         Each launcher's browser-ref. --forbid fails when one is set: on main
         and in a release, which test and stamp releases only.
 
-    scripts/browser-release.py stamp camoufox --repo coffeegrind123/camoufox-free --tag v159.0.1-beta.35-cg.19
+    scripts/browser-release.py stamp camoufox --repo coffeegrind123/camoucat-pro-free --tag v159.0.1-beta.35-cg.19
         Write python/<launcher>/src/browser-pin.json, naming the default source
         as the pin's repo_name, so a fetch reads the release from the
         repository it was tested from. The npm
@@ -66,7 +66,7 @@ EXECUTABLES: dict = {"camoucat": "{name}-bin"}
 # build as, already staged with everything its own test jobs launch it with;
 # the archive inside, a release zip or a .tar.zst of the build's directory)
 BUILDS = {'camoucat': ('camoufox-dist', 'camoufox-dist.tar.zst')}
-# v159.0.1-beta.35, or a camoufox-free release v159.0.1-beta.35-cg.19,
+# v159.0.1-beta.35, or a camoucat-pro-free release v159.0.1-beta.35-cg.19,
 # whose -cg.N numbers the release and is not part of its assets' build.
 TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)(?:-cg\.\d+)?$')
 # launcher: (its copy, under the package; the file in the browser repository)

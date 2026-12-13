@@ -525,10 +525,10 @@ def test_apply_deletes_a_ref_and_is_content_when_it_is_already_gone():
 
 def test_apply_merges_and_reruns_in_camoubrowser():
     github = FakeGitHub()
-    pair.apply(github, pair.Step("x", action=("merge", "coffeegrind123/camoufox-free", 12)))
+    pair.apply(github, pair.Step("x", action=("merge", "coffeegrind123/camoucat-pro-free", 12)))
     pair.apply(github, pair.Step("x", action=("rerun", pair.CAMOUCORE, "200")))
     assert github.sent == [
-        ("PUT", "repos/coffeegrind123/camoufox-free/pulls/12/merge", {"merge_method": "squash"}),
+        ("PUT", "repos/coffeegrind123/camoucat-pro-free/pulls/12/merge", {"merge_method": "squash"}),
         ("POST", f"repos/{pair.CAMOUCORE}/actions/runs/200/rerun", None)]
 
 

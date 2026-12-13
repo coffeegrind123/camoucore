@@ -1748,7 +1748,7 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["screen.width"]).toBe(1760);
 		});
 
-		// camoufox-free's css-device-size-fractional guard: a caller's 1382x864
+		// camoucat-pro-free's css-device-size-fractional guard: a caller's 1382x864
 		// screen at 2.5 with a 1280x816 window, and no position.
 		const callerScreenNoPosition = {
 			"window.devicePixelRatio": 2.5,
@@ -1795,7 +1795,7 @@ describe.skipIf(!MODEL.ok)(
 			).toBeNull();
 		});
 
-		// camoufox-free's window-sizing-claimed-os guard: a fingerprint whose
+		// camoucat-pro-free's window-sizing-claimed-os guard: a fingerprint whose
 		// window is stock's maximized one (the available area plus its borders,
 		// at -8,-8) with config {"window.devicePixelRatio": 1}. Any window.* key
 		// counts as the caller's geometry, and the clamp for a caller's screen

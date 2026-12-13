@@ -80,7 +80,7 @@ _GPU_FAMILIES = (
 # changes which device Firefox renders on.
 _LAUNCHER_ENV = ('CAMOU_', 'FONTCONFIG_FILE')
 
-# The probe's browser claims Windows: camoufox-free exposes
+# The probe's browser claims Windows: camoucat-pro-free exposes
 # WEBGL_provoking_vertex under a Windows or macOS identity wherever the GL backs
 # it (webgl-validate-claimed-limits.patch), and every recorded Windows and macOS
 # device lists it, so the reading has to show whether this host can. Only the
@@ -209,7 +209,7 @@ def host_webgl(
 def emulated_above_host(executable_path: str) -> Tuple[str, ...]:
     """The WebGL limits this build answers above the host as the claimed device
     does, from "webglEmulatedLimits" in the capabilities.json it ships:
-    camoufox-free's webgl-validate-emulated-limits.patch lists MAX_SAMPLES (a
+    camoucat-pro-free's webgl-validate-emulated-limits.patch lists MAX_SAMPLES (a
     request past the host's count is allocated at it and read back as the
     claimed device's). A claim above the host there is no refusal
     (webgl.refused_limits). Only limits bounded from above count; a build

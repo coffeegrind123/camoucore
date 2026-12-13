@@ -1,6 +1,6 @@
 """A build's bundled llvmpipe renders WebGL on a host that renders in software.
 
-camoufox-free bundles a llvmpipe whose transform feedback takes 128
+camoucat-pro-free bundles a llvmpipe whose transform feedback takes 128
 components (stock llvmpipe takes 64; recorded Windows devices capture 120,
 Linux ones up to 128). Its capabilities.json names it under "softwareGl". On a
 Linux host whose own WebGL is llvmpipe, the browser loads it instead of the

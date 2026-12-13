@@ -1,6 +1,6 @@
-"""The font lists claim only what the camoufox-free browser renders.
+"""The font lists claim only what the camoucat-pro-free browser renders.
 
-camoucore's lists were regenerated from font-bundle-v4, while camoufox-free
+camoucore's lists were regenerated from font-bundle-v4, while camoucat-pro-free
 releases ship font-bundle-v1 (browser/scripts/data/font-bundle.json there).
 Measured on the cg.19 release (canvas width against four generic fallbacks,
 with controls that render): SimSun-ExtG, in v4 only, renders on no Windows

@@ -1,5 +1,5 @@
 /**
- * The launcher writes only config keys the camoufox-free browser reads. Twin
+ * The launcher writes only config keys the camoucat-pro-free browser reads. Twin
  * of test_no_launch_writes_a_key_the_browser_lacks in
  * python/camoucat/tests/test_removed_config_keys.py.
  *
@@ -12,7 +12,7 @@ import { quietly, restoreDeps, stubHost, utils } from "./launch-host.js";
 
 const { MODEL } = await import("./fpgen-setup.js");
 
-// The keys the launcher wrote that the camoufox-free browser does not read
+// The keys the launcher wrote that the camoucat-pro-free browser does not read
 // (absent from its properties.json).
 const UNREAD_KEYS = [
 	"AudioContext:outputLatencyDelayMs",

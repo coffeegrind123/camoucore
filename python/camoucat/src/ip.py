@@ -16,7 +16,7 @@ from .exceptions import InvalidProxy
 
 
 # A caller-declared map of SOCKS5 credentials by "host:port", which the
-# camoufox-free browser's Juggler still reads (NetworkObserver.js) and clears
+# camoucat-pro-free browser's Juggler still reads (NetworkObserver.js) and clears
 # once read. The launchers themselves send a proxy's credentials through
 # PROXY_AUTH_ENV and proxy_auth_init_script; a caller's map passes through the
 # launch environment unchanged.

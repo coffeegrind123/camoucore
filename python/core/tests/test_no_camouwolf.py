@@ -1,5 +1,5 @@
 """
-This fork maintains only the camoufox-free browser, so upstream's Camouwolf (a
+This fork maintains only the camoucat-pro-free browser, so upstream's Camouwolf (a
 Chromium anti-detect launcher shipped in the same package) was removed: its
 launcher parts in both packages, their tests and data, its packaging entries
 and the Chromium engine in the core.

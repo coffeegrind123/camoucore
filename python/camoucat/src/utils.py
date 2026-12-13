@@ -87,7 +87,7 @@ from .host_rendering import (
 from .webgl import draw_within_host, firefox_gpus, sample_webgl_for_screen, webgl_for_gpu, with_host_limits
 
 
-# This fork's default where camoucore's differs (it drives camoufox-free
+# This fork's default where camoucore's differs (it drives camoucat-pro-free
 # only): the canvas is never covered with random readback, as in every cg
 # release of that browser. canvas_noise=None gives the automatic cover for
 # another OS or GPU.
@@ -153,7 +153,7 @@ def apply_low_bandwidth(
     return block_images
 
 
-# The cursor path generators the camoufox-free browser's Juggler has
+# The cursor path generators the camoucat-pro-free browser's Juggler has
 # (browser/additions/juggler/input/CursorTrajectory.js there).
 HUMANIZE_ENGINES = ('cursory', 'mousecrack')
 
@@ -847,7 +847,7 @@ def launch_cpu_arch(from_options: Dict[str, Any]) -> Optional[str]:
 def arm_emulation_fast(path: Optional[Path] = None) -> bool:
     """True when the build says its ARM64 emulation runs near native speed:
     "armEmulation": "fast" in the capabilities.json it ships. A build without
-    the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+    the file (upstream's, camoucat-pro-free's before the speed-up) runs it 6-87x
     slower than native on canvas blends."""
     cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
     try:
@@ -884,7 +884,7 @@ def bundled_software_gl(path: Optional[Path] = None) -> Optional[Tuple[str, str]
     "softwareGl" in the capabilities.json it ships; None when it names none,
     names a path outside the build, or the library is not there.
 
-    camoufox-free bundles a llvmpipe whose transform feedback takes 128
+    camoucat-pro-free bundles a llvmpipe whose transform feedback takes 128
     components; stock llvmpipe takes 64, and recorded Windows devices capture
     120 (Linux ones up to 128), so on a host rendering in software a program
     those devices link failed to link."""
@@ -3267,7 +3267,7 @@ def launch_options(
     )
     # A passed-through adapter reports the limits of the host's wgpu backend,
     # not of D3D12 on the Windows Firefox the identity claims (set_webgpu sets
-    # the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+    # the rest of the claimed OS's WebGPU surface). Only the camoucat-pro-free
     # browser reads webGpu:limits (webgpu-limits-spoofing.patch).
     if gpu_passthrough and target_os == 'win' and _host_os_key() != 'win' and firefox_user_prefs['dom.webgpu.enabled']:
         config.setdefault('webGpu:limits', dict(WINDOWS_WEBGPU_LIMITS))
