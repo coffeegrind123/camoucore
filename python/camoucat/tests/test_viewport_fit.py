@@ -23,8 +23,8 @@ import warnings
 from contextlib import contextmanager
 from unittest import mock
 
-import orjson
 import pytest
+from camoucore.compact_json import dumps
 
 from camoucore.camoucat import fingerprints as fp
 from camoucore.camoucat import utils
@@ -299,7 +299,7 @@ class TestNewContextIdentity:
 
 
 def _options(config):
-    blob = orjson.dumps(config).decode()
+    blob = dumps(config)
     return {'env': {f'CAMOU_CONFIG_{i // 7 + 1}': blob[i:i + 7] for i in range(0, len(blob), 7)}}
 
 
@@ -347,7 +347,7 @@ def _host():
 
 def _config(options):
     chunks = sorted((int(k.rsplit('_', 1)[1]), v) for k, v in options['env'].items() if k.startswith('CAMOU_CONFIG_'))
-    return orjson.loads(''.join(v for _, v in chunks))
+    return json.loads(''.join(v for _, v in chunks))
 
 
 class TestPersistentLaunchIsDrawnAroundItsViewport:

@@ -1,4 +1,4 @@
-# Contributing to camoucore (camoufox-free)
+# Contributing to camoucore (camoucat-pro-free)
 
 Thanks for your interest in contributing.
 
@@ -11,13 +11,13 @@ Thanks for your interest in contributing.
 
 GitHub issues are disabled in this fork. Keep the reproduction and rationale in
 the pull request body. A bug in what the browser itself reports, renders or
-leaks belongs in [camoufox-free](https://github.com/coffeegrind123/camoufox-free).
+leaks belongs in [camoucat-pro-free](https://github.com/coffeegrind123/camoucat-pro-free).
 
 ## Setup
 
 Python 3.11 or newer, Node 22.15 or newer, pnpm 10 (`corepack enable`). The
 commands are in [`README.md`](README.md#development). No browser build is
-needed: point `CAMOUFOX_EXECUTABLE_PATH` at a camoufox-free release.
+needed: point `CAMOUFOX_EXECUTABLE_PATH` at a camoucat-pro-free release.
 
 ## Pull request rules
 

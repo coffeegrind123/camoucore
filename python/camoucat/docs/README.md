@@ -129,7 +129,7 @@ not a `Browser`.
 `NewContext()` gives each context its own identity (navigator, screen, WebGL,
 fonts, voices, timezone, WebRTC IP), applied through
 `add_init_script` before any page script runs. A context's GPU brings its own
-WebGL parameters, extensions and shader precisions, which the camoufox-free
+WebGL parameters, extensions and shader precisions, which the camoucat-pro-free
 browser answers in that context alone. Every context reports the launch's
 core count: one process has one, and a page can count it with workers.
 A context's voices are drawn for its own OS and locale (the first entry of
@@ -253,7 +253,7 @@ driver's own renderer string (Firefox reports Mesa's d3d12 as "Generic
 Renderer") and refuses unless it is a hardware GPU from the claimed GPU's
 vendor. The canvas is then left uncovered, and WebGPU hands the page the
 host's adapter; a Windows identity off Windows reports Windows' D3D12 adapter
-limits (`webGpu:limits`, which only the camoufox-free browser reads) instead
+limits (`webGpu:limits`, which only the camoucat-pro-free browser reads) instead
 of the host backend's. Contexts of such a browser claim the launch's OS and
 GPU. It is not `passthrough`, which launches with no identity
 at all; the two cannot be combined.
@@ -418,7 +418,7 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `geoip` | `bool` or `str` | none | `True` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. Needs the `geoip` extra. |
 | `geoip_db` | `str` | the `camoucat set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `str` or `list[str]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"` or `["fr-FR", "en-US"]`. The first is used for `Intl`. |
-| `humanize` | `bool \| float \| dict` | off | Human input. `True`, or the longest cursor move in seconds, is the camoufox-free browser's own engine: it plans each move from where the cursor is, enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's; nothing runs in the driver. A dict runs engines in the driver instead: `myuri()`, `myuri(part=fn)` or `raw()` from `camoucat.humanize` per channel (`mouse`, `keyboard`, `scroll`; an omitted one is `myuri()`), plus an integer `seed` in [0, 2\*\*32) for its stream and myuri's `settings` (speeds, mistakes, pauses; [Human input](../../../typescript/camoucat/docs/README.md#human-input)); the browser then adds no pacing of its own. |
+| `humanize` | `bool \| float \| dict` | off | Human input. `True`, or the longest cursor move in seconds, is the camoucat-pro-free browser's own engine: it plans each move from where the cursor is, enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's; nothing runs in the driver. A dict runs engines in the driver instead: `myuri()`, `myuri(part=fn)` or `raw()` from `camoucat.humanize` per channel (`mouse`, `keyboard`, `scroll`; an omitted one is `myuri()`), plus an integer `seed` in [0, 2\*\*32) for its stream and myuri's `settings` (speeds, mistakes, pauses; [Human input](../../../typescript/camoucat/docs/README.md#human-input)); the browser then adds no pacing of its own. |
 | `humanize_engine` | `str` | browser's (`'cursory'`) | The generator behind the browser's engine (`humanize=True`): `'cursory'` replays recorded human movements; `'mousecrack'` synthesizes them with a network trained on recordings. Without the browser's engine it raises `ValueError`. |
 | `screen` | `camoucat.fingerprints.Screen` | the real display when headed | Bounds the generated screen: `Screen(max_width=1920, max_height=1080)`. |
 | `window` | `(int, int)` | generated | Fixed outer window size. |

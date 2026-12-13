@@ -28,6 +28,7 @@ const NVIDIA: GpuDevice = {
 	deviceId: "0x2c02",
 	kernelDriver: "nvidia",
 	nvidiaNode: "/dev/nvidia0",
+	bootVga: false,
 };
 afterEach(() => {
 	restoreDeps();
@@ -215,5 +216,103 @@ describe("the server", () => {
 		await expect(result).rejects.toThrow(GpuSoftwareFallback);
 		expect(server.closed).toBe(true);
 		expect(kill).toHaveBeenCalled();
+	});
+});
+
+describe("headless=true on Linux with no display draws with a GPU, as a desktop does", () => {
+	function linux(node: string | null = "/dev/dri/renderD129") {
+		deps.hostOsKey = () => "lin";
+		// A build that reads CAMOU_HEADLESS_RENDER_NODE (this fork's gate).
+		deps.headlessRenderNodeSupported = () => true;
+		const picked: unknown[] = [];
+		deps.headlessRenderNode = (gpu) => {
+			picked.push(gpu);
+			return node;
+		};
+		return picked;
+	}
+
+	it("hands the named card to the browser", async () => {
+		const picked = linux();
+		const options: Record<string, any> = {
+			gpu: "01:00.0",
+			env: { HOME: "/home/u" },
+		};
+		const [display, headless] = await utils.startVirtualDisplay(
+			true,
+			false,
+			options,
+		);
+		expect([display, headless, picked]).toEqual([null, true, ["01:00.0"]]);
+		expect(options).toEqual({
+			env: {
+				HOME: "/home/u",
+				[utils.HEADLESS_RENDER_NODE_ENV]: "/dev/dri/renderD129",
+			},
+		});
+	});
+
+	it("software sets nothing", async () => {
+		linux(null);
+		const options: Record<string, any> = { gpu: "software", env: {} };
+		await utils.startVirtualDisplay(true, false, options);
+		expect(options).toEqual({ env: {} });
+	});
+
+	it.each([
+		{ DISPLAY: ":0" },
+		{ WAYLAND_DISPLAY: "wayland-0" },
+	])("a headless launch with a display uses its GL (%o)", async (display) => {
+		const picked = linux();
+		const options: Record<string, any> = { env: { ...display } };
+		await utils.startVirtualDisplay(true, false, options);
+		expect(picked).toEqual([]);
+		expect(options).toEqual({ env: display });
+	});
+
+	it("other hosts are left alone", async () => {
+		const picked = linux();
+		deps.hostOsKey = () => "win";
+		const options: Record<string, any> = { env: {} };
+		await utils.startVirtualDisplay(true, false, options);
+		expect(picked).toEqual([]);
+		expect(options).toEqual({ env: {} });
+	});
+
+	// test_gpudisplay.py TestHeadlessGpu: no public build reads the render
+	// node, so one that does not declare it is handed none and never refused
+	// for a card it could not pick.
+	it("hands a build that cannot use a render node none", async () => {
+		const picked = linux();
+		deps.headlessRenderNodeSupported = () => false;
+		const options: Record<string, any> = { env: { HOME: "/home/u" } };
+		const [display, headless] = await utils.startVirtualDisplay(
+			true,
+			false,
+			options,
+		);
+		expect([display, headless, picked]).toEqual([null, true, []]);
+		expect(options).toEqual({ env: { HOME: "/home/u" } });
+	});
+
+	it("refuses a gpu named for such a build", async () => {
+		linux();
+		deps.headlessRenderNodeSupported = () => false;
+		await expect(
+			utils.startVirtualDisplay(true, false, {
+				gpu: "01:00.0",
+				env: {},
+			} as any),
+		).rejects.toThrow(/headlessRenderNode/);
+	});
+
+	it("refuses require_gpu", async () => {
+		linux();
+		await expect(
+			utils.startVirtualDisplay(true, false, {
+				require_gpu: true,
+				env: {},
+			} as any),
+		).rejects.toThrow(/require_gpu/);
 	});
 });

@@ -39,6 +39,7 @@ export const DATA_FILES: readonly string[] = [
 	"font-prefs.json",
 	"fonts.json",
 	"fpgen.yml",
+	"headless-desktop.json",
 	"launcher-constants.json",
 	"media-devices.json",
 	"repos.yml",
@@ -108,6 +109,11 @@ export interface LauncherConstants {
 export const LAUNCHER_CONSTANTS: Readonly<LauncherConstants> = loadDataFile(
 	"launcher-constants.json",
 );
+
+/** The look-and-feel prefs a headless Linux identity reads (python/camoucat/src/headless-desktop.json). */
+export const HEADLESS_DESKTOP: Readonly<{
+	lin: { prefs: Record<string, string | number | boolean> };
+}> = loadDataFile("headless-desktop.json");
 
 useFpgenModelDir(PRODUCT);
 

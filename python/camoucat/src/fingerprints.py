@@ -9,6 +9,7 @@ from pathlib import Path
 from random import Random, choice, randrange
 from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
 
+from camoucore.compact_json import dumps
 from ._warnings import WARNINGS_DATA, FallbackWarning, _warn_from_caller
 from . import coherence
 from .coherence import cores_fit_cpu, hardware_cpu, intel_mac_conditions, intel_mac_cores
@@ -122,8 +123,7 @@ def _load_os_fonts() -> Dict[str, List[str]]:
         return _OS_FONTS_CACHE
     fonts_path = os.path.join(os.path.dirname(__file__), 'fonts.json')
     with open(fonts_path, 'rb') as f:
-        import orjson
-        _OS_FONTS_CACHE = orjson.loads(f.read())
+        _OS_FONTS_CACHE = json.loads(f.read())
     return _OS_FONTS_CACHE
 
 
@@ -173,9 +173,7 @@ def identity_salt(pinned: Any = None) -> int:
         return secrets.randbits(64)
     if is_dataclass(pinned) and not isinstance(pinned, type):
         pinned = asdict(pinned)
-    import orjson
-
-    blob = orjson.dumps(pinned, option=orjson.OPT_SORT_KEYS | orjson.OPT_NON_STR_KEYS, default=str)
+    blob = dumps(pinned, sort_keys=True, default=str).encode('utf-8')
     return int.from_bytes(hashlib.sha256(blob).digest()[:8], 'big')
 
 
@@ -1630,13 +1628,13 @@ def _build_init_script(values: Dict[str, Any]) -> str:
 
     # The GPU's parameters, extensions and shader precisions, as one JSON
     # string: the context answers from these instead of the launch GPU's. {}
-    # leaves the real context's values. Only the camoufox-free browser has
+    # leaves the real context's values. Only the camoucat-pro-free browser has
     # setWebGLConfig (webgl-spoofing.patch); another build skips the call.
     webgl_tables = values.get('webglConfig')
     if webgl_tables is not None:
-        import orjson
+        from camoucore.compact_json import dumps as compact_dumps
 
-        tables_json = orjson.dumps(webgl_tables, option=orjson.OPT_SORT_KEYS).decode()
+        tables_json = compact_dumps(webgl_tables, sort_keys=True)
         lines.append(
             f'  if (typeof w.setWebGLConfig === "function") w.setWebGLConfig({_json.dumps(tables_json)});'
         )

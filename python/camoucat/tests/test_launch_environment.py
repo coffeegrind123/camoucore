@@ -273,7 +273,7 @@ class TestGeoipIPv6:
         "2001:db8::2": {"timezone": "Europe/Berlin", "locale:region": "DE"},
     }
 
-    def _launch(self, monkeypatch, host_ipv6, **kwargs):
+    def _launch(self, monkeypatch, host_ipv6, config=None, **kwargs):
         class Location:
             def __init__(self, config):
                 self.config = config
@@ -292,7 +292,7 @@ class TestGeoipIPv6:
         monkeypatch.setattr(utils, "public_ipv6", host_ipv6 if callable(host_ipv6) else lambda: host_ipv6)
         monkeypatch.setattr(utils, "get_env_vars", lambda config, *args, **kwargs: sent.update(config) or {})
         prefs = utils.launch_options(
-            config={"navigator.userAgent": self.UA}, **kwargs
+            config={"navigator.userAgent": self.UA, **(config or {})}, **kwargs
         )["firefox_user_prefs"]
         assert "network.dns.disableIPv6" not in prefs
         return sent
@@ -301,6 +301,14 @@ class TestGeoipIPv6:
         sent = self._launch(monkeypatch, "2001:db8::1", geoip=self.IPV4)
         assert "network:ipv4Only" not in sent
         assert sent["webrtc:ipv4"] == self.IPV4
+
+    def test_the_callers_coordinates_win_over_the_ips(self, monkeypatch, isolated_launch_dependencies):
+        at_the_ip = {**self.HERE, "geolocation:latitude": 41.9, "geolocation:longitude": -87.6}
+        monkeypatch.setitem(self.PLACES, self.IPV4, at_the_ip)
+        mine = {"geolocation:latitude": 41.8, "geolocation:longitude": -87.7}
+        sent = self._launch(monkeypatch, None, config=mine, geoip=self.IPV4)
+        assert {key: sent[key] for key in mine} == mine
+        assert sent["timezone"] == self.HERE["timezone"]
 
     def test_no_ipv6_route_is_an_ipv4_only_network(self, monkeypatch, isolated_launch_dependencies):
         sent = self._launch(monkeypatch, None, geoip=self.IPV4)
@@ -372,24 +380,22 @@ class TestPrefsReachStartup:
     UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0"
 
     def test_prefs_are_passed_as_env(self, isolated_launch_dependencies):
-        import orjson
 
         opts = utils.launch_options(config={"navigator.userAgent": self.UA}, locale="fr-FR", i_know_what_im_doing=True)
         chunks = sorted((k for k in opts["env"] if k.startswith("CAMOU_PREFS_")), key=lambda k: int(k.rsplit("_", 1)[1]))
         assert chunks and chunks[0] == "CAMOU_PREFS_1"
-        prefs = orjson.loads("".join(opts["env"][k] for k in chunks))
+        prefs = json.loads("".join(opts["env"][k] for k in chunks))
         assert prefs == opts["firefox_user_prefs"]
         assert prefs["intl.locale.requested"] == "fr-Latn-FR"
 
     def test_large_prefs_are_chunked_in_order(self, monkeypatch):
-        import orjson
 
         monkeypatch.setattr(utils, "OS_NAME", "win")
         prefs = {f"camoufox.test.pref{i}": "x" * 50 for i in range(200)}
         env = utils.get_pref_env_vars(prefs)
         assert len(env) > 1 and all(len(v) <= 2047 for v in env.values())
         joined = "".join(env[f"CAMOU_PREFS_{i}"] for i in range(1, len(env) + 1))
-        assert orjson.loads(joined) == prefs
+        assert json.loads(joined) == prefs
 
     def test_no_prefs_no_env(self):
         assert utils.get_pref_env_vars({}) == {}
@@ -443,6 +449,40 @@ class TestColourSchemeOfAnotherOs:
     def test_caller_pref_wins(self, monkeypatch, isolated_launch_dependencies):
         prefs = self._prefs(monkeypatch, "lin", firefox_user_prefs={self.PREF: 1})
         assert prefs[self.PREF] == 1
+
+
+class TestHeadlessLinuxReadsTheDesktop:
+    """Headless Firefox on Linux has no GTK, so its look-and-feel is stand-ins (Firefox blue accent,
+    'sans-serif' system font, a 4 px drag threshold). A headless Linux identity reads the ui.* prefs
+    stock reads on Ubuntu GNOME instead (headless-desktop.json); headed, GTK gives the desktop's."""
+
+    LINUX_UA = "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0"
+    WIN_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0"
+
+    def _prefs(self, monkeypatch, headless, ua=None, host="lin", **kwargs):
+        monkeypatch.setattr(utils, "_host_os_key", lambda: host)
+        return utils.launch_options(config={"navigator.userAgent": ua or self.LINUX_UA}, headless=headless,
+                                    i_know_what_im_doing=True, **kwargs)["firefox_user_prefs"]
+
+    def test_headless_linux_identity_reads_ubuntu_gnome(self, monkeypatch, isolated_launch_dependencies):
+        prefs = self._prefs(monkeypatch, True)
+        for pref, value in utils.HEADLESS_DESKTOP["lin"]["prefs"].items():
+            assert prefs[pref] == value, pref
+        assert prefs["ui.accentcolor"] == "rgb(233, 84, 32)"
+        assert prefs["ui.font.menu"] == "Ubuntu Sans" and prefs["ui.dragThresholdX"] == 8
+
+    def test_a_callers_pref_wins(self, monkeypatch, isolated_launch_dependencies):
+        prefs = self._prefs(monkeypatch, True, firefox_user_prefs={"ui.accentcolor": "#3584e4"})
+        assert prefs["ui.accentcolor"] == "#3584e4"
+
+    def test_headed_and_other_hosts_and_identities_are_left_alone(self, monkeypatch, isolated_launch_dependencies):
+        for headless, ua, host in ((False, None, "lin"), (True, self.WIN_UA, "lin"), (True, None, "win")):
+            prefs = self._prefs(monkeypatch, headless, ua=ua, host=host)
+            # This fork gives a Windows identity Windows's own accent (launcher-constants.json),
+            # so the check is that none gets GNOME's, not that none has an accent at all.
+            gnome = utils.HEADLESS_DESKTOP["lin"]["prefs"]
+            assert prefs.get("ui.accentcolor") != gnome["ui.accentcolor"], (headless, ua, host)
+            assert "ui.dragThresholdX" not in prefs, (headless, ua, host)
 
 
 class TestNativeWindowsVariantFonts:

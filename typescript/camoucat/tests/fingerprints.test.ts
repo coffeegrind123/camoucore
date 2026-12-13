@@ -1344,7 +1344,7 @@ describe("fromFpgen appVersion", () => {
 });
 
 // Twin of test_fingerprint_fixes.py's TestOutputLatencyDefault and
-// test_draws_no_capture_capabilities: the camoufox-free browser reads no open
+// test_draws_no_capture_capabilities: the camoucat-pro-free browser reads no open
 // delay and no per-device capture capabilities, so none is drawn.
 describe("keys the browser does not read are not drawn", () => {
 	it("the device latency follows the identity; no open delay is drawn", () => {

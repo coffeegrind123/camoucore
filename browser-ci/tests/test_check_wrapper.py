@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from camou_browser_ci.check_wrapper import RENAMED, dependencies, expected_pin_file, pin_names_build, public_modules, same_pin
+from camou_browser_ci.check_wrapper import (RENAMED, any_later_release, dependencies, expected_pin_file, pin_names_build,
+                                            public_modules, same_pin)
 
 STAMPED = {"tag": "v159.0-beta.44", "repo": "daijro/camoufox", "repo_name": "official",
            "version": "159.0", "build": "beta.44"}
@@ -99,3 +100,38 @@ def test_this_forks_git_pin_names_one_commit_of_its_camoucore():
     # An extra's requirement is not the pin, and upstream's repository is not this fork's.
     assert not GIT_PIN.match(f'camoucore[geoip] @ {url} ; extra == "geoip"')
     assert not GIT_PIN.match(f"camoucore @ {url.replace('coffeegrind123', 'CamouBrowser')}")
+
+
+@pytest.mark.parametrize(("requires", "ok"), [
+    (["camoucat>=0.5.10"], True),
+    # npm's {"camoucat": ">=0.5.10"}, as the check writes it.
+    (["camoucat>=0.5.10-beta.1"], True),
+    # Held at one release, an old name's wrapper has to be published with every one.
+    (["camoucat==0.5.10"], False),
+    (["camoucat"], False),
+    (["camoucat>=0.5.10,<0.6"], False),
+    (["camoucore>=0.5.10"], False),
+    (["camoucat>=0.5.10", "camoucore==0.8.1"], False),
+    ([], False),
+])
+def test_an_old_names_wrapper_takes_any_later_release_of_the_new_name(requires, ok):
+    assert any_later_release(requires, "camoucat") is ok
+
+
+@pytest.mark.parametrize(("requires", "ok"), [
+    (["camoucat>=0.5.10"], True),
+    # This fork publishes to no registry: one release, or its own wrapper by git URL.
+    (["camoucat==0.5.7"], True),
+    (["camoucat@git+https://github.com/coffeegrind123/camoucat-pro-free.git@" + "d" * 40], True),
+    (["camoucat@git+https://github.com/coffeegrind123/camoufox-free.git"], True),
+    # Upstream's repository, or a bare name, would install upstream's wrapper.
+    (["camoucat@git+https://github.com/daijro/camoucat.git"], False),
+    (["camoucat"], False),
+    (["camoucore>=0.5.10"], False),
+    (["camoucat==0.5.7", "camoucore==0.8.1"], False),
+    ([], False),
+])
+def test_this_forks_old_name_depends_on_its_own_new_name_alone(requires, ok):
+    from camou_browser_ci.check_wrapper import old_name_dependency
+
+    assert old_name_dependency(requires, "camoucat") is ok

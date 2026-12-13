@@ -15,7 +15,7 @@
  *       },
  *     });
  *
- * `humanize: true` (or a number, the longest move in seconds) is the camoufox-free
+ * `humanize: true` (or a number, the longest move in seconds) is the camoucat-pro-free
  * browser's own engine: Juggler plans each move from where the cursor is, enters
  * a page from the toolbar, leaves it where a curve crosses the edge, and paces
  * presses and wheel notches as a person's. Nothing runs in the driver.

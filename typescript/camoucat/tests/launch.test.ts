@@ -44,6 +44,7 @@ const { InvalidPropertyType, UnknownIPLocation } = await import(
 const cpuAffinity = await import("../../core/src/cpu_affinity.js");
 const webgl = await import("../src/webgl.js");
 const { attachDriverDefaults } = await import("../src/driver_defaults.js");
+const paths = await import("../src/paths.js");
 
 // Imported after launch-host, which has to set the cache directory first.
 const { MODEL } = await import("./fpgen-setup.js");
@@ -431,6 +432,23 @@ describe("test_launch_environment: prefs", () => {
 			expect(warned).toBe(false);
 		});
 
+		it("keeps the caller's coordinates over the IP's", async () => {
+			const mine = {
+				"geolocation:latitude": 41.8,
+				"geolocation:longitude": -87.7,
+			};
+			PLACES["203.0.113.8"] = {
+				...HERE,
+				"geolocation:latitude": 41.9,
+				"geolocation:longitude": -87.6,
+			} as any;
+			const { sent } = await launchWith(null, {
+				geoip: "203.0.113.8",
+				...ua(WIN_UA, mine),
+			});
+			expect(sent).toMatchObject({ ...mine, ...HERE });
+		});
+
 		it("is an IPv4-only network with no IPv6 route", async () => {
 			const { sent, warned } = await launchWith(null, { geoip: IPV4 });
 			expect(sent["network:ipv4Only"]).toBe(true);
@@ -738,6 +756,48 @@ describe("test_launch_environment: prefs", () => {
 			expect(fonts).not.toContain("Arial Black");
 			expect(fonts).not.toContain("Calibri Light");
 			expect(fonts).not.toContain("Franklin Gothic Medium");
+		});
+	});
+
+	// test_launch_environment.py TestHeadlessLinuxReadsTheDesktop
+	describe("a headless Linux identity reads the Ubuntu GNOME desktop", () => {
+		const onHost = async (host: "lin" | "win", opts: Record<string, any>) => {
+			deps.hostOsKey = () => host;
+			return prefsFor(opts);
+		};
+		it("gets every recorded look-and-feel pref", async () => {
+			const prefs = await onHost("lin", { ...ua(LINUX_UA), headless: true });
+			for (const [pref, value] of Object.entries(
+				paths.HEADLESS_DESKTOP.lin.prefs,
+			)) {
+				expect(prefs[pref]).toEqual(value);
+			}
+			expect(prefs["ui.accentcolor"]).toBe("rgb(233, 84, 32)");
+			expect(prefs["ui.font.menu"]).toBe("Ubuntu Sans");
+			expect(prefs["ui.dragThresholdX"]).toBe(8);
+		});
+		it("keeps a caller's pref", async () => {
+			const prefs = await onHost("lin", {
+				...ua(LINUX_UA),
+				headless: true,
+				firefox_user_prefs: { "ui.accentcolor": "#3584e4" },
+			});
+			expect(prefs["ui.accentcolor"]).toBe("#3584e4");
+		});
+		it("leaves headed, other identities and other hosts alone", async () => {
+			for (const [headless, u, host] of [
+				[false, LINUX_UA, "lin"],
+				[true, WIN_UA, "lin"],
+				[true, LINUX_UA, "win"],
+			] as const) {
+				const prefs = await onHost(host, { ...ua(u), headless });
+				// This fork gives a Windows identity Windows's own accent
+				// (launcher-constants.json): none gets GNOME's.
+				expect(prefs["ui.accentcolor"]).not.toBe(
+					paths.HEADLESS_DESKTOP.lin.prefs["ui.accentcolor"],
+				);
+				expect(prefs["ui.dragThresholdX"]).toBeUndefined();
+			}
 		});
 	});
 
@@ -1692,7 +1752,7 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["screen.width"]).toBe(1760);
 		});
 
-		// camoufox-free's css-device-size-fractional guard: a caller's 1382x864
+		// camoucat-pro-free's css-device-size-fractional guard: a caller's 1382x864
 		// screen at 2.5 with a 1280x816 window, and no position.
 		const callerScreenNoPosition = {
 			"window.devicePixelRatio": 2.5,
@@ -1739,7 +1799,7 @@ describe.skipIf(!MODEL.ok)(
 			).toBeNull();
 		});
 
-		// camoufox-free's window-sizing-claimed-os guard: a fingerprint whose
+		// camoucat-pro-free's window-sizing-claimed-os guard: a fingerprint whose
 		// window is stock's maximized one (the available area plus its borders,
 		// at -8,-8) with config {"window.devicePixelRatio": 1}. Any window.* key
 		// counts as the caller's geometry, and the clamp for a caller's screen

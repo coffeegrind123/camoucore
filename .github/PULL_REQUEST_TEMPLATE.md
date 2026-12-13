@@ -6,7 +6,7 @@
 
 - [ ] Bug fix
 - [ ] New feature
-- [ ] Port from camoufox-free or another fork (name the commits)
+- [ ] Port from camoucat-pro-free or another fork (name the commits)
 - [ ] Upstream sync
 - [ ] Documentation update
 - [ ] Other

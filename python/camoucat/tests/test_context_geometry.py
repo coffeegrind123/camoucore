@@ -5,7 +5,7 @@ import asyncio
 import re
 from unittest import mock
 
-import orjson
+from camoucore.compact_json import dumps
 import pytest
 
 from camoucore.camoucat.async_api import AsyncNewContext
@@ -15,7 +15,7 @@ from camoucore.camoucat.utils import launch_cores
 
 
 def _options(config):
-    return {"env": {"CAMOU_CONFIG_1": orjson.dumps(config).decode()}}
+    return {"env": {"CAMOU_CONFIG_1": dumps(config)}}
 
 
 def test_launch_cores_reads_the_launch_config():
@@ -116,7 +116,7 @@ def test_a_callers_own_scale_factor_stays_with_no_viewport():
 
 
 # A Windows launch's window, drawn by fpgen on a 3840x2160 screen: 1288x705 at
-# 1275,1407 (camoufox-free CI, context-locale-follows). The window is
+# 1275,1407 (camoucat-pro-free CI, context-locale-follows). The window is
 # process-wide and no context moves it, so a context's screen must hold it
 # there: its bottom edge, 2112, plus the taskbar the browser keeps for the
 # claimed OS. macOS keeps 76 px, and no recorded macOS screen is 2188 tall.

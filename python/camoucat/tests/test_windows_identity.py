@@ -163,7 +163,7 @@ def test_caller_scrollbar_style_wins(launch):
 
 def test_a_windows_identity_on_linux_sends_no_key_the_browser_lacks(launch):
     """The OS location setting and the Windows font loader times are keys the
-    camoufox-free browser does not read (its properties.json has none of them),
+    camoucat-pro-free browser does not read (its properties.json has none of them),
     so a Windows identity on a Linux host does not send them."""
     for config in ({}, {"geolocation:latitude": 39.7, "geolocation:longitude": -105.0}):
         sent, _ = launch(WIN_UA, config=config)

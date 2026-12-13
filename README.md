@@ -1,12 +1,12 @@
-# camoucore (camoufox-free)
+# camoucore (camoucat-pro-free)
 
 A fork of [CamouCore](https://github.com/CamouBrowser/camoucore), the driver
 package that holds the Camoufox launcher since daijro/camoufox moved its
 Python and TypeScript launchers out of the browser repository
 ([dfb6f58](https://github.com/daijro/camoufox/commit/dfb6f5881a7a0792510502745604a6027b8fb384)).
-This fork drives the [camoufox-free](https://github.com/coffeegrind123/camoufox-free)
-browser: it carries the launcher side of camoufox-free's changes, and the
-camoufox-free wrapper package installs it. For what CamouCore is and how it is
+This fork drives the [camoucat-pro-free](https://github.com/coffeegrind123/camoucat-pro-free)
+browser: it carries the launcher side of camoucat-pro-free's changes, and the
+camoucat-pro-free wrapper package installs it. For what CamouCore is and how it is
 laid out, read [upstream's README](https://github.com/CamouBrowser/camoucore#readme)
 or [About CamouCore](#about-camoucore) below.
 
@@ -39,7 +39,7 @@ with its commits; anything not listed is upstream's.
   [test_no_mcp_server.py](python/core/tests/test_no_mcp_server.py))
 - **No Camouwolf.** Upstream also ships Camouwolf, a Chromium anti-detect
   launcher, in the same package (`camoucore.camouwolf`, `camoucore/camouwolf`).
-  This fork maintains only the camoufox-free browser, so the launcher, its
+  This fork maintains only the camoucat-pro-free browser, so the launcher, its
   tests, goldens and data, its packaging entries and the Chromium-only core
   code (the `CHROMIUM` engine) are removed; `Product` and `Engine` stay, with
   Firefox the one engine. camoufox's launcher and APIs are unchanged. A test
@@ -50,14 +50,14 @@ with its commits; anything not listed is upstream's.
 
 ### Kept here after upstream removed it
 
-- **What the camoufox-free browser reads.** Upstream's
+- **What the camoucat-pro-free browser reads.** Upstream's
   [33764b0](https://github.com/CamouBrowser/camoucore/commit/33764b0252739f7bdd8ce3b72d7b477673f2bee7) (#15) cut the driver
   down to what daijro/camoufox v159.0-beta.43 reads: eleven config keys,
   rendering as the claimed OS on a Linux host (font prefs, colour scheme,
   legacy aliases, codec answers), launch rules, viewport fit, the resumable
   browser download and `proxy_optimistic_data`. This fork keeps the rendering,
   viewport fit, launch rules and `proxy_optimistic_data`,
-  and the two cut keys camoufox-free's `properties.json` declares,
+  and the two cut keys camoucat-pro-free's `properties.json` declares,
   `fonts:metrics` and `media:hwCodecs`. (The resumable download was dropped
   at the 2026-12-12 sync: nothing ever set the partial file it resumed from.)
   The other nine (the `mediaDevices:`
@@ -65,13 +65,13 @@ with its commits; anything not listed is upstream's.
   `geolocation:systemPermission`, `AudioContext:outputLatencyDelayMs` and the
   two Windows font load times) are in neither browser's `properties.json` and
   are not written. Upstream's strict-config mode is kept, checking against
-  camoufox-free's `properties.json` instead of beta.43's:
+  camoucat-pro-free's `properties.json` instead of beta.43's:
   `CAMOUFOX_STRICT_CONFIG=1` makes an undeclared key raise `UnknownProperty`,
   and the camoufox unit suite and CI's integration job set it.
   Upstream's follow-up [9c7f289](https://github.com/CamouBrowser/camoucore/commit/9c7f289f1ba5e2c0c3d45d6859414c580df17fc2)
-  (only a generated window is clamped) stays, since the camoufox-free browser
+  (only a generated window is clamped) stays, since the camoucat-pro-free browser
   behaves that way; the two restored tests for daijro/camoufox#1136 (open, not
-  in the camoufox-free browser) are dropped as upstream dropped their siblings.
+  in the camoucat-pro-free browser) are dropped as upstream dropped their siblings.
   ([64150de](https://github.com/coffeegrind123/camoucore/commit/64150de67e067d6ceef729c97ba2013f5762d0a8),
   [aeef973](https://github.com/coffeegrind123/camoucore/commit/aeef973efd5995b2b47fbced6a94b290eb0c6304),
   [531ee59](https://github.com/coffeegrind123/camoucore/commit/531ee591d5e40106f33242bdb6b619bd44f06429); guard
@@ -96,44 +96,44 @@ with its commits; anything not listed is upstream's.
   [3c51514](https://github.com/coffeegrind123/camoucore/commit/3c51514b650ba47fccc6d5d39effaf497c518ca1); test
   [test_launch_geometry.py](python/camoucat/tests/test_launch_geometry.py))
 
-### Ported from camoufox-free's launcher
+### Ported from camoucat-pro-free's launcher
 
-- **camoufox-free is the default browser.** `repos.yml` gains a
+- **camoucat-pro-free is the default browser.** `repos.yml` gains a
   `CamoufoxFree` source and names it the default, so an unpinned fetch, the
-  default channel and the release's browser pin all resolve camoufox-free
+  default channel and the release's browser pin all resolve camoucat-pro-free
   releases; `scripts/browser-release.py` refuses to stamp a daijro release.
   Release tags carry a `-cg.N` suffix (`v159.0.1-beta.35-cg.19`) that both
   launchers strip when matching assets.
   ([5ee8241](https://github.com/coffeegrind123/camoucore/commit/5ee824189e74f5150e5342f8aaf699a5f5ef9582),
   [0dd0ec7](https://github.com/coffeegrind123/camoucore/commit/0dd0ec7def31621c51bd09574c4ab5f5ff229098); from
-  [68daeb2](https://github.com/coffeegrind123/camoufox-free/commit/68daeb25e5b875c12f7485c3d27632261dd7969f))
+  [68daeb2](https://github.com/coffeegrind123/camoucat-pro-free/commit/68daeb25e5b875c12f7485c3d27632261dd7969f))
 - **Downloads retry a 429 or 5xx.** A single GitHub 500 used to fail an install;
   the core download and the browser download now retry transient answers.
   IP-derived positions also get a city-scale accuracy in whole metres, from the
   GeoIP database's radius. ([05e7411](https://github.com/coffeegrind123/camoucore/commit/05e7411f03ceacf81293c4131ce5161d2c972d5f); from
-  [6fee36f](https://github.com/coffeegrind123/camoufox-free/commit/6fee36f05286233ea8c854faca4e53123fd283b6),
-  [bb7bc29](https://github.com/coffeegrind123/camoufox-free/commit/bb7bc29fd5cf77167cbeffe7fbfbd1d9d0b63b10),
-  [9954eac](https://github.com/coffeegrind123/camoufox-free/commit/9954eac531391b0ae56917dccab150dfe81fc568), with lang315)
+  [6fee36f](https://github.com/coffeegrind123/camoucat-pro-free/commit/6fee36f05286233ea8c854faca4e53123fd283b6),
+  [bb7bc29](https://github.com/coffeegrind123/camoucat-pro-free/commit/bb7bc29fd5cf77167cbeffe7fbfbd1d9d0b63b10),
+  [9954eac](https://github.com/coffeegrind123/camoucat-pro-free/commit/9954eac531391b0ae56917dccab150dfe81fc568), with lang315)
 - **A broken font groups file refuses the launch.** A corrupt or missing
   `groups.json` used to fall back to scanning every OS's fonts, which gives the
   identity fonts its OS does not have.
   ([0ca6179](https://github.com/coffeegrind123/camoucore/commit/0ca61795c6e2ad0df1dd6da48f1d117e2e5eeb37); from
-  [b47bf60](https://github.com/coffeegrind123/camoufox-free/commit/b47bf6010aa793111110b40fccc8ab89f9c52f50),
-  [c6318aa](https://github.com/coffeegrind123/camoufox-free/commit/c6318aaae9f96cf97e03bb740ebc43e9304ac72e), with lang315)
+  [b47bf60](https://github.com/coffeegrind123/camoucat-pro-free/commit/b47bf6010aa793111110b40fccc8ab89f9c52f50),
+  [c6318aa](https://github.com/coffeegrind123/camoucat-pro-free/commit/c6318aaae9f96cf97e03bb740ebc43e9304ac72e), with lang315)
 - **Webcompat interventions follow the claimed OS.**
   `extensions.webcompat.platform_override` is set to the identity's OS, so the
   site interventions Firefox applies are the ones it applies on that OS. A
   caller's pref still wins.
   ([34beb93](https://github.com/coffeegrind123/camoucore/commit/34beb93a2ac171da59032ad9d2e2e2f134132ffc); from
-  [09b5fc6](https://github.com/coffeegrind123/camoufox-free/commit/09b5fc6bf897143eedd57d73b8b8e0a936d2ad1d))
-- **No canvas noise by default.** The camoufox-free browser has never covered
+  [09b5fc6](https://github.com/coffeegrind123/camoucat-pro-free/commit/09b5fc6bf897143eedd57d73b8b8e0a936d2ad1d))
+- **No canvas noise by default.** The camoucat-pro-free browser has never covered
   the canvas with random readback, and a privacy-hardened canvas reads as
   LibreWolf or Tor Browser rather than stock Firefox, so `canvas_noise`
   defaults to off in both launchers. An explicit `None` still asks for the
   automatic cover for another OS or GPU.
   ([77a9acb](https://github.com/coffeegrind123/camoucore/commit/77a9acb8250014afcd0d17b0de5fb261afb3beb5); from
-  [38ef536](https://github.com/coffeegrind123/camoufox-free/commit/38ef536579a3b1284929dfaf544dfb6e124a217e),
-  [0e466ea](https://github.com/coffeegrind123/camoufox-free/commit/0e466ead395d6ea05d31d077060ac83c095de393))
+  [38ef536](https://github.com/coffeegrind123/camoucat-pro-free/commit/38ef536579a3b1284929dfaf544dfb6e124a217e),
+  [0e466ea](https://github.com/coffeegrind123/camoucat-pro-free/commit/0e466ead395d6ea05d31d077060ac83c095de393))
 - **A drawn ARM CPU is emulated only on a build that runs it fast.** ARM64
   emulation gives ARM's bits, but on a build without the speed-up it runs
   canvas composites 6-87x slower than native on x86-64, which a page can
@@ -147,16 +147,16 @@ with its commits; anything not listed is upstream's.
   ([5d0a688](https://github.com/coffeegrind123/camoucore/commit/5d0a68842104d6ae341b678e50ac721961c6f77a),
   [cb47f2b](https://github.com/coffeegrind123/camoucore/commit/cb47f2b0347a184a2122bf97401bcf9642e24369),
   [60cc55d](https://github.com/coffeegrind123/camoucore/commit/60cc55def53ee1d71f5bf30befee619f658b7529); from
-  [c072827](https://github.com/coffeegrind123/camoufox-free/commit/c0728275f5bee2bc7a16c71d0a810ebb3cb114c1))
+  [c072827](https://github.com/coffeegrind123/camoucat-pro-free/commit/c0728275f5bee2bc7a16c71d0a810ebb3cb114c1))
 - **One GPU per launch and per context.** An explicit `webgl_config` beside a
   preset kept the preset's vendor and renderer over the other GPU's measured
   parameters; the explicit pair now replaces them. A context that claims
   another GPU also answers `getParameter` limits, extensions and shader
   precisions from that GPU's tables, sent per context through
-  `window.setWebGLConfig()`, which the camoufox-free browser reads.
+  `window.setWebGLConfig()`, which the camoucat-pro-free browser reads.
   ([7129a5e](https://github.com/coffeegrind123/camoucore/commit/7129a5ed01a3d1b16feead9f7ce90e2967f27c37); from
-  [6932314](https://github.com/coffeegrind123/camoufox-free/commit/6932314b3b76380af9ab4c714d069c02f9e7f2be),
-  [36b27d7](https://github.com/coffeegrind123/camoufox-free/commit/36b27d7e6d6fe5afe9cc651fffc65b675eb6dfd5), with Aljaz Kundi and Introvert)
+  [6932314](https://github.com/coffeegrind123/camoucat-pro-free/commit/6932314b3b76380af9ab4c714d069c02f9e7f2be),
+  [36b27d7](https://github.com/coffeegrind123/camoucat-pro-free/commit/36b27d7e6d6fe5afe9cc651fffc65b675eb6dfd5), with Aljaz Kundi and Introvert)
 - **`gpu_passthrough`: render on the host's real GPU.** A Linux container on
   Windows can render canvas and WebGL on the host GPU through WSL's d3d12
   driver while claiming Windows Firefox on that GPU. With `gpu_passthrough`
@@ -167,17 +167,17 @@ with its commits; anything not listed is upstream's.
   it.
   ([e22e98d](https://github.com/coffeegrind123/camoucore/commit/e22e98d611bd2eb565e55ef9a57c405421669bc4),
   [9764207](https://github.com/coffeegrind123/camoucore/commit/9764207cdc9a90b8bf719865ed72a262e633f64b); from
-  [aaf96d7](https://github.com/coffeegrind123/camoufox-free/commit/aaf96d7a94641757d88fff876dcd8b17d13b689a),
-  [f7c27c8](https://github.com/coffeegrind123/camoufox-free/commit/f7c27c8681e55480b6f3f434b7a2e0e3a535598d))
+  [aaf96d7](https://github.com/coffeegrind123/camoucat-pro-free/commit/aaf96d7a94641757d88fff876dcd8b17d13b689a),
+  [f7c27c8](https://github.com/coffeegrind123/camoucat-pro-free/commit/f7c27c8681e55480b6f3f434b7a2e0e3a535598d))
 - **Contexts report the launch's cores.** Each context drew its own
   `navigator.hardwareConcurrency` while workers saturate at the launch's
   count, so a context could claim 16 cores in a browser that measures 6.
   Contexts now report the launch's count. An explicit `no_viewport` also drops
   a preset's viewport and scale factor.
   ([d9c24c0](https://github.com/coffeegrind123/camoucore/commit/d9c24c0f06f0d38aa4b63fd06e2e2ed1314501f4); from
-  [f47173c](https://github.com/coffeegrind123/camoufox-free/commit/f47173c5d2c79a0172a1e23586805c815cbb2eed),
-  [9105041](https://github.com/coffeegrind123/camoufox-free/commit/910504119347980a668293db79a2c1b7c181f849),
-  [1fcfad6](https://github.com/coffeegrind123/camoufox-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315 and Introvert)
+  [f47173c](https://github.com/coffeegrind123/camoucat-pro-free/commit/f47173c5d2c79a0172a1e23586805c815cbb2eed),
+  [9105041](https://github.com/coffeegrind123/camoucat-pro-free/commit/910504119347980a668293db79a2c1b7c181f849),
+  [1fcfad6](https://github.com/coffeegrind123/camoucat-pro-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315 and Introvert)
 - **The claimed OS's window frame.** The browser reports `outerWidth` /
   `outerHeight` as the content area plus a frame; the launcher now sends the
   claimed OS's frame per scale factor (`window.frame*`), so a Windows identity
@@ -185,57 +185,57 @@ with its commits; anything not listed is upstream's.
   available area is presented maximized, as stock presents one. A context's
   viewport never exceeds the launch window: a larger one was an impossible
   inner-larger-than-outer geometry, and is now clamped with a warning.
-  ([04df3bc](https://github.com/coffeegrind123/camoucore/commit/04df3bc0bee24a25051300505ca8c6a3604c94b6); from [0e59d09](https://github.com/coffeegrind123/camoufox-free/commit/0e59d094513c2783899f5914c682e4c927d7e4b3), [ce6e927](https://github.com/coffeegrind123/camoufox-free/commit/ce6e9272eb505cb66163e60bbcabfeec4ec19c80), [3924094](https://github.com/coffeegrind123/camoufox-free/commit/39240942ecd1e20088209001414b64a1d621d4b5),
-  [eb36bf5](https://github.com/coffeegrind123/camoufox-free/commit/eb36bf55c82d38c92dcaace610085c724e12796b), [1fcfad6](https://github.com/coffeegrind123/camoufox-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315)
+  ([04df3bc](https://github.com/coffeegrind123/camoucore/commit/04df3bc0bee24a25051300505ca8c6a3604c94b6); from [0e59d09](https://github.com/coffeegrind123/camoucat-pro-free/commit/0e59d094513c2783899f5914c682e4c927d7e4b3), [ce6e927](https://github.com/coffeegrind123/camoucat-pro-free/commit/ce6e9272eb505cb66163e60bbcabfeec4ec19c80), [3924094](https://github.com/coffeegrind123/camoucat-pro-free/commit/39240942ecd1e20088209001414b64a1d621d4b5),
+  [eb36bf5](https://github.com/coffeegrind123/camoucat-pro-free/commit/eb36bf55c82d38c92dcaace610085c724e12796b), [1fcfad6](https://github.com/coffeegrind123/camoucat-pro-free/commit/1fcfad6245cf91797d80d3943903cbf46ec3b017), with lang315)
 - **Rendering follows the claimed OS on any other host.** camoucore applied
   claimed-OS rendering only on a Linux host. Font prefs diffed against the
   host's own build, DirectWrite metrics and Windows' colours, codec answers
   (macOS too, plus hardware codecs) and subpixel glyph positioning now apply
   whenever the host's OS is not the claimed one. camoucore's newer measured
   Windows colours are kept.
-  ([3714f1b](https://github.com/coffeegrind123/camoucore/commit/3714f1bdf04b2dca982b7d37d4a3d2ab8002d2b5); from [51dfed2](https://github.com/coffeegrind123/camoufox-free/commit/51dfed22ff39a1bca9e1ab982b97b8c44292c534), [806329a](https://github.com/coffeegrind123/camoufox-free/commit/806329ab64dcf271802b672b57cae1ca7ac34ec6), [8fa6bd8](https://github.com/coffeegrind123/camoufox-free/commit/8fa6bd86d751734ce2bd209aab4e01392aa7580e),
-  [c8cd204](https://github.com/coffeegrind123/camoufox-free/commit/c8cd20423c9640bbb381fc33a293c33ccbbddadf), [7c8e6a9](https://github.com/coffeegrind123/camoufox-free/commit/7c8e6a9d8b3312846c26fe8e31984c10a1d3d6c6))
-- **Font lists match what the camoufox-free bundle renders.** Windows' font
+  ([3714f1b](https://github.com/coffeegrind123/camoucore/commit/3714f1bdf04b2dca982b7d37d4a3d2ab8002d2b5); from [51dfed2](https://github.com/coffeegrind123/camoucat-pro-free/commit/51dfed22ff39a1bca9e1ab982b97b8c44292c534), [806329a](https://github.com/coffeegrind123/camoucat-pro-free/commit/806329ab64dcf271802b672b57cae1ca7ac34ec6), [8fa6bd8](https://github.com/coffeegrind123/camoucat-pro-free/commit/8fa6bd86d751734ce2bd209aab4e01392aa7580e),
+  [c8cd204](https://github.com/coffeegrind123/camoucat-pro-free/commit/c8cd20423c9640bbb381fc33a293c33ccbbddadf), [7c8e6a9](https://github.com/coffeegrind123/camoucat-pro-free/commit/7c8e6a9d8b3312846c26fe8e31984c10a1d3d6c6))
+- **Font lists match what the camoucat-pro-free bundle renders.** Windows' font
   unit rates are recomputed from the pinned model, and the macOS essential
   floor keeps only aliases every base carries. camoucore's lists came from
-  font-bundle-v4 while camoufox-free ships v1 (now cf1); measured on cg.19,
+  font-bundle-v4 while camoucat-pro-free ships v1 (now cf1); measured on cg.19,
   `SimSun-ExtG` renders on no Windows identity and is no longer claimed, the
   localized names of macOS's system font render and are claimed, and Linux's
   fontconfig aliases render through their targets and stay claimed.
-  ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoufox-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoufox-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
+  ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoucat-pro-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
 - **A context speaks its own locale's voices.** The Windows voice list is the
   display language's pack, so a context with another locale drew the launch's
   voices. Each context now draws voices for its own locale (Playwright's
   language-list form accepted), and voice names reach the browser one per line,
   since Windows names hold commas ("Microsoft Hanhan - Chinese (Traditional,
   Taiwan)") and a comma-separated list lost them.
-  ([239b6f0](https://github.com/coffeegrind123/camoucore/commit/239b6f0fb6dda5ac27ca21f9de47d9e08818ca38); from [3117ae5](https://github.com/coffeegrind123/camoufox-free/commit/3117ae5db2e9dc2e6b52c9ed12862b99c8208db8), [99cb7ba](https://github.com/coffeegrind123/camoufox-free/commit/99cb7ba84974a054964ae8796d41ec33de8bad15), with Introvert)
+  ([239b6f0](https://github.com/coffeegrind123/camoucore/commit/239b6f0fb6dda5ac27ca21f9de47d9e08818ca38); from [3117ae5](https://github.com/coffeegrind123/camoucat-pro-free/commit/3117ae5db2e9dc2e6b52c9ed12862b99c8208db8), [99cb7ba](https://github.com/coffeegrind123/camoucat-pro-free/commit/99cb7ba84974a054964ae8796d41ec33de8bad15), with Introvert)
 - **SOCKS5 proxies are validated before use.** `socks5h` and credentials in the
   URL are accepted, a port is required, a caller's `CAMOU_PROXY_CREDENTIALS` map
   is honoured, and a malformed proxy is refused before any lookup instead of
   leaking through a direct connection. Explicit credentials replace those in
   the URL instead of producing two `@`s.
-  ([a2f0533](https://github.com/coffeegrind123/camoucore/commit/a2f0533e39d85dbbb1a21b3fb21b087dc417b66d); from [29b467f](https://github.com/coffeegrind123/camoufox-free/commit/29b467fd6fa2e7f82b85a3a2b43eb9eea183c4ce), after liasica's
+  ([a2f0533](https://github.com/coffeegrind123/camoucore/commit/a2f0533e39d85dbbb1a21b3fb21b087dc417b66d); from [29b467f](https://github.com/coffeegrind123/camoucat-pro-free/commit/29b467fd6fa2e7f82b85a3a2b43eb9eea183c4ce), after liasica's
   [2f0be40](https://github.com/liasica/camoufox/commit/2f0be400e53b88bb9b00b3faf2356503ae9dbfab))
 - **`low_bandwidth` for proxies billed per byte.** Three levels, each including
   the one before: a 2 GiB disk cache, which a page cannot see; then Firefox's
   cellular media preload, no link prefetch and no web fonts (warns: a page can
   see them); then blocked images. `block_images` now defaults to unset (images
   still load), so level 3 is reachable.
-  ([55a97e4](https://github.com/coffeegrind123/camoucore/commit/55a97e4f20390c181a44c34cc8e3f31f2697d02b); from [252d706](https://github.com/coffeegrind123/camoufox-free/commit/252d706d0ad5b6f3e92f1320d2fc8460b2b2f552))
+  ([55a97e4](https://github.com/coffeegrind123/camoucore/commit/55a97e4f20390c181a44c34cc8e3f31f2697d02b); from [252d706](https://github.com/coffeegrind123/camoucat-pro-free/commit/252d706d0ad5b6f3e92f1320d2fc8460b2b2f552))
 - **`humanize=True` is the browser's own engine.** `True`, or the longest cursor
-  move in seconds, runs the camoufox-free browser's in-browser engine (Cursory,
+  move in seconds, runs the camoucat-pro-free browser's in-browser engine (Cursory,
   or mousecrack with `humanize_engine='mousecrack'`): each move planned from
   where the cursor is, presses and wheel notches paced as a person's, nothing in
   the driver. A dict still runs myuri or raw engines in the driver, so code that
   relied on `True` meaning myuri passes `{}`.
-  ([d13d716](https://github.com/coffeegrind123/camoucore/commit/d13d71679cc00dc0f0a9970d7823a253d6a32cfc); from [529a730](https://github.com/coffeegrind123/camoufox-free/commit/529a730125862d65dd6085e05c398ae9bd2aabb4))
+  ([d13d716](https://github.com/coffeegrind123/camoucore/commit/d13d71679cc00dc0f0a9970d7823a253d6a32cfc); from [529a730](https://github.com/coffeegrind123/camoucat-pro-free/commit/529a730125862d65dd6085e05c398ae9bd2aabb4))
 - **myuri's cursory is pinned exactly.** Upstream pins `myuri` to one release,
   but myuri takes any `cursory` 2.x (PyPI) and `cursory-js` ^2.1.0 (npm), so a
   new cursory release would reach users unreviewed. Both are pinned to 2.1.0,
   the release read for network access, telemetry and feature gating (none
   found). ([bddb3b9](https://github.com/coffeegrind123/camoucore/commit/bddb3b9d90443c5568628e1e39cd1d52e9ef1573); from
-  [6d6892e](https://github.com/coffeegrind123/camoufox-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
+  [6d6892e](https://github.com/coffeegrind123/camoucat-pro-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
 
 ### Other launcher fixes
 
@@ -341,14 +341,14 @@ with its commits; anything not listed is upstream's.
   (`webgl_host_limits`) or, for a GPU named on the host's OS, raises
   (CamouBrowser/camoucore#12).
   ([ee36d20](https://github.com/coffeegrind123/camoucore/commit/ee36d200a82566b19f28fe8dac832d4692c28417))
-- **Limits the build emulates count as honoured.** camoufox-free's build
+- **Limits the build emulates count as honoured.** camoucat-pro-free's build
   answers a multisample count above the host as the claimed device does, and
   lists `MAX_SAMPLES` under `webglEmulatedLimits` in its `capabilities.json`.
   The host reading carries that list, so a recorded device claiming more
   samples than the host has is no longer refused there; a build without it is
   checked as before.
   ([3a98f16](https://github.com/coffeegrind123/camoucore/commit/3a98f16e242a8fb0ac7eae2543171f09b011dd69))
-- **The build's own llvmpipe on a software host.** camoufox-free's Linux
+- **The build's own llvmpipe on a software host.** camoucat-pro-free's Linux
   x86_64 build bundles a llvmpipe with Windows-class limits (128 transform
   feedback components, a 32768 viewport, 8191-pixel points; stock llvmpipe
   takes 64, 16384 and 256). Where the host's own WebGL is llvmpipe, or where
@@ -363,16 +363,16 @@ with its commits; anything not listed is upstream's.
   [2d1f5f2](https://github.com/coffeegrind123/camoucore/commit/2d1f5f2a53d384fdcd340f38e7ecfd5220cc7d37))
 - **A Windows identity's glyphs are drawn as DirectWrite draws them.** On a
   Linux host, a Windows identity gets `fonts:raster` `"windows"`, which
-  camoufox-free (from cg.20,
-  [#91](https://github.com/coffeegrind123/camoufox-free/pull/91)) reads to
+  camoucat-pro-free (from cg.20,
+  [#91](https://github.com/coffeegrind123/camoucat-pro-free/pull/91)) reads to
   hint and rasterize canvas text with DirectWrite's TrueType rules instead of
   FreeType's; measured pixel for pixel against DirectWrite on 24 faces. A
   caller's value wins; other hosts and identities are unchanged.
   ([7b81ab5](https://github.com/coffeegrind123/camoucore/commit/7b81ab597e88ddfe75bbf5e39d1a110efbfedbf9))
-- **The host probe reads what a Windows identity gets.** camoufox-free
+- **The host probe reads what a Windows identity gets.** camoucat-pro-free
   exposes `WEBGL_provoking_vertex` under a Windows or macOS identity where the
-  host's GL backs it (camoufox-free
-  [#82](https://github.com/coffeegrind123/camoufox-free/pull/82)), and every
+  host's GL backs it (camoucat-pro-free
+  [#82](https://github.com/coffeegrind123/camoucat-pro-free/pull/82)), and every
   recorded Windows and macOS device lists it. The probe launched with no
   identity, so its reading never listed it and the draw refused those
   devices. It now claims Windows through `navigator.platform` alone, so no
@@ -380,7 +380,7 @@ with its commits; anything not listed is upstream's.
   ([b0a5a03](https://github.com/coffeegrind123/camoucore/commit/b0a5a03bdbd5db22c300d0734286d18cb7de0ff4))
 - **Ubuntu 24.04 identities claim Bitstream Charter and Courier 10 Pitch.**
   Ubuntu 24.04's desktop installs xfonts-scalable, so a 24.04 machine has
-  both families (daijro/camoufox#1148). camoufox-free's `font-bundle-cf1`
+  both families (daijro/camoufox#1148). camoucat-pro-free's `font-bundle-cf1`
   ships the eight Type 1 faces and both render on a 159 build; they join the
   `ubuntu2404` base only, since 26.04 no longer installs the package.
   ([e9f309f](https://github.com/coffeegrind123/camoucore/commit/e9f309ffe28a6cca373bd3294f5fb3422770af9d))
@@ -388,13 +388,13 @@ with its commits; anything not listed is upstream's.
 ### Build, releases and defaults
 
 - **No releases from this fork's workflow.** The release workflow is disabled
-  here and no `v*` tag is pushed; the camoufox-free wrapper pins this fork by
+  here and no `v*` tag is pushed; the camoucat-pro-free wrapper pins this fork by
   commit. CI (`tests.yml`) runs on every push to `main`.
-- **The fork's maintenance process.** `AGENTS.md` carries camoufox-free's fork
+- **The fork's maintenance process.** `AGENTS.md` carries camoucat-pro-free's fork
   and upstream review (upstream commits reviewed line by line before a sync,
   forks and closed upstream pull requests scanned, verdicts and a ledger) and
   its professionalism rules, `CONTRIBUTING.md` and the pull request template
-  follow, and `scripts/upstream_pr_drift.py` is camoufox-free's drift check
+  follow, and `scripts/upstream_pr_drift.py` is camoucat-pro-free's drift check
   pointed at this repository's upstream.
 - **The browsers' shared CI points at this fork.** `browser-ci/` fetches
   camoucore from coffeegrind123/camoucore, `.github/browser-fork-owners`
@@ -432,7 +432,7 @@ with its commits; anything not listed is upstream's.
   (`python3 scripts/upstream_pr_drift.py`).
 - [Professionalism](AGENTS.md#professionalism) sets when this list is rebuilt
   from evidence: after every upstream sync, whenever one of this fork's
-  upstream pull requests changes state, and before every camoufox-free
+  upstream pull requests changes state, and before every camoucat-pro-free
   release.
 - [CONTRIBUTING.md](CONTRIBUTING.md) has the pull request rules, and
   [AGENTS.md](AGENTS.md) the rules for changing anything here.
@@ -462,7 +462,7 @@ so the import package and CLI are named after the launcher
 A bug in a launch option, the identity a launcher draws, or the Python or npm
 API belongs here. A bug in what the browser itself reports, renders or leaks
 belongs in the browser's repository
-([camoufox-free](https://github.com/coffeegrind123/camoufox-free) for this
+([camoucat-pro-free](https://github.com/coffeegrind123/camoucat-pro-free) for this
 fork's Camoufox).
 
 ## Development

@@ -16,7 +16,7 @@ next sync, or keep ours and record it in README.md ("What this fork adds").
     python3 scripts/upstream_pr_drift.py --author <login> [--since YYYY-MM-DD]
 
 Needs remotes `up` (CamouBrowser/camoucore) and `origin` (this fork), and `gh`.
-The same check as camoufox-free's ci/upstream_pr_drift.py, against this
+The same check as camoucat-pro-free's ci/upstream_pr_drift.py, against this
 repository's upstream.
 """
 

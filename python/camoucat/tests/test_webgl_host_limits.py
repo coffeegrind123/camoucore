@@ -243,7 +243,7 @@ class TestProbe:
         assert len(launches) == 1
 
     def test_the_probe_launch_claims_windows(self, monkeypatch):
-        # So the reading shows the provoking vertex camoufox-free exposes to a
+        # So the reading shows the provoking vertex camoucat-pro-free exposes to a
         # Windows or macOS identity; no WebGL table, so no limit is clamped.
         launched = {}
 
@@ -280,7 +280,7 @@ class TestProbe:
 
 class TestEmulatedAboveHost:
     """A build that answers a limit above the host as the claimed device does
-    (camoufox-free's webgl-validate-emulated-limits.patch: multisampling) says
+    (camoucat-pro-free's webgl-validate-emulated-limits.patch: multisampling) says
     so in capabilities.json, and a claim above the host there is no refusal."""
 
     @staticmethod
@@ -337,7 +337,7 @@ class TestEmulatedAboveHost:
 
 
 def bundled(host):
-    """`host` as read on camoufox-free's bundled llvmpipe: a 32768 viewport,
+    """`host` as read on camoucat-pro-free's bundled llvmpipe: a 32768 viewport,
     8191-pixel points, 128 transform feedback components, and one extension
     the system driver lacks."""
     out = json.loads(json.dumps(host))

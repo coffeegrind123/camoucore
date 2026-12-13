@@ -415,7 +415,7 @@ describe("a build that emulates a limit above the host", () => {
 
 describe("the probe", () => {
 	it("launches claiming Windows", async () => {
-		// So the reading shows the provoking vertex camoufox-free exposes to a
+		// So the reading shows the provoking vertex camoucat-pro-free exposes to a
 		// Windows or macOS identity; no WebGL table, so no limit is clamped.
 		const launch = vi.spyOn(firefox, "launch").mockResolvedValue({
 			newPage: async () => ({
@@ -473,7 +473,7 @@ describe("the probe", () => {
 	});
 });
 
-/** `host` as read on camoufox-free's bundled llvmpipe: a 32768 viewport,
+/** `host` as read on camoucat-pro-free's bundled llvmpipe: a 32768 viewport,
  * 8191-pixel points, 128 transform feedback components, and one extension the
  * system driver lacks. */
 function bundled(host: HostWebGl): HostWebGl {

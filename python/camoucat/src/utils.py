@@ -14,7 +14,7 @@ from pprint import pprint
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, Union
 
 import numpy as np
-import orjson
+from camoucore.compact_json import dumps
 from camoucore.display import has_display, largest_display
 from camoucore.geolocation import ALLOW_GEOIP, geoip_allowed, get_geolocation
 from camoucore.ip import ExitGeo, Proxy, public_ip, valid_ipv4, valid_ipv6
@@ -56,6 +56,7 @@ from .product import PRODUCT
 from .pkgman import (
     INSTALL_DIR,
     LAUNCHER_CONSTANTS,
+    LOCAL_DATA,
     OS_NAME,
     Version,
     build_file,
@@ -67,7 +68,7 @@ from .pkgman import (
     selected_launch_path,
     warn_if_package_outdated,
 )
-from .gpudisplay import GPU_PREFS, GpuDisplay, select_gpu
+from .gpudisplay import GPU_PREFS, GpuDisplay, headless_render_node, select_gpu
 from platformdirs import user_cache_dir
 from ._warnings import WARNINGS_DATA, FallbackWarning, LeakWarning, _warn_from_caller
 from .host_rendering import (
@@ -86,7 +87,7 @@ from .host_rendering import (
 from .webgl import draw_within_host, firefox_gpus, sample_webgl_for_screen, webgl_for_gpu, with_host_limits
 
 
-# This fork's default where camoucore's differs (it drives camoufox-free
+# This fork's default where camoucore's differs (it drives camoucat-pro-free
 # only): the canvas is never covered with random readback, as in every cg
 # release of that browser. canvas_noise=None gives the automatic cover for
 # another OS or GPU.
@@ -152,7 +153,7 @@ def apply_low_bandwidth(
     return block_images
 
 
-# The cursor path generators the camoufox-free browser's Juggler has
+# The cursor path generators the camoucat-pro-free browser's Juggler has
 # (browser/additions/juggler/input/CursorTrajectory.js there).
 HUMANIZE_ENGINES = ('cursory', 'mousecrack')
 
@@ -217,6 +218,9 @@ WINDOWS_HW_CODECS: List[str] = LAUNCHER_CONSTANTS['windowsHwCodecs']
 # Windows-only machinery (DirectComposition, ClearType, WMF) does nothing in a
 # Linux build and is left out.
 WINDOWS_BEHAVIOUR_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['windowsBehaviourPrefs']
+
+# The look-and-feel prefs a headless Linux identity reads (launch_options).
+HEADLESS_DESKTOP: Dict[str, Any] = json.loads((LOCAL_DATA / 'headless-desktop.json').read_bytes())
 
 
 def _physical_scale(config: Dict[str, Any], prefs: Optional[Dict[str, Any]] = None) -> float:
@@ -293,7 +297,7 @@ def _stock_font_prefs(target_os: str, build_os: str) -> Dict[str, Any]:
     browser/scripts/gen-font-prefs.py): the target's values where they differ,
     and an empty list for name-lists only the build's platform sets."""
     with open(os.path.join(os.path.dirname(__file__), 'font-prefs.json'), 'rb') as f:
-        table = orjson.loads(f.read())
+        table = json.loads(f.read())
     target = table[OS_NAMES[target_os]]
     build = table[OS_NAMES[build_os]]
     prefs = {k: v for k, v in target.items() if build.get(k) != v}
@@ -478,8 +482,8 @@ def get_env_vars(
     """
     env_vars: Dict[str, Union[str, float, bool]] = {}
     try:
-        config_str = orjson.dumps(config_map).decode('utf-8')
-    except orjson.JSONEncodeError as e:
+        config_str = dumps(config_map)
+    except (TypeError, ValueError) as e:
         raise InvalidPropertyType(f"The config cannot be serialized to JSON: {e}") from e
 
     # Split the config into chunks
@@ -521,7 +525,7 @@ def _load_properties(path: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
     """
     prop_file = build_file(path, "properties.json") if path else get_path("properties.json")
     with open(prop_file, "rb") as f:
-        prop_dict = orjson.loads(f.read())
+        prop_dict = json.loads(f.read())
 
     return {prop['property']: prop for prop in prop_dict}
 
@@ -608,7 +612,7 @@ def apply_launch_rules(
     if not os.path.exists(launch_file):
         return
     with open(launch_file, "rb") as f:
-        rules = orjson.loads(f.read())['rules']
+        rules = json.loads(f.read())['rules']
 
     host_os = _host_os_key()
 
@@ -793,7 +797,7 @@ def update_fonts(config: Dict[str, Any], target_os: str) -> None:
     Updates the fonts for the target OS.
     """
     with open(os.path.join(os.path.dirname(__file__), "fonts.json"), "rb") as f:
-        fonts = orjson.loads(f.read())[target_os]
+        fonts = json.loads(f.read())[target_os]
 
     # Merge with existing fonts
     if 'fonts' in config:
@@ -843,15 +847,52 @@ def launch_cpu_arch(from_options: Dict[str, Any]) -> Optional[str]:
 def arm_emulation_fast(path: Optional[Path] = None) -> bool:
     """True when the build says its ARM64 emulation runs near native speed:
     "armEmulation": "fast" in the capabilities.json it ships. A build without
-    the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+    the file (upstream's, camoucat-pro-free's before the speed-up) runs it 6-87x
     slower than native on canvas blends."""
     cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
     try:
         with open(cap_file, 'rb') as f:
-            capabilities = orjson.loads(f.read())
+            capabilities = json.loads(f.read())
     except FileNotFoundError:
         return False
     return isinstance(capabilities, dict) and capabilities.get('armEmulation') == 'fast'
+
+
+def headless_render_node_supported(path: Optional[Path] = None) -> bool:
+    """True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
+    true in the capabilities.json it ships. No public build does (upstream's
+    paid one does), and for one that does not the variable changes nothing, so
+    a display-less headless launch is not handed a GPU it would not draw on,
+    nor refused for one it could not pick (AmbiguousGpuSelection)."""
+    try:
+        if path is None:
+            from .pkgman import camoucat_path
+
+            path = Path(camoucat_path(download_if_missing=False)) / 'capabilities.json'
+            cap_file = path
+        else:
+            cap_file = build_file(path, 'capabilities.json')
+        with open(cap_file, 'rb') as f:
+            capabilities = json.loads(f.read())
+    except Exception:
+        return False
+    return isinstance(capabilities, dict) and capabilities.get('headlessRenderNode') is True
+
+
+def _launch_build(kwargs: Dict[str, Any], env: Mapping[str, str]) -> Optional[Path]:
+    """The executable a launch with these options runs, as far as it is known
+    before launch_options() resolves it, without downloading: executable_path,
+    the build browser= selects, or CAMOUCAT_EXECUTABLE_PATH. None: the
+    installed build."""
+    if kwargs.get('executable_path'):
+        return Path(kwargs['executable_path'])
+    if kwargs.get('browser'):
+        try:
+            return Path(selected_launch_path(kwargs['browser']))
+        except Exception:
+            return None
+    named = (PRODUCT.getenv('EXECUTABLE_PATH') or '').strip()
+    return Path(named) if named else None
 
 
 def _os_names(os: Optional[ListOrString]) -> List[str]:
@@ -880,15 +921,15 @@ def bundled_software_gl(path: Optional[Path] = None) -> Optional[Tuple[str, str]
     "softwareGl" in the capabilities.json it ships; None when it names none,
     names a path outside the build, or the library is not there.
 
-    camoufox-free bundles a llvmpipe whose transform feedback takes 128
+    camoucat-pro-free bundles a llvmpipe whose transform feedback takes 128
     components; stock llvmpipe takes 64, and recorded Windows devices capture
     120 (Linux ones up to 128), so on a host rendering in software a program
     those devices link failed to link."""
     cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
     try:
         with open(cap_file, 'rb') as f:
-            capabilities = orjson.loads(f.read())
-    except (FileNotFoundError, NotADirectoryError, orjson.JSONDecodeError):
+            capabilities = json.loads(f.read())
+    except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError):
         return None
     spec = capabilities.get('softwareGl') if isinstance(capabilities, dict) else None
     if not isinstance(spec, dict) or not all(isinstance(spec.get(k), str) for k in ('lib', 'dri')):
@@ -1216,8 +1257,8 @@ def launch_cores(from_options: Dict[str, Any]) -> Optional[int]:
     """
     blob = _camou_config_blob(from_options)
     try:
-        config = orjson.loads(blob) if blob else {}
-    except orjson.JSONDecodeError:
+        config = json.loads(blob) if blob else {}
+    except json.JSONDecodeError:
         return None
     cores = config.get('navigator.hardwareConcurrency') if isinstance(config, dict) else None
     return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
@@ -1227,7 +1268,7 @@ def launch_os(from_options: Dict[str, Any]) -> str:
     """The OS ('macos', 'windows' or 'linux') of the identity these launch
     options claim, the host's when they claim no user agent."""
     blob = _camou_config_blob(from_options)
-    return OS_NAMES[get_target_os(orjson.loads(blob) if blob else {})]
+    return OS_NAMES[get_target_os(json.loads(blob) if blob else {})]
 
 
 def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
@@ -1241,8 +1282,8 @@ def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
     if not blob or not supported():
         return None
     try:
-        value = orjson.loads(blob).get('navigator.hardwareConcurrency')
-    except (orjson.JSONDecodeError, AttributeError):
+        value = json.loads(blob).get('navigator.hardwareConcurrency')
+    except (ValueError, AttributeError):
         return None
     cores = host_cores()
     if isinstance(value, int) and cores and 1 <= value < len(cores):
@@ -1900,23 +1941,52 @@ def new_context_options(
     return opts
 
 
+# The render node a display-less headless launch draws with (headless_render_node);
+# the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
+HEADLESS_RENDER_NODE_ENV = 'CAMOU_HEADLESS_RENDER_NODE'
+
+
 def start_virtual_display(
     headless: Any, debug: Optional[bool], kwargs: Dict[str, Any]
 ) -> Tuple[Optional[VirtualDisplay], Any]:
-    """Start the display headless='virtual' or 'virtual-gpu' asks for.
+    """Start the display headless='virtual' or 'virtual-gpu' asks for, or pick
+    the GPU a display-less headless=True launch on Linux draws with.
 
     Pops the display's own options from `kwargs` and points the launch at the
     display. Returns the display, or None, and the headless value to launch with.
     """
     gpu = kwargs.pop('gpu', None)
     require_gpu = kwargs.pop('require_gpu', None)
+    env = environ if kwargs.get('env') is None else kwargs['env']
+    if headless is True and _host_os_key() == 'lin' and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY')):
+        # A desktop draws with its GPU, so a headless browser does too: the card
+        # gpu= names, else the host's only or boot GPU (headless_render_node).
+        # With a display, headless Firefox uses that display's GL instead.
+        if require_gpu is not None:
+            raise ValueError("require_gpu applies to headless='virtual-gpu' only")
+        if not headless_render_node_supported(_launch_build(kwargs, env)):
+            # This fork: the build draws in software whatever is picked.
+            if gpu is not None and gpu != 'software':
+                raise ValueError(
+                    f"gpu={gpu!r}: this build does not read {HEADLESS_RENDER_NODE_ENV} "
+                    "(no \"headlessRenderNode\": true in its capabilities.json), so a "
+                    "display-less headless launch draws in software; use headless='virtual-gpu'"
+                )
+            return None, headless
+        node = headless_render_node(gpu)
+        if node:
+            kwargs['env'] = {**env, HEADLESS_RENDER_NODE_ENV: node}
+        return None, headless
     if headless == 'virtual-gpu':
         display: VirtualDisplay = GpuDisplay(
             select_gpu(gpu), debug=bool(debug), require_gpu=require_gpu is not False
         )
         kwargs['firefox_user_prefs'] = {**GPU_PREFS, **(kwargs.get('firefox_user_prefs') or {})}
     elif gpu is not None or require_gpu is not None:
-        raise ValueError("gpu and require_gpu apply to headless='virtual-gpu' only")
+        raise ValueError(
+            "gpu applies to headless='virtual-gpu' and a display-less headless=True on Linux; "
+            "require_gpu to headless='virtual-gpu' only"
+        )
     elif headless == 'virtual':
         # A passthrough browser reports the display's own size, so its display is a
         # common monitor rather than the 1x1 root an injected screen hides.
@@ -2319,6 +2389,18 @@ def launch_options(
     # mappings supplied by callers. In particular, DISPLAY must not outlive the
     # virtual display that owns it.
     env = dict(environ) if env is None else dict(env)
+    # A display-less headless launch on Linux draws on a GPU, as a desktop does:
+    # the one gpu= named (start_virtual_display set it), else CAMOUCAT_GPU's or
+    # the host's only or boot GPU. Here and not only in NewBrowser, so a caller
+    # that launches with these options itself (Playwright's launch(), a Pro
+    # lease) gets the same GPU.
+    if (headless is True and _host_os_key() == 'lin' and HEADLESS_RENDER_NODE_ENV not in env
+            and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))
+            and headless_render_node_supported(_launch_build(
+                {'executable_path': executable_path, 'browser': browser}, env))):
+        node = headless_render_node(None)
+        if node:
+            env[HEADLESS_RENDER_NODE_ENV] = node
     # CAMOUCAT_EXECUTABLE_PATH points every launch at a specific build without
     # threading the path through each call site; the CI runners set it for the
     # browser/tests/playwright/patches guards, which construct AsyncCamoucat directly.
@@ -2697,6 +2779,14 @@ def launch_options(
     # overrides it.
     if target_os != _host_os_key():
         firefox_user_prefs.setdefault('ui.systemUsesDarkTheme', 0)
+    # Headless Firefox on Linux has no GTK: its look-and-feel is a table of
+    # stand-ins (system colors, system fonts, drag threshold, scrollbar
+    # behaviour) a page reads. A ui.* pref comes before that table, so headless
+    # reads what stock reads on the desktop a Linux identity claims
+    # (headless-desktop.json). Headed, GTK gives the desktop's own values.
+    if headless is True and target_os == 'lin' and _host_os_key() == 'lin':
+        for pref, value in HEADLESS_DESKTOP['lin']['prefs'].items():
+            firefox_user_prefs.setdefault(pref, value)
 
     # Stock doubles a wheel's lines on Windows and Linux and never on macOS, and
     # a page reads the result in deltaY (docs/input-dispatch.md).
@@ -2905,10 +2995,7 @@ def launch_options(
         geolocation = get_geolocation(geoip, geoip_db=geoip_db)
         geo_config = geolocation.as_config()
         for key, value in geo_config.items():
-            if key in ('timezone', 'locale:language', 'locale:region', 'locale:script'):
-                config.setdefault(key, value)
-            else:
-                config[key] = value
+            config.setdefault(key, value)
 
         # Without a proxy, a site that has an IPv6 address sees this host's,
         # not the IPv4 address the identity was drawn from. Keep IPv6 only when
@@ -3228,7 +3315,7 @@ def launch_options(
     )
     # A passed-through adapter reports the limits of the host's wgpu backend,
     # not of D3D12 on the Windows Firefox the identity claims (set_webgpu sets
-    # the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+    # the rest of the claimed OS's WebGPU surface). Only the camoucat-pro-free
     # browser reads webGpu:limits (webgpu-limits-spoofing.patch).
     if gpu_passthrough and target_os == 'win' and _host_os_key() != 'win' and firefox_user_prefs['dom.webgpu.enabled']:
         config.setdefault('webGpu:limits', dict(WINDOWS_WEBGPU_LIMITS))

@@ -90,7 +90,12 @@ import {
 	voicePoolSpeechd,
 	WINDOWS_11_MARKER_FONTS,
 } from "./fingerprints.js";
-import { GPU_PREFS, GpuDisplay, selectGpu } from "./gpudisplay.js";
+import {
+	GPU_PREFS,
+	GpuDisplay,
+	headlessRenderNode,
+	selectGpu,
+} from "./gpudisplay.js";
 import {
 	addCanvasPlaceholder,
 	type Gpu,
@@ -118,6 +123,7 @@ import {
 	validatedProxy,
 } from "./ip.js";
 import {
+	HEADLESS_DESKTOP,
 	INSTALL_DIR,
 	LAUNCHER_CONSTANTS,
 	loadDataFile,
@@ -225,7 +231,7 @@ const OS_NAMES = { win: "windows", mac: "macos", lin: "linux" } as const;
 export type OsName = (typeof OS_NAMES)[TargetOS];
 
 // Camoucat preferences to cache previous pages and requests
-/** The cursor path generators the camoufox-free browser's Juggler has
+/** The cursor path generators the camoucat-pro-free browser's Juggler has
  * (browser/additions/juggler/input/CursorTrajectory.js there). */
 export const HUMANIZE_ENGINES = ["cursory", "mousecrack"] as const;
 
@@ -517,6 +523,9 @@ export const utilsDeps = {
 	hostGpu,
 	hostWebgl,
 	selectGpu,
+	headlessRenderNode,
+	headlessRenderNodeSupported: (path?: string | null) =>
+		headlessRenderNodeSupported(path),
 	// The WebGL draws read fpgen's model, fetched on first use like Python's.
 	firefoxGpus: async (targetOs: string) => {
 		await ensureModel();
@@ -1199,7 +1208,7 @@ export function cpuIdentityPref(config: Record<string, any>): number {
 /**
  * True when the build says its ARM64 emulation runs near native speed:
  * "armEmulation": "fast" in the capabilities.json it ships. A build without
- * the file (upstream's, camoufox-free's before the speed-up) runs it 6-87x
+ * the file (upstream's, camoucat-pro-free's before the speed-up) runs it 6-87x
  * slower than native on canvas blends.
  */
 export function armEmulationFast(executablePath?: string | null): boolean {
@@ -1220,6 +1229,53 @@ export function armEmulationFast(executablePath?: string | null): boolean {
 		!Array.isArray(capabilities) &&
 		capabilities.armEmulation === "fast"
 	);
+}
+
+/**
+ * True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
+ * true in the capabilities.json it ships (utils.py headless_render_node_supported).
+ * No public build does, and for one that does not the variable changes nothing,
+ * so a display-less headless launch is not handed a GPU it would not draw on,
+ * nor refused for one it could not pick (AmbiguousGpuSelection).
+ */
+export function headlessRenderNodeSupported(
+	executablePath?: string | null,
+): boolean {
+	try {
+		const capFile = executablePath
+			? buildFile(executablePath, "capabilities.json")
+			: utilsDeps.getPath("capabilities.json");
+		const capabilities = JSON.parse(fs.readFileSync(capFile, "utf-8"));
+		return (
+			capabilities !== null &&
+			typeof capabilities === "object" &&
+			capabilities.headlessRenderNode === true
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The executable a launch with these options runs, as far as it is known
+ * before launchOptions() resolves it, without downloading (utils.py
+ * _launch_build): executable_path, the build browser selects, or
+ * CAMOUCAT_EXECUTABLE_PATH. null: the installed build.
+ */
+function launchBuild(options: {
+	executable_path?: string | null;
+	browser?: string | null;
+}): string | null {
+	if (options.executable_path) return String(options.executable_path);
+	if (options.browser) {
+		try {
+			return utilsDeps.selectedLaunchPath(options.browser);
+		} catch {
+			return null;
+		}
+	}
+	const named = (PRODUCT.getenv("EXECUTABLE_PATH") ?? "").trim();
+	return named || null;
 }
 
 /** The OS names an `os` launch option may draw: all of them when it names none. */
@@ -1243,7 +1299,7 @@ function namedCpuArch(cpu: unknown, targetOs: string): string | null {
  * "softwareGl" in the capabilities.json it ships; null when it names none,
  * names a path outside the build, or the library is not there.
  *
- * camoufox-free bundles a llvmpipe whose transform feedback takes 128
+ * camoucat-pro-free bundles a llvmpipe whose transform feedback takes 128
  * components; stock llvmpipe takes 64, and recorded Windows devices capture
  * 120 (Linux ones up to 128), so on a host rendering in software a program
  * those devices link failed to link.
@@ -2551,6 +2607,12 @@ export function attachNoViewportDefault<T>(target: T): T {
  * the display. Returns the display, or null, and the headless value to launch
  * with.
  */
+/**
+ * The render node a display-less headless launch draws with (headlessRenderNode);
+ * the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
+ */
+export const HEADLESS_RENDER_NODE_ENV = "CAMOU_HEADLESS_RENDER_NODE";
+
 export async function startVirtualDisplay(
 	headless: Headless | undefined,
 	debug: boolean | undefined,
@@ -2559,6 +2621,39 @@ export async function startVirtualDisplay(
 	const { gpu, require_gpu } = options;
 	delete options.gpu;
 	delete options.require_gpu;
+	const env = options.env ?? process.env;
+	if (
+		headless === true &&
+		utilsDeps.hostOsKey() === "lin" &&
+		!(env.DISPLAY || env.WAYLAND_DISPLAY)
+	) {
+		// A desktop draws with its GPU, so a headless browser does too: the card
+		// gpu names, else the host's only or boot GPU (headlessRenderNode). With a
+		// display, headless Firefox uses that display's GL instead.
+		if (require_gpu !== undefined) {
+			throw new ValueError(
+				"require_gpu applies to headless='virtual-gpu' only",
+			);
+		}
+		if (
+			!utilsDeps.headlessRenderNodeSupported(
+				launchBuild(options as { executable_path?: string; browser?: string }),
+			)
+		) {
+			// This fork: the build draws in software whatever is picked.
+			if (gpu != null && gpu !== "software") {
+				throw new ValueError(
+					`gpu=${JSON.stringify(gpu)}: this build does not read ${HEADLESS_RENDER_NODE_ENV} ` +
+						'(no "headlessRenderNode": true in its capabilities.json), so a ' +
+						"display-less headless launch draws in software; use headless='virtual-gpu'",
+				);
+			}
+			return [null, headless];
+		}
+		const node = utilsDeps.headlessRenderNode(gpu);
+		if (node) options.env = { ...env, [HEADLESS_RENDER_NODE_ENV]: node };
+		return [null, headless];
+	}
 	let display: VirtualDisplay;
 	if (headless === "virtual-gpu") {
 		display = new GpuDisplay(
@@ -2572,7 +2667,8 @@ export async function startVirtualDisplay(
 		};
 	} else if (gpu !== undefined || require_gpu !== undefined) {
 		throw new ValueError(
-			"gpu and require_gpu apply to headless='virtual-gpu' only",
+			"gpu applies to headless='virtual-gpu' and a display-less headless=true on Linux; " +
+				"require_gpu to headless='virtual-gpu' only",
 		);
 	} else if (headless === "virtual") {
 		display = new VirtualDisplay(PRODUCT, debug ?? false);
@@ -2858,6 +2954,23 @@ async function buildLaunchOptions({
 	// mappings supplied by callers. In particular, DISPLAY must not outlive the
 	// virtual display that owns it.
 	env = env == null ? ({ ...process.env } as EnvVars) : { ...env };
+	// A display-less headless launch on Linux draws on a GPU, as a desktop does:
+	// the one gpu named (startVirtualDisplay set it), else CAMOUCAT_GPU's or the
+	// host's only or boot GPU. Here and not only in NewBrowser, so a caller that
+	// launches with these options itself (Playwright's launch(), a Pro lease)
+	// gets the same GPU.
+	if (
+		headless === true &&
+		utilsDeps.hostOsKey() === "lin" &&
+		env[HEADLESS_RENDER_NODE_ENV] == null &&
+		!(env.DISPLAY || env.WAYLAND_DISPLAY) &&
+		utilsDeps.headlessRenderNodeSupported(
+			launchBuild({ executable_path, browser }),
+		)
+	) {
+		const node = utilsDeps.headlessRenderNode(undefined);
+		if (node) env[HEADLESS_RENDER_NODE_ENV] = node;
+	}
 	// CAMOUCAT_EXECUTABLE_PATH points every launch at a specific build without
 	// threading the path through each call site; the CI runners set it.
 	const envExecutable = (PRODUCT.getenv("EXECUTABLE_PATH") ?? "").trim();
@@ -3320,6 +3433,20 @@ async function buildLaunchOptions({
 		setInto(firefox_user_prefs, "ui.systemUsesDarkTheme", 0);
 	}
 
+	// Headless Firefox on Linux has no GTK: its look-and-feel is a table of
+	// stand-ins a page reads. A ui.* pref comes before that table, so headless
+	// reads what stock reads on the desktop a Linux identity claims
+	// (headless-desktop.json). Headed, GTK gives the desktop's own values.
+	if (
+		headless === true &&
+		targetOs === "lin" &&
+		utilsDeps.hostOsKey() === "lin"
+	) {
+		for (const [pref, value] of Object.entries(HEADLESS_DESKTOP.lin.prefs)) {
+			setInto(firefox_user_prefs, pref, value);
+		}
+	}
+
 	// Stock doubles a wheel's lines on Windows and Linux and never on macOS, and
 	// a page reads the result in deltaY (docs/input-dispatch.md).
 	setInto(
@@ -3495,18 +3622,7 @@ async function buildLaunchOptions({
 		const geolocation = await utilsDeps.getGeolocation(geoipIp, geoip_db);
 		const geoConfig = geolocation.asConfig();
 		for (const [key, value] of Object.entries(geoConfig)) {
-			if (
-				[
-					"timezone",
-					"locale:language",
-					"locale:region",
-					"locale:script",
-				].includes(key)
-			) {
-				setInto(config, key, value);
-			} else {
-				config[key] = value;
-			}
+			setInto(config, key, value);
 		}
 
 		// Without a proxy, a site that has an IPv6 address sees this host's,
@@ -3967,7 +4083,7 @@ async function buildLaunchOptions({
 	);
 	// A passed-through adapter reports the limits of the host's wgpu backend,
 	// not of D3D12 on the Windows Firefox the identity claims (setWebgpu sets
-	// the rest of the claimed OS's WebGPU surface). Only the camoufox-free
+	// the rest of the claimed OS's WebGPU surface). Only the camoucat-pro-free
 	// browser reads webGpu:limits (webgpu-limits-spoofing.patch).
 	if (
 		gpu_passthrough &&
