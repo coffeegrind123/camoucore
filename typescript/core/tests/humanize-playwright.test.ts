@@ -181,7 +181,9 @@ describe("myuri", () => {
 					"for (let win = e.ownerDocument.defaultView; win && win !== window && win.frameElement; win = win.parent) {}",
 				),
 			),
-		).toContain("win !== window && (!win.document || win.document !== document)");
+		).toContain(
+			"win !== window && (!win.document || win.document !== document)",
+		);
 		expect(
 			String(
 				adaptPageFn("const framed = node.ownerDocument.defaultView !== window;"),
