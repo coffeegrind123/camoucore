@@ -5,7 +5,7 @@ import asyncio
 import re
 from unittest import mock
 
-import orjson
+from camoucore.compact_json import dumps
 import pytest
 
 from camoucore.camoucat.async_api import AsyncNewContext
@@ -15,7 +15,7 @@ from camoucore.camoucat.utils import launch_cores
 
 
 def _options(config):
-    return {"env": {"CAMOU_CONFIG_1": orjson.dumps(config).decode()}}
+    return {"env": {"CAMOU_CONFIG_1": dumps(config)}}
 
 
 def test_launch_cores_reads_the_launch_config():

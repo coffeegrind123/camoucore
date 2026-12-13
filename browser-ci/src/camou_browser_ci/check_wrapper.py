@@ -27,11 +27,14 @@ the installed one):
   * --camoucore-commit SHA: a ci/driver-ref install, of camoucore at SHA; the
     wrapper must pin that commit, and the npm wrapper's camoucore version must
     be the one installed (otherwise npm would fetch the registry's camoucore);
-  * a launcher's old name (camoufox, now camoucat): in upstream its wrapper
-    depends on the new name's and ships no pin. This fork publishes to no
-    registry, so its `camoufox` wrapper stays whole: it pins camoucore and
-    ships the browser pin itself. Either way, nothing warns of the rename
-    (this fork's camoucore.camoufox is silent);
+  * a launcher's old name (camoufox, now camoucat): its wrapper depends on the
+    new name's alone and ships no pin (the new name's wrapper does). Upstream
+    writes `camoucat>=X.Y.Z`; this fork publishes to no registry, so its may
+    instead name the new name's wrapper by git URL from this fork's browser
+    repository (a bare name would let pip fetch the registry's, which is
+    upstream's), or by `==`. A standalone old-name wrapper, one that pins
+    camoucore and ships the browser pin itself, is also accepted. Nothing
+    warns of the rename (this fork's camoucore.camoufox is silent);
   * --npm-dir DIR: in a project with the npm wrapper and camoucore installed,
     `<launcher>` exports exactly camoucore/<launcher>, the wrapper's pin wins,
     and `<launcher> --help` runs (this fork ships no MCP server);
@@ -164,9 +167,9 @@ def check_python(pin_tag: Optional[str], exact: bool, scratch: Path,
     requires = metadata.requires(LAUNCHER) or []
     pinner = LAUNCHER
     if renamed and not standalone:
-        want = f"{current}=={metadata.version(LAUNCHER)}"
-        if dependencies(requires) != [want]:
-            problems.append(f"{LAUNCHER} depends on {requires}; an old name's wrapper depends on {want} alone")
+        if not old_name_dependency(dependencies(requires), current):
+            problems.append(f"{LAUNCHER} depends on {requires}; an old name's wrapper depends on {current} alone "
+                            f"({current}>=X.Y.Z, =={metadata.version(LAUNCHER)} or this fork's git URL)")
         requires = metadata.requires(current) or []
         pinner = current
     pinned = [r for r in requires if re.match(r"camoucore\s*\(?==", r) or GIT_PIN.match(r)]
@@ -222,6 +225,27 @@ def dependencies(requires: List[str]) -> List[str]:
     return [re.sub(r"[\s()]", "", r) for r in requires if not re.search(r";\s*extra\s*==", r)]
 
 
+# The new name's wrapper by git URL, from this fork's browser repository under
+# either of its names (it was camoufox-free).
+FORK_WRAPPER = r"git\+https://github\.com/coffeegrind123/(?:camoucat-pro-free|camoufox-free)(?:\.git)?(?:@[0-9a-f]{7,40})?"
+
+
+def old_name_dependency(requires: List[str], name: str) -> bool:
+    """Whether `requires` is the new name's wrapper alone: from one release on
+    (upstream's form), at one release, or this fork's by git URL."""
+    if any_later_release(requires, name):
+        return True
+    return len(requires) == 1 and (
+        re.fullmatch(rf"{re.escape(name)}\s*\(?==\s*\d[\w.-]*\)?", requires[0]) is not None
+        or re.fullmatch(rf"{re.escape(name)}\s*@\s*{FORK_WRAPPER}", requires[0]) is not None
+    )
+
+
+def any_later_release(requires: List[str], name: str) -> bool:
+    """Whether `requires` is `name` from one release on, and nothing else."""
+    return len(requires) == 1 and re.fullmatch(rf"{re.escape(name)}>=\d[\w.-]*", requires[0]) is not None
+
+
 def same_pin(read: Path, expected: Path) -> bool:
     """Whether the pin file at `read` holds the pin at `expected` (both exist)."""
     try:
@@ -260,13 +284,12 @@ const read = loadPin();
 if (pin.tag && read?.tag !== pin.tag) problems.push(`the launcher reads pin ${read?.tag}, the wrapper ships ${pin.tag}`);
 if (pinTag && pin.tag !== pinTag) problems.push(`the wrapper pins ${pin.tag}, expected ${pinTag}`);
 const ours = renamed ? require(`${name}/package.json`) : own;
-if (renamed && JSON.stringify(own.dependencies) !== JSON.stringify({ [name]: own.version }))
-  problems.push(`${launcher} depends on ${JSON.stringify(own.dependencies)}; an old name's wrapper depends on ${name}@${own.version} alone`);
 if (renamed && own.exports?.[`./${launcher}_pin/browser-pin.json`]) problems.push(`${launcher} ships a pin; an old name's wrapper does not`);
 if (ours.dependencies?.camoucore !== core.version) problems.push(`camoucore ${core.version} is installed; the wrapper pins ${ours.dependencies?.camoucore}`);
 if (ours.peerDependencies?.["playwright-core"] !== core.peerDependencies?.["playwright-core"])
   problems.push(`playwright-core peer ${ours.peerDependencies?.["playwright-core"]} != camoucore's ${core.peerDependencies?.["playwright-core"]}`);
-console.log(JSON.stringify({ problems, wrapper: own.version, camoucore: core.version, exports: a.length, pin: pin.tag ?? null, renamed }));
+console.log(JSON.stringify({ problems, wrapper: own.version, camoucore: core.version, exports: a.length, pin: pin.tag ?? null, renamed, name,
+  requires: Object.entries(own.dependencies ?? {}).map(([k, v]) => k + v) }));
 """
 
 
@@ -284,6 +307,9 @@ def check_npm(npm_dir: Path, pin_tag: Optional[str], exact: bool, commit: Option
         if not exact and commit is None and p.startswith("camoucore ") and "the wrapper pins" in p:
             continue
         problems.append(f"npm: {p}")
+    if report["renamed"] and not any_later_release(report["requires"], report["name"]):
+        problems.append(f"npm: {LAUNCHER} depends on {report['requires']}; "
+                        f"an old name's wrapper depends on {report['name']}>=X.Y.Z alone")
     bin_ = npm_dir / "node_modules" / ".bin" / LAUNCHER
     helped = subprocess.run([str(bin_), "--help"], cwd=npm_dir, capture_output=True, text=True)
     if helped.returncode != 0 or "fetch" not in helped.stdout:

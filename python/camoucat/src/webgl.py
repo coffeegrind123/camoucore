@@ -11,13 +11,14 @@ webgl2), so a seeded identity always presents the same device.
 """
 
 from enum import Enum
+import json
 from functools import lru_cache
 from random import Random
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
-import orjson
 
 from ._warnings import WARNINGS_DATA, LeakWarning
+from camoucore.compact_json import dumps
 from .coherence import gpu_fits_cpu, gpu_fits_machine, gpu_fits_os
 from .fingerprints import _FPGEN_OS, _generator, gpu_screen_is_plausible, is_software_renderer
 from .host_rendering import gpu_family
@@ -295,7 +296,7 @@ def _pin(node: str, value: Any) -> Tuple[str, str]:
     applies ("Mesa" and "AMD" Radeon HD 3200 would come back mixed). Pinning
     the value's own lookup index is exact.
     """
-    return node, _lookup_index(node)[orjson.dumps(value).decode()]
+    return node, _lookup_index(node)[dumps(value)]
 
 
 @lru_cache(maxsize=None)
@@ -387,7 +388,7 @@ def to_config(webgl: Dict[str, Any], webgl2: Any, target_os: str) -> Dict[str, A
         if _MAX_UNIFORM_BLOCK_SIZE in parameters:
             parameters[_MAX_UNIFORM_BLOCK_SIZE] = min(parameters[_MAX_UNIFORM_BLOCK_SIZE], _MAX_UNIFORM_BLOCK_SIZE_CAP)
     # The values are fpgen's cached objects; the caller gets its own copy.
-    return orjson.loads(orjson.dumps(config))
+    return json.loads(dumps(config))
 
 
 def recorded_devices(target_os: str, vendor: str, renderer: str) -> List[Dict[str, Any]]:
@@ -410,7 +411,7 @@ def _fitting(results: Tuple[Any, ...], fit: Sequence[float]) -> Tuple[Tuple[Any,
 @lru_cache(maxsize=None)
 def _devices(target_os: str, gpu_json: str) -> Tuple[Tuple[Any, Tuple[Tuple[Any, Dict[str, Any]], ...]], ...]:
     """Every (webgl result, ((webgl2 result, config), ...)) fpgen recorded behind this GPU."""
-    gpu = orjson.loads(gpu_json)
+    gpu = json.loads(gpu_json)
     gpu_pin = _pin('gpu', gpu)
     return tuple(
         (
@@ -426,7 +427,7 @@ def _devices(target_os: str, gpu_json: str) -> Tuple[Tuple[Any, Tuple[Tuple[Any,
 
 def _gpu_key(gpu: Mapping[str, str]) -> str:
     # As given: fpgen's lookup index is keyed by the value's JSON, key order included.
-    return orjson.dumps(dict(gpu)).decode()
+    return dumps(dict(gpu))
 
 
 def _share(webgl2s: Sequence[Tuple[Any, Any]], fits: Sequence[float]) -> float:
@@ -495,7 +496,7 @@ def _webgl_config(
     webgl2 = rng.choices(webgl2s, weights=weights2)[0]
     config = next(config for w2, config in pairs[1] if w2 is webgl2)
     # The values are cached; the caller gets its own copy.
-    return orjson.loads(orjson.dumps(config))
+    return json.loads(dumps(config))
 
 
 def webgl_for_gpu(

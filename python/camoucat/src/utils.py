@@ -14,7 +14,7 @@ from pprint import pprint
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, Union
 
 import numpy as np
-import orjson
+from camoucore.compact_json import dumps
 from camoucore.display import has_display, largest_display
 from camoucore.geolocation import ALLOW_GEOIP, geoip_allowed, get_geolocation
 from camoucore.ip import ExitGeo, Proxy, public_ip, valid_ipv4, valid_ipv6
@@ -56,6 +56,7 @@ from .product import PRODUCT
 from .pkgman import (
     INSTALL_DIR,
     LAUNCHER_CONSTANTS,
+    LOCAL_DATA,
     OS_NAME,
     Version,
     build_file,
@@ -67,7 +68,7 @@ from .pkgman import (
     selected_launch_path,
     warn_if_package_outdated,
 )
-from .gpudisplay import GPU_PREFS, GpuDisplay, select_gpu
+from .gpudisplay import GPU_PREFS, GpuDisplay, headless_render_node, select_gpu
 from platformdirs import user_cache_dir
 from ._warnings import WARNINGS_DATA, FallbackWarning, LeakWarning, _warn_from_caller
 from .host_rendering import (
@@ -218,6 +219,9 @@ WINDOWS_HW_CODECS: List[str] = LAUNCHER_CONSTANTS['windowsHwCodecs']
 # Linux build and is left out.
 WINDOWS_BEHAVIOUR_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['windowsBehaviourPrefs']
 
+# The look-and-feel prefs a headless Linux identity reads (launch_options).
+HEADLESS_DESKTOP: Dict[str, Any] = json.loads((LOCAL_DATA / 'headless-desktop.json').read_bytes())
+
 
 def _physical_scale(config: Dict[str, Any], prefs: Optional[Dict[str, Any]] = None) -> float:
     """Monitor pixels per CSS pixel of the window at the scale it renders at.
@@ -293,7 +297,7 @@ def _stock_font_prefs(target_os: str, build_os: str) -> Dict[str, Any]:
     browser/scripts/gen-font-prefs.py): the target's values where they differ,
     and an empty list for name-lists only the build's platform sets."""
     with open(os.path.join(os.path.dirname(__file__), 'font-prefs.json'), 'rb') as f:
-        table = orjson.loads(f.read())
+        table = json.loads(f.read())
     target = table[OS_NAMES[target_os]]
     build = table[OS_NAMES[build_os]]
     prefs = {k: v for k, v in target.items() if build.get(k) != v}
@@ -478,8 +482,8 @@ def get_env_vars(
     """
     env_vars: Dict[str, Union[str, float, bool]] = {}
     try:
-        config_str = orjson.dumps(config_map).decode('utf-8')
-    except orjson.JSONEncodeError as e:
+        config_str = dumps(config_map)
+    except (TypeError, ValueError) as e:
         raise InvalidPropertyType(f"The config cannot be serialized to JSON: {e}") from e
 
     # Split the config into chunks
@@ -521,7 +525,7 @@ def _load_properties(path: Optional[Path] = None) -> Dict[str, Dict[str, str]]:
     """
     prop_file = build_file(path, "properties.json") if path else get_path("properties.json")
     with open(prop_file, "rb") as f:
-        prop_dict = orjson.loads(f.read())
+        prop_dict = json.loads(f.read())
 
     return {prop['property']: prop for prop in prop_dict}
 
@@ -608,7 +612,7 @@ def apply_launch_rules(
     if not os.path.exists(launch_file):
         return
     with open(launch_file, "rb") as f:
-        rules = orjson.loads(f.read())['rules']
+        rules = json.loads(f.read())['rules']
 
     host_os = _host_os_key()
 
@@ -793,7 +797,7 @@ def update_fonts(config: Dict[str, Any], target_os: str) -> None:
     Updates the fonts for the target OS.
     """
     with open(os.path.join(os.path.dirname(__file__), "fonts.json"), "rb") as f:
-        fonts = orjson.loads(f.read())[target_os]
+        fonts = json.loads(f.read())[target_os]
 
     # Merge with existing fonts
     if 'fonts' in config:
@@ -848,7 +852,7 @@ def arm_emulation_fast(path: Optional[Path] = None) -> bool:
     cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
     try:
         with open(cap_file, 'rb') as f:
-            capabilities = orjson.loads(f.read())
+            capabilities = json.loads(f.read())
     except FileNotFoundError:
         return False
     return isinstance(capabilities, dict) and capabilities.get('armEmulation') == 'fast'
@@ -887,8 +891,8 @@ def bundled_software_gl(path: Optional[Path] = None) -> Optional[Tuple[str, str]
     cap_file = build_file(path, 'capabilities.json') if path else Path(get_path('capabilities.json'))
     try:
         with open(cap_file, 'rb') as f:
-            capabilities = orjson.loads(f.read())
-    except (FileNotFoundError, NotADirectoryError, orjson.JSONDecodeError):
+            capabilities = json.loads(f.read())
+    except (FileNotFoundError, NotADirectoryError, json.JSONDecodeError):
         return None
     spec = capabilities.get('softwareGl') if isinstance(capabilities, dict) else None
     if not isinstance(spec, dict) or not all(isinstance(spec.get(k), str) for k in ('lib', 'dri')):
@@ -1216,8 +1220,8 @@ def launch_cores(from_options: Dict[str, Any]) -> Optional[int]:
     """
     blob = _camou_config_blob(from_options)
     try:
-        config = orjson.loads(blob) if blob else {}
-    except orjson.JSONDecodeError:
+        config = json.loads(blob) if blob else {}
+    except json.JSONDecodeError:
         return None
     cores = config.get('navigator.hardwareConcurrency') if isinstance(config, dict) else None
     return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
@@ -1227,7 +1231,7 @@ def launch_os(from_options: Dict[str, Any]) -> str:
     """The OS ('macos', 'windows' or 'linux') of the identity these launch
     options claim, the host's when they claim no user agent."""
     blob = _camou_config_blob(from_options)
-    return OS_NAMES[get_target_os(orjson.loads(blob) if blob else {})]
+    return OS_NAMES[get_target_os(json.loads(blob) if blob else {})]
 
 
 def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
@@ -1241,8 +1245,8 @@ def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
     if not blob or not supported():
         return None
     try:
-        value = orjson.loads(blob).get('navigator.hardwareConcurrency')
-    except (orjson.JSONDecodeError, AttributeError):
+        value = json.loads(blob).get('navigator.hardwareConcurrency')
+    except (ValueError, AttributeError):
         return None
     cores = host_cores()
     if isinstance(value, int) and cores and 1 <= value < len(cores):
@@ -1900,23 +1904,43 @@ def new_context_options(
     return opts
 
 
+# The render node a display-less headless launch draws with (headless_render_node);
+# the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
+HEADLESS_RENDER_NODE_ENV = 'CAMOU_HEADLESS_RENDER_NODE'
+
+
 def start_virtual_display(
     headless: Any, debug: Optional[bool], kwargs: Dict[str, Any]
 ) -> Tuple[Optional[VirtualDisplay], Any]:
-    """Start the display headless='virtual' or 'virtual-gpu' asks for.
+    """Start the display headless='virtual' or 'virtual-gpu' asks for, or pick
+    the GPU a display-less headless=True launch on Linux draws with.
 
     Pops the display's own options from `kwargs` and points the launch at the
     display. Returns the display, or None, and the headless value to launch with.
     """
     gpu = kwargs.pop('gpu', None)
     require_gpu = kwargs.pop('require_gpu', None)
+    env = environ if kwargs.get('env') is None else kwargs['env']
+    if headless is True and _host_os_key() == 'lin' and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY')):
+        # A desktop draws with its GPU, so a headless browser does too: the card
+        # gpu= names, else the host's only or boot GPU (headless_render_node).
+        # With a display, headless Firefox uses that display's GL instead.
+        if require_gpu is not None:
+            raise ValueError("require_gpu applies to headless='virtual-gpu' only")
+        node = headless_render_node(gpu)
+        if node:
+            kwargs['env'] = {**env, HEADLESS_RENDER_NODE_ENV: node}
+        return None, headless
     if headless == 'virtual-gpu':
         display: VirtualDisplay = GpuDisplay(
             select_gpu(gpu), debug=bool(debug), require_gpu=require_gpu is not False
         )
         kwargs['firefox_user_prefs'] = {**GPU_PREFS, **(kwargs.get('firefox_user_prefs') or {})}
     elif gpu is not None or require_gpu is not None:
-        raise ValueError("gpu and require_gpu apply to headless='virtual-gpu' only")
+        raise ValueError(
+            "gpu applies to headless='virtual-gpu' and a display-less headless=True on Linux; "
+            "require_gpu to headless='virtual-gpu' only"
+        )
     elif headless == 'virtual':
         # A passthrough browser reports the display's own size, so its display is a
         # common monitor rather than the 1x1 root an injected screen hides.
@@ -2319,6 +2343,16 @@ def launch_options(
     # mappings supplied by callers. In particular, DISPLAY must not outlive the
     # virtual display that owns it.
     env = dict(environ) if env is None else dict(env)
+    # A display-less headless launch on Linux draws on a GPU, as a desktop does:
+    # the one gpu= named (start_virtual_display set it), else CAMOUCAT_GPU's or
+    # the host's only or boot GPU. Here and not only in NewBrowser, so a caller
+    # that launches with these options itself (Playwright's launch(), a Pro
+    # lease) gets the same GPU.
+    if (headless is True and _host_os_key() == 'lin' and HEADLESS_RENDER_NODE_ENV not in env
+            and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))):
+        node = headless_render_node(None)
+        if node:
+            env[HEADLESS_RENDER_NODE_ENV] = node
     # CAMOUCAT_EXECUTABLE_PATH points every launch at a specific build without
     # threading the path through each call site; the CI runners set it for the
     # browser/tests/playwright/patches guards, which construct AsyncCamoucat directly.
@@ -2697,6 +2731,14 @@ def launch_options(
     # overrides it.
     if target_os != _host_os_key():
         firefox_user_prefs.setdefault('ui.systemUsesDarkTheme', 0)
+    # Headless Firefox on Linux has no GTK: its look-and-feel is a table of
+    # stand-ins (system colors, system fonts, drag threshold, scrollbar
+    # behaviour) a page reads. A ui.* pref comes before that table, so headless
+    # reads what stock reads on the desktop a Linux identity claims
+    # (headless-desktop.json). Headed, GTK gives the desktop's own values.
+    if headless is True and target_os == 'lin' and _host_os_key() == 'lin':
+        for pref, value in HEADLESS_DESKTOP['lin']['prefs'].items():
+            firefox_user_prefs.setdefault(pref, value)
 
     # Stock doubles a wheel's lines on Windows and Linux and never on macOS, and
     # a page reads the result in deltaY (docs/input-dispatch.md).
@@ -2905,10 +2947,7 @@ def launch_options(
         geolocation = get_geolocation(geoip, geoip_db=geoip_db)
         geo_config = geolocation.as_config()
         for key, value in geo_config.items():
-            if key in ('timezone', 'locale:language', 'locale:region', 'locale:script'):
-                config.setdefault(key, value)
-            else:
-                config[key] = value
+            config.setdefault(key, value)
 
         # Without a proxy, a site that has an IPv6 address sees this host's,
         # not the IPv4 address the identity was drawn from. Keep IPv6 only when
