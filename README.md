@@ -241,6 +241,22 @@ with its commits; anything not listed is upstream's.
 
 ### Other launcher fixes
 
+- **A caller's locale replaces geoip's whole.** geoip's US draw carries
+  `locale:script` Latn, so `locale="zh-TW"` launched as `zh-Latn-TW`, a tag no
+  Firefox reports, and a caller's own `locale:language`/`locale:region` got the
+  script too. Ported from lang315's
+  [00f8afc8f](https://github.com/lang315/camoufox/commit/00f8afc8f586e24e40b3d0e5c0156ef6a7be6db2).
+  ([ef02bfc](https://github.com/coffeegrind123/camoucore/commit/ef02bfc30177d5c5140f79c8abb7933b7fc1cca7), `test_launch_environment.py`, `launch.test.ts`)
+- **A screen bound no recorded screen fits is dropped, not fatal.** A Mac
+  identity on a 1366x768 display failed to launch (`RestrictiveConstraints`,
+  which the fallback missed), and several OSes raised a bare `StopIteration`;
+  the bound is decided from fpgen's trace before the draw. Ported from lang315's
+  e0a3ed011. ([23e28a5](https://github.com/coffeegrind123/camoucore/commit/23e28a5f79ff6c7259b0666fb39a6d93322945e6), `test_screen_bound_fallback.py`, `fingerprints.test.ts`)
+- **No x86 Mac on a core count no Intel Mac has.** On a 22-core host an x86
+  macOS launch failed with a screen message, or with `block_webgl` presented a
+  22-core Intel Mac. macOS alone is now refused naming the count, and among
+  several OSes another is drawn. Ported from lang315's 492cda18d.
+  ([13fb773](https://github.com/coffeegrind123/camoucore/commit/13fb77322b9e5513921d87b44f360ab1745f1f7a), `test_launch_environment.py`, `cpu.test.ts`)
 - **Camoufox, the launcher's old name, stays silent.** Upstream renamed the
   launcher Camoucat (0.8.0) and warns once, on import and on the command, that
   `camoufox` is an old name. This fork takes the rename (`camoucore.camoucat`
