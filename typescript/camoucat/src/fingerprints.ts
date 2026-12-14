@@ -14,7 +14,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { generate, InvalidConstraints } from "fpgen-js";
+import {
+	generate,
+	InvalidConstraints,
+	type TraceResult,
+	trace,
+} from "fpgen-js";
 import * as random from "python-random";
 import { supported as cpuAffinitySupported } from "../../core/src/cpu_affinity.js";
 import { OS_NAME } from "../../core/src/host.js";
@@ -2618,24 +2623,26 @@ export function generateFingerprint({
 		if (bound)
 			screenConditions = { screen: (s) => machineScreen(s) && bound(s) };
 	}
-	let fingerprint: Record<string, any>;
-	try {
-		fingerprint = generate({
+	// The screen bound is best-effort: a display the pool has nothing to fit
+	// must not stop a fingerprint being generated, and clampScreenToDisplay()
+	// still bounds the result afterwards. Decided before the draw from fpgen's
+	// trace: over several OSes fpgen accepted a predicate none of their screens
+	// fits and then sampled from nothing. Ported from lang315/camoufox
+	// e0a3ed011 (#677).
+	const bound = screenConditions.screen;
+	if (bound) {
+		const { screen: _machine, ...others } = conditions;
+		const possible = trace("screen", {
 			browser: "Firefox",
-			...conditions,
-			...screenConditions,
-		});
-	} catch (err) {
-		if (
-			!Object.keys(screenConditions).length ||
-			!(err instanceof InvalidConstraints)
-		)
-			throw err;
-		// The screen bound is best-effort: a display the pool has nothing to fit
-		// must not stop a fingerprint being generated. clampScreenToDisplay()
-		// still bounds the result afterwards.
-		fingerprint = generate({ browser: "Firefox", ...conditions });
+			...others,
+		}) as TraceResult[];
+		if (!possible.some((result) => bound(result.value))) screenConditions = {};
 	}
+	const fingerprint: Record<string, any> = generate({
+		browser: "Firefox",
+		...conditions,
+		...screenConditions,
+	});
 	if (window) handleWindowSize(fingerprint, window[0], window[1]);
 	return fingerprint;
 }

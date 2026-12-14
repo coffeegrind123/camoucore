@@ -2194,15 +2194,22 @@ def generate_fingerprint(
         bound = screen_conditions.get('screen')
         if bound is not None:
             screen_conditions = {'screen': lambda s: machine_screen(s) and bound(s)}
-    try:
-        fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
-    except Exception as exc:  # fpgen.exceptions.InvalidConstraints
-        if not screen_conditions or type(exc).__name__ != 'InvalidConstraints':
-            raise
-        # The screen bound is best-effort: a display the model has nothing to
-        # fit (a 1x1 Xvfb, a small panel) must not stop generation, and
-        # clamp_screen_to_display() still bounds the result afterwards.
-        fingerprint = _generator().generate(browser='Firefox', **conditions)
+    # The screen bound is best-effort: a display the model has nothing to fit
+    # (a 1x1 Xvfb, a small panel, a Mac on 1366x768) must not stop generation,
+    # and clamp_screen_to_display() still bounds the result afterwards. Decided
+    # before the draw from fpgen's trace: a bound no screen of the claimed OS
+    # fits raised RestrictiveConstraints, and over several OSes fpgen accepted
+    # the predicate and then sampled from nothing (a bare StopIteration).
+    # Ported from lang315/camoufox e0a3ed011 (#677).
+    bound = screen_conditions.get('screen')
+    if bound is not None:
+        from camoucore.fpgen_model import load_fpgen
+
+        others = {key: value for key, value in conditions.items() if key != 'screen'}
+        possible = load_fpgen().trace(target='screen', browser='Firefox', **others)
+        if not any(bound(result.value) for result in possible):
+            screen_conditions = {}
+    fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
 
     if window:  # User-specified outer window size
         handle_window_size(fingerprint, *window)
