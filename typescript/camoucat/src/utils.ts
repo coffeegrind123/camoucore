@@ -3662,7 +3662,16 @@ async function buildLaunchOptions({
 
 		const geolocation = await utilsDeps.getGeolocation(geoipIp, geoip_db);
 		const geoConfig = geolocation.asConfig();
+		// The locale is one unit: a caller who set any of it gets none of
+		// geoip's (its script on the caller's language made a tag no Firefox
+		// reports).
+		const ownLocale = [
+			"locale:language",
+			"locale:region",
+			"locale:script",
+		].some((key) => key in config);
 		for (const [key, value] of Object.entries(geoConfig)) {
+			if (ownLocale && key.startsWith("locale:")) continue;
 			setInto(config, key, value);
 		}
 

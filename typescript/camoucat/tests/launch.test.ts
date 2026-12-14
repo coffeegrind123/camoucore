@@ -422,8 +422,48 @@ describe("test_launch_environment: prefs", () => {
 					w.category === "LeakWarning" &&
 					w.message.includes("IPv6 address geolocates somewhere other"),
 			);
-			return { sent, warned };
+			return { sent, warned, prefs };
 		}
+
+		describe("a caller's locale is one unit (lang315/camoufox#557)", () => {
+			// geoip's US draw carries locale:script Latn; a caller's zh-TW kept it
+			// and asked for zh-Latn-TW, a tag no Firefox reports.
+			const US = {
+				timezone: "America/Chicago",
+				"locale:language": "en",
+				"locale:region": "US",
+				"locale:script": "Latn",
+			};
+
+			it("drops geoip's script for a locale without a default one", async () => {
+				PLACES["203.0.113.9"] = US;
+				const { sent, prefs } = await launchWith(null, {
+					geoip: "203.0.113.9",
+					locale: "zh-TW",
+				});
+				expect("locale:script" in sent).toBe(false);
+				expect(prefs["intl.locale.requested"]).toBe("zh-TW");
+			});
+
+			it("gives a caller's locale keys none of geoip's", async () => {
+				PLACES["203.0.113.9"] = US;
+				const { sent, prefs } = await launchWith(null, {
+					geoip: "203.0.113.9",
+					...ua(WIN_UA, { "locale:language": "zh", "locale:region": "TW" }),
+				});
+				expect("locale:script" in sent).toBe(false);
+				expect(prefs["intl.locale.requested"]).toBe("zh-TW");
+			});
+
+			it("keeps geoip's locale whole without one of the caller's", async () => {
+				PLACES["203.0.113.9"] = US;
+				const { sent, prefs } = await launchWith(null, {
+					geoip: "203.0.113.9",
+				});
+				expect(sent["locale:script"]).toBe("Latn");
+				expect(prefs["intl.locale.requested"]).toBe("en-Latn-US");
+			});
+		});
 
 		it("keeps IPv6 in the same place", async () => {
 			const { sent, warned } = await launchWith("2001:db8::1", { geoip: IPV4 });

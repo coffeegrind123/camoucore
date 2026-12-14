@@ -183,6 +183,9 @@ export async function handleLocales(
 
 	// First, handle the first locale. This will be used for the intl api.
 	const intlLocale = await handleLocale(list[0]);
+	// One unit: a language with no default script must not keep an older one
+	// (zh-TW after geoip's en-Latn-US became zh-Latn-TW).
+	delete config["locale:script"];
 	Object.assign(config, intlLocale.asConfig());
 
 	if (list.length < 2) {

@@ -369,6 +369,51 @@ class TestGeoipIPv6:
         assert "webrtc:hostipv6" not in sent  # the browser does not read it
 
 
+class TestCallersLocaleIsOneUnit:
+    """A caller's locale replaces geoip's language, region and script together.
+
+    geoip's US draw carries locale:script Latn. A caller's locale="zh-TW" (no
+    default script) kept it, and the launch asked for zh-Latn-TW, a tag no
+    Firefox reports; a caller's own locale:language and locale:region got it
+    added too. Ported from lang315/camoufox 00f8afc8f (#557).
+    """
+
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0"
+    IPV4 = "203.0.113.7"
+    US = {"timezone": "America/Chicago", "locale:language": "en", "locale:region": "US", "locale:script": "Latn"}
+
+    def _launch(self, monkeypatch, config=None, **kwargs):
+        class Location:
+            def as_config(_self):
+                return dict(self.US)
+
+        sent = {}
+        monkeypatch.setattr(utils, "geoip_allowed", lambda: None)
+        monkeypatch.setattr(utils, "get_geolocation", lambda ip, **kw: Location())
+        monkeypatch.setattr(utils, "public_ipv6", lambda: None)
+        monkeypatch.setattr(utils, "get_env_vars", lambda config, *args, **kw: sent.update(config) or {})
+        prefs = utils.launch_options(
+            config={"navigator.userAgent": self.UA, **(config or {})}, geoip=self.IPV4,
+            i_know_what_im_doing=True, **kwargs
+        )["firefox_user_prefs"]
+        return sent, prefs["intl.locale.requested"]
+
+    def test_a_locale_without_a_default_script_drops_geoips(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch, locale="zh-TW")
+        assert "locale:script" not in sent
+        assert requested == "zh-TW"
+
+    def test_a_callers_locale_keys_get_none_of_geoips(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch, config={"locale:language": "zh", "locale:region": "TW"})
+        assert "locale:script" not in sent
+        assert requested == "zh-TW"
+
+    def test_geoips_locale_is_kept_whole_without_one_of_the_callers(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch)
+        assert sent["locale:script"] == "Latn"
+        assert requested == "en-Latn-US"
+
+
 class TestPrefsReachStartup:
     """Launcher prefs must be readable by camoucat.cfg at startup.
 

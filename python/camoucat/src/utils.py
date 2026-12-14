@@ -3026,7 +3026,12 @@ def launch_options(
 
         geolocation = get_geolocation(geoip, geoip_db=geoip_db)
         geo_config = geolocation.as_config()
+        # The locale is one unit: a caller who set any of it gets none of geoip's
+        # (its script on the caller's language made a tag no Firefox reports).
+        own_locale = any(key in config for key in ('locale:language', 'locale:region', 'locale:script'))
         for key, value in geo_config.items():
+            if own_locale and key.startswith('locale:'):
+                continue
             config.setdefault(key, value)
 
         # Without a proxy, a site that has an IPv6 address sees this host's,
