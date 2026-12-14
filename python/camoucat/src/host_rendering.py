@@ -281,6 +281,8 @@ _GPU_ENV = (
     'VK_',
     'MOZ_',
     'GDK_BACKEND',
+    # The card a headless launch draws on (utils.start_virtual_display).
+    _RENDER_NODE_ENV,
 )
 # A system Mesa or NVIDIA driver is installed and updated here; installing a
 # library rewrites ld.so.cache too.

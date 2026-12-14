@@ -440,7 +440,7 @@ it("the probe draws on the headless launch's GPU", async () => {
 		);
 	}
 	expect(launch.mock.calls.map(([options]) => options?.env)).toEqual(
-		nodes.map((node) => ({ HOME: "/home/u", ...node })),
+		nodes.map((node) => ({ HOME: "/home/u", ...node, ...PROBE_IDENTITY })),
 	);
 });
 

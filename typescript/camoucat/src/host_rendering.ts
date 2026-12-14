@@ -212,6 +212,8 @@ const GPU_ENV = [
 	"VK_",
 	"MOZ_",
 	"GDK_BACKEND",
+	// The card a headless launch draws on (utils.ts, headless render node).
+	RENDER_NODE_ENV,
 ];
 // A system Mesa or NVIDIA driver is installed and updated here; installing a
 // library rewrites ld.so.cache too. "*" is one path segment.
