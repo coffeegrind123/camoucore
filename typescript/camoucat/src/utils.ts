@@ -36,6 +36,7 @@ import {
 	type ListOrString,
 	mergeInto,
 	STOCK_MEDIA_DEFAULTS,
+	validateTimezone,
 } from "../../core/src/launcher/utils.js";
 import { handleLocales } from "../../core/src/locales.js";
 import { VirtualDisplay } from "../../core/src/virtdisplay.js";
@@ -872,6 +873,9 @@ export function validateConfig(
 			if (n < entry.min) configMap[key] = entry.min;
 		}
 
+		if (key === "timezone") {
+			validateTimezone(value);
+		}
 		if (key === "voices:speechd" || key === "voices:pool:speechd") {
 			validateSpeechdVoices(value);
 		}
