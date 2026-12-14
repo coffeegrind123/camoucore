@@ -21,7 +21,7 @@ DRAWS = 20
 def launched_with(cpu_identity):
     browser = mock.MagicMock()
     browser.version = "159.0"
-    browser._camoufox_cpu_arch = utils.launch_cpu_arch({"firefox_user_prefs": {"general.cpu_identity": cpu_identity}})
+    browser._camoucat_cpu_arch = utils.launch_cpu_arch({"firefox_user_prefs": {"general.cpu_identity": cpu_identity}})
     return browser
 
 
@@ -90,5 +90,5 @@ def test_the_launch_arch_is_read_from_its_cpu_identity_pref(prefs, arch):
 def test_a_browser_the_launcher_did_not_start_is_not_constrained():
     browser = mock.MagicMock()
     browser.version = "159.0"
-    assert "_camoufox_cpu_arch" not in vars(browser)
+    assert "_camoucat_cpu_arch" not in vars(browser)
     sync_api.NewContext(browser, os="windows")

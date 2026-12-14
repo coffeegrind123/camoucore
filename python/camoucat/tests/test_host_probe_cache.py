@@ -75,6 +75,19 @@ def test_each_probe_key_is_saved_apart(monkeypatch, build, probes):
 
 
 @linux_path
+def test_each_render_node_is_saved_apart(monkeypatch, build, probes):
+    """A headless launch draws on the card CAMOU_HEADLESS_RENDER_NODE names, so
+    two cards are two readings, on disk as in memory: a saved reading keyed
+    without the node answered for the other card."""
+    nodes = [{"CAMOU_HEADLESS_RENDER_NODE": f"/dev/dri/renderD{n}"} for n in (128, 129)]
+    for _ in range(2):
+        new_process(monkeypatch)
+        for node in nodes:
+            host_gpu(str(build), True, node, {})
+    assert [dict(args[2]) for args in probes] == nodes
+
+
+@linux_path
 def test_a_changed_build_is_probed_again(monkeypatch, build, probes):
     host_gpu(str(build), True, {}, {})
     new_process(monkeypatch)

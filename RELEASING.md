@@ -43,7 +43,7 @@ or empty file is the default. What a `browser-ref` may name:
   branches, or from a fork whose owner
   [`.github/browser-fork-owners`](.github/browser-fork-owners) lists.
 - **A build that is still there.** The browser repositories keep a build for a
-  few days (daijro/camoufox: three). A missing, unfinished or expired one fails the
+  few days (daijro/camoucat: three). A missing, unfinished or expired one fails the
   integration job with what to do; it never tests the release instead.
 - **On a pull request only.** `main` and a release are tested on, and stamped
   with, browser releases: CI fails a push to `main` or a tag while a

@@ -1696,6 +1696,30 @@ export function appVersionFromUserAgent(
 	return kept.length ? `5.0 (${kept.join("; ")})` : null;
 }
 
+const LINUX_UA_WITHOUT_DISTRO = /^(Mozilla\/5\.0 \(X11; )(Linux [^;)]+; rv:)/;
+
+/**
+ * Presents a drawn Linux identity as Ubuntu's Firefox: "X11; Ubuntu; Linux x86_64".
+ * Ubuntu's own Firefox (the snap, 158.0.1) sends the distro token; Mozilla's
+ * tarball sends none, and neither does nearly every automated Linux Firefox.
+ * Akamai (marriott.com) answered the token-less UA with a sensor challenge and
+ * then 403 from a residential IP where Ubuntu's Firefox, same version and a
+ * fresh profile, got the page; the request headers differed in nothing else.
+ * PerimeterX (wayfair.com, 159) did the same on 2026-12-13: stock Firefox
+ * without the token blocked 4 of 4, a drawn identity with it passed 6 of 6.
+ * Ubuntu's appVersion is "5.0 (X11; Ubuntu)", which setAppVersion derives from
+ * this UA. Only generated identities pass through here: a userAgent the caller
+ * sets is never rewritten.
+ */
+function ubuntuUserAgent(config: Config): void {
+	const ua = config["navigator.userAgent"];
+	if (ua)
+		config["navigator.userAgent"] = ua.replace(
+			LINUX_UA_WITHOUT_DISTRO,
+			"$1Ubuntu; $2",
+		);
+}
+
 /**
  * Sets navigator.appVersion the way Firefox computes it: from the userAgent.
  * Left unset it falls through to the HOST's value; taken from fpgen it is a
@@ -1745,6 +1769,7 @@ export function fromPreset(
 		const oscpu = oscpuFromPlatform(nav.platform);
 		if (oscpu) config["navigator.oscpu"] = oscpu;
 	}
+	ubuntuUserAgent(config);
 	setAppVersion(config);
 	if (Object.hasOwn(nav, "maxTouchPoints"))
 		config["navigator.maxTouchPoints"] = nav.maxTouchPoints;
@@ -2443,7 +2468,7 @@ export function generateContextFingerprint({
 
 /** Casts an fpgen fingerprint node onto Camoucat config properties. */
 function castToProperties(
-	camoufoxData: Config,
+	camoucatData: Config,
 	castEnum: Record<string, any>,
 	fpDict: Record<string, any>,
 	ffVersion?: string | number | null,
@@ -2454,7 +2479,7 @@ function castToProperties(
 		const typeKey = castEnum[key];
 		if (!pyTruthy(typeKey)) continue;
 		if (isPlainObject(raw)) {
-			castToProperties(camoufoxData, typeKey, raw, ffVersion);
+			castToProperties(camoucatData, typeKey, raw, ffVersion);
 			continue;
 		}
 		let data: any = raw;
@@ -2478,7 +2503,7 @@ function castToProperties(
 				(_m, _v, dot) => `${ffVersion}${dot}`,
 			);
 		}
-		camoufoxData[typeKey] = data;
+		camoucatData[typeKey] = data;
 	}
 }
 
@@ -2487,11 +2512,12 @@ export function fromFpgen(
 	fingerprint: Record<string, any>,
 	ffVersion?: string | number | null,
 ): Config {
-	const camoufoxData: Config = {};
-	castToProperties(camoufoxData, FPGEN_DATA, fingerprint, ffVersion);
-	handleScreenXY(camoufoxData, fingerprint);
-	setAppVersion(camoufoxData);
-	return camoufoxData;
+	const camoucatData: Config = {};
+	castToProperties(camoucatData, FPGEN_DATA, fingerprint, ffVersion);
+	handleScreenXY(camoucatData, fingerprint);
+	ubuntuUserAgent(camoucatData);
+	setAppVersion(camoucatData);
+	return camoucatData;
 }
 
 /**

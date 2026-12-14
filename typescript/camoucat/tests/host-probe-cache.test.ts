@@ -90,6 +90,19 @@ describe("the saved host probe", () => {
 		expect(launches).toBe(2);
 	});
 
+	it("is saved per headless render node", async () => {
+		// A headless launch draws on the card CAMOU_HEADLESS_RENDER_NODE names:
+		// a saved reading keyed without it answered for the other card.
+		const nodes = [128, 129].map((n) => ({
+			CAMOU_HEADLESS_RENDER_NODE: `/dev/dri/renderD${n}`,
+		}));
+		for (let i = 0; i < 2; i++) {
+			await newProcess();
+			for (const node of nodes) await probe(node);
+		}
+		expect(launches).toBe(2);
+	});
+
 	it("is probed again for a changed build", async () => {
 		await probe();
 		await newProcess();

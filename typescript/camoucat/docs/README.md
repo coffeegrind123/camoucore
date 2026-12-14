@@ -14,11 +14,11 @@ parts agree with each other, and hands it to the browser, which spoofs it in
 C++. With a proxy and `geoip: true` it also matches timezone, locale,
 geolocation and the WebRTC IP to the proxy's exit IP.
 
-It is a port of the Python package ([`python/`](https://github.com/daijro/camoufox/tree/main/python)) and does not call
+It is a port of the Python package ([`python/`](https://github.com/daijro/camoucat/tree/main/python)) and does not call
 Python. Both launchers read the same `properties.json`, write the same
 `CAMOU_CONFIG`, share one browser install directory, and draw the same
 identities: a pinned identity looks the same from either language. Notes for
-AI coding agents are in [`AGENTS.md`](https://github.com/daijro/camoufox/blob/main/AGENTS.md#using-camoufox).
+AI coding agents are in [`AGENTS.md`](https://github.com/daijro/camoucat/blob/main/AGENTS.md#using-camoucat).
 
 ## Camoucat was Camoufox
 
@@ -35,7 +35,7 @@ nothing has to change at once:
 | Browser builds released as `camoufox-<version>-<build>-<os>.<arch>.zip`, holding `camoufox-bin`, `camoufox.exe` or `Camoufox.app` | `camoucat-<version>-<build>-<os>.<arch>.zip`, holding `camoucat-bin`, `camoucat.exe` or `Camoucat.app` | A build released under either name is found, installed and launched. |
 
 The browser's repository and its release tags stay where they are,
-[daijro/camoufox](https://github.com/daijro/camoufox).
+[daijro/camoucat](https://github.com/daijro/camoucat).
 
 ## Install
 
@@ -44,7 +44,7 @@ npm install camoucat playwright-core
 npx camoucat fetch
 ```
 
-`camoucat` is the [daijro/camoufox](https://github.com/daijro/camoufox)
+`camoucat` is the [daijro/camoucat](https://github.com/daijro/camoucat)
 repository's package: a wrapper that re-exports this launcher,
 `camoucore/camoucat` in the `camoucore` package, at the exact camoucore release
 that browser was tested with, and pins that browser build
@@ -226,7 +226,8 @@ To read the host's GPU, the first launch in a process starts the browser once
 with no identity and asks WebGL. That read has 30 s; on a slow or loaded
 machine, `CAMOUCAT_GPU_PROBE_TIMEOUT_S` gives it more (in seconds). A read that
 runs out of time fails the launch: without it Camoucat cannot know whether the
-identity's GPU is the one the pixels come from.
+identity's GPU is the one the pixels come from. A launch that names its GPU goes on,
+with the canvas covered.
 
 WebGPU follows the same rule. `navigator.gpu` exists only where Firefox on the
 claimed device has it (Windows and Apple Silicon Macs), and the adapter is the
@@ -250,8 +251,12 @@ GPU.
 |---|---|---|
 | `false` (default) | A normal window | Needs a display. |
 | `true` | Firefox headless | Camoucat patches the headless tells it knows about. |
-| `"virtual"` | A headed browser on a private Xvfb display | Linux only, needs `Xvfb` and `setpriv` (util-linux). Handled by `Camoucat()`, `NewBrowser()` and `launchServer()`. The display is 1x1 unless `CAMOUCAT_VIRTUAL_DISPLAY_SIZE` (e.g. `1920x1080x24`) says otherwise. Xvfb has no GPU: canvas and WebGL render in software. |
-| `"virtual-gpu"` | A headed browser on a private, headless Xorg server bound to one GPU | Linux only, needs Xorg and the card's driver. Canvas and WebGL render on the card. Handled like `"virtual"`. |
+| `"virtual"` (deprecated) | A headed browser on a private Xvfb display | Linux only, needs `Xvfb` and `setpriv` (util-linux). Handled by `Camoucat()`, `NewBrowser()` and `launchServer()`. The display is 1x1 unless `CAMOUCAT_VIRTUAL_DISPLAY_SIZE` (e.g. `1920x1080x24`) says otherwise. Xvfb has no GPU: canvas and WebGL render in software. |
+| `"virtual-gpu"` (deprecated) | A headed browser on a private, headless Xorg server bound to one GPU | Linux only, needs Xorg and the card's driver. Canvas and WebGL render on the card. Handled like `"virtual"`. |
+
+The two virtual displays still work, and warn on a browser build whose own headless
+mode renders natively: there `true` draws on the host's GPU, if it has one, and needs no Xvfb or Xorg. Older
+builds do not warn, since a page can still tell their headless mode from a window.
 
 ```javascript
 import { Camoucat } from "camoucat";
@@ -435,7 +440,7 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `fingerprint` | fpgen fingerprint object | drawn | Use this fpgen fingerprint instead of drawing one. Warns. |
 | `fingerprint_preset` | `boolean \| object` | `undefined` | Opt into a recorded real-device preset instead of fpgen: `true` picks a random bundled one, an object uses that one. |
 | `ff_version` | `number` | the browser's own | Firefox version to claim. Warns: a mismatch with the engine is detectable. |
-| `config` | `object` | none | Raw Camoucat properties ([`properties.json`](https://github.com/daijro/camoufox/blob/main/browser/settings/properties.json)). Overrides the generated identity; manual identity keys warn. A value you set is always used; one no real machine with the rest of the identity reports prints a `LeakWarning` naming it, which `i_know_what_im_doing` does not silence. A key the browser's `properties.json` does not declare is printed and skipped; with `CAMOUCAT_STRICT_CONFIG=1` it throws `UnknownProperty` instead. |
+| `config` | `object` | none | Raw Camoucat properties ([`properties.json`](https://github.com/daijro/camoucat/blob/main/browser/settings/properties.json)). Overrides the generated identity; manual identity keys warn. A value you set is always used; one no real machine with the rest of the identity reports prints a `LeakWarning` naming it, which `i_know_what_im_doing` does not silence. A key the browser's `properties.json` does not declare is printed and skipped; with `CAMOUCAT_STRICT_CONFIG=1` it throws `UnknownProperty` instead. |
 | `firefox_user_prefs` | `object` | none | Extra Firefox prefs. |
 | `args` | `string[]` | none | Extra browser command-line arguments. |
 | `env` | `object` | a copy of `process.env` | Environment variables for the browser. |

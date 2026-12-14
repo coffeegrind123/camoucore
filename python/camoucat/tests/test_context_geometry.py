@@ -55,9 +55,9 @@ def test_no_core_count_leaves_the_draw(cores):
 
 
 def _browser(cores):
-    browser = mock.MagicMock(version="156.0", _camoufox_launch_cores=cores)
-    browser._camoufox_host_identity = None
-    browser._camoufox_passthrough = False
+    browser = mock.MagicMock(version="156.0", _camoucat_launch_cores=cores)
+    browser._camoucat_host_identity = None
+    browser._camoucat_passthrough = False
     return browser
 
 
@@ -128,7 +128,7 @@ TALL_WINDOW = {"os": "win", "screen": (4096, 3072), "window": {"x": 0, "y": 0, "
 
 def _launched(geometry):
     browser = _browser(None)
-    vars(browser._impl_obj)["_camoufox_geometry"] = geometry
+    vars(browser._impl_obj)["_camoucat_geometry"] = geometry
     return browser
 
 
