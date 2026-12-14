@@ -81,6 +81,7 @@ import {
 	placeWindow,
 	presentWindowFrame,
 	RECORDED_WINDOW_CHROME,
+	reportedCoreCount,
 	Screen,
 	screenFloor,
 	setCpuDefault,
@@ -1472,6 +1473,8 @@ const CPU_OS_NAMES: Record<string, string> = {
 export async function osForCpu(
 	cpu: unknown,
 	osValue: ListOrString | null | undefined,
+	cores: number | null = null,
+	coresNote = "",
 ): Promise<ListOrString> {
 	const asked =
 		typeof osValue === "string"
@@ -1489,6 +1492,17 @@ export async function osForCpu(
 		} catch (e) {
 			if (!(e instanceof ValueError)) throw e;
 			errors.push(e.message);
+			continue;
+		}
+		// An x86 Mac is Intel's, so a count no Intel Mac has rules macOS out
+		// (lang315/camoufox 492cda18d, #697).
+		if (
+			name === "macos" &&
+			resolved["cpu:arch"] === "x86" &&
+			cores !== null &&
+			!coherence.INTEL_MAC_DGPU_CORES.has(cores)
+		) {
+			errors.push(`no Intel Mac reports ${cores} logical cores. ${coresNote}`);
 			continue;
 		}
 		if (osValue === null || osValue === undefined) {
@@ -3060,15 +3074,25 @@ async function buildLaunchOptions({
 	if (!i_know_what_im_doing) {
 		warnManualConfig(config);
 	}
-	if (cpu !== undefined && cpu !== null) {
-		targetOsOption = await osForCpu(cpu, targetOsOption);
-	}
-	const callerKeys: ReadonlySet<string> = new Set(Object.keys(config));
-
 	// Snapshot which domains the USER set before fingerprint generation fills in
 	// the rest. The post-generation corrections below must only touch generated
 	// values, never override what the user passed.
 	const userSetNavigator = isDomainSet(config, "navigator.");
+	if (cpu !== undefined && cpu !== null) {
+		targetOsOption = await osForCpu(
+			cpu,
+			targetOsOption,
+			reportedCoreCount(config, userSetNavigator, Boolean(pin_cpu_cores)),
+			coreCountNote(
+				userSetNavigator,
+				Boolean(pin_cpu_cores),
+				undefined,
+				"an Intel Mac",
+				"pass another os",
+			),
+		);
+	}
+	const callerKeys: ReadonlySet<string> = new Set(Object.keys(config));
 	const userSetArch = isDomainSet(
 		config,
 		"navigator.platform",
@@ -3662,7 +3686,16 @@ async function buildLaunchOptions({
 
 		const geolocation = await utilsDeps.getGeolocation(geoipIp, geoip_db);
 		const geoConfig = geolocation.asConfig();
+		// The locale is one unit: a caller who set any of it gets none of
+		// geoip's (its script on the caller's language made a tag no Firefox
+		// reports).
+		const ownLocale = [
+			"locale:language",
+			"locale:region",
+			"locale:script",
+		].some((key) => key in config);
 		for (const [key, value] of Object.entries(geoConfig)) {
+			if (ownLocale && key.startsWith("locale:")) continue;
 			setInto(config, key, value);
 		}
 

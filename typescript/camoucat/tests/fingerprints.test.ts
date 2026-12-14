@@ -1439,3 +1439,34 @@ describe("keys the browser does not read are not drawn", () => {
 		}
 	});
 });
+
+describe("a screen bound nothing of the claimed OS fits (test_screen_bound_fallback.py)", () => {
+	// Ported from lang315/camoufox e0a3ed011 (#677): over several OSes fpgen
+	// accepted a bound none of their screens fits and then sampled from nothing.
+	it("drops a bound no Mac screen fits", () => {
+		const f = generateFingerprint({
+			os: "macos",
+			screen: new Screen({ maxWidth: 1366, maxHeight: 768 }),
+		});
+		expect(f.navigator.platform).toBe("MacIntel");
+	});
+
+	it("drops a bound none of several OSes fits", () => {
+		const f = generateFingerprint({
+			os: ["macos", "linux"],
+			screen: new Screen({ maxWidth: 1088, maxHeight: 612 }),
+		});
+		expect(["MacIntel", "Linux x86_64"]).toContain(f.navigator.platform);
+	});
+
+	it("keeps a bound that fits", () => {
+		for (let i = 0; i < 20; i++) {
+			const f = generateFingerprint({
+				os: "linux",
+				screen: new Screen({ maxWidth: 1366, maxHeight: 768 }),
+			});
+			expect(f.screen.width).toBeLessThanOrEqual(1366);
+			expect(f.screen.height).toBeLessThanOrEqual(768);
+		}
+	});
+});

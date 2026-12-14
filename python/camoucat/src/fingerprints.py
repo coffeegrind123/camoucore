@@ -871,22 +871,39 @@ def fix_hardware_concurrency(
     config['navigator.hardwareConcurrency'] = host_value
 
 
-def core_count_note(user_set: bool, pin_cpu_cores: bool) -> str:
+def reported_core_count(config: Dict[str, Any], user_set: bool, pin_cpu_cores: bool) -> Optional[int]:
+    """The navigator.hardwareConcurrency this launch reports whatever it draws, or
+    None when a drawn count is kept: fix_hardware_concurrency, asked before the
+    draw. Ported from lang315/camoufox 492cda18d (#697)."""
+    if user_set:
+        return config.get('navigator.hardwareConcurrency')
+    from camoucore.cpu_affinity import supported
+
+    n = host_cpu_count()
+    if not n or (pin_cpu_cores and supported()):
+        return None
+    return max((c for c in PLAUSIBLE_CORE_COUNTS if c <= int(n)), default=PLAUSIBLE_CORE_COUNTS[0])
+
+
+def core_count_note(
+    user_set: bool, pin_cpu_cores: bool, machine: str = 'an AMD CPU', other: str = 'pass an Intel cpu'
+) -> str:
     """Where navigator.hardwareConcurrency came from and what changes it, for a
-    refusal that names the count. Mirrors fix_hardware_concurrency."""
+    refusal that names the count. `machine` is what has to report it and `other`
+    what else to pass. Mirrors fix_hardware_concurrency."""
     from camoucore.cpu_affinity import supported
 
     if user_set:
-        return 'You set that count; set one an AMD CPU reports, or pass an Intel cpu.'
+        return f'You set that count; set one {machine} reports, or {other}.'
     if not supported():
-        fix = 'This host cannot pin the browser to fewer cores, so pass an Intel cpu (or none)'
+        fix = f'This host cannot pin the browser to fewer cores, so {other} (or none)'
     elif pin_cpu_cores:
-        return 'pin_cpu_cores kept the count this identity drew; pass an Intel cpu (or none).'
+        return f'pin_cpu_cores kept the count this identity drew; {other} (or none).'
     else:
-        fix = 'Pass pin_cpu_cores=True to draw a count and pin the browser to it, or pass an Intel cpu (or none)'
+        fix = f'Pass pin_cpu_cores=True to draw a count and pin the browser to it, or {other} (or none)'
     return (
         "That is this host's logical core count: a page times parallel workers and measures it, "
-        f'so the launcher reports no other. {fix}, or run on a host whose count an AMD CPU reports.'
+        f'so the launcher reports no other. {fix}, or run on a host whose count {machine} reports.'
     )
 
 
@@ -2194,15 +2211,22 @@ def generate_fingerprint(
         bound = screen_conditions.get('screen')
         if bound is not None:
             screen_conditions = {'screen': lambda s: machine_screen(s) and bound(s)}
-    try:
-        fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
-    except Exception as exc:  # fpgen.exceptions.InvalidConstraints
-        if not screen_conditions or type(exc).__name__ != 'InvalidConstraints':
-            raise
-        # The screen bound is best-effort: a display the model has nothing to
-        # fit (a 1x1 Xvfb, a small panel) must not stop generation, and
-        # clamp_screen_to_display() still bounds the result afterwards.
-        fingerprint = _generator().generate(browser='Firefox', **conditions)
+    # The screen bound is best-effort: a display the model has nothing to fit
+    # (a 1x1 Xvfb, a small panel, a Mac on 1366x768) must not stop generation,
+    # and clamp_screen_to_display() still bounds the result afterwards. Decided
+    # before the draw from fpgen's trace: a bound no screen of the claimed OS
+    # fits raised RestrictiveConstraints, and over several OSes fpgen accepted
+    # the predicate and then sampled from nothing (a bare StopIteration).
+    # Ported from lang315/camoufox e0a3ed011 (#677).
+    bound = screen_conditions.get('screen')
+    if bound is not None:
+        from camoucore.fpgen_model import load_fpgen
+
+        others = {key: value for key, value in conditions.items() if key != 'screen'}
+        possible = load_fpgen().trace(target='screen', browser='Firefox', **others)
+        if not any(bound(result.value) for result in possible):
+            screen_conditions = {}
+    fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
 
     if window:  # User-specified outer window size
         handle_window_size(fingerprint, *window)

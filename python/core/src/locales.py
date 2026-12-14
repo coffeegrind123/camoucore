@@ -149,6 +149,9 @@ def handle_locales(locales: Union[str, List[str]], config: Dict[str, Any]) -> No
 
     # First, handle the first locale. This will be used for the intl api.
     intl_locale = handle_locale(locales[0])
+    # One unit: a language with no default script must not keep an older one
+    # (zh-TW after geoip's en-Latn-US became zh-Latn-TW).
+    config.pop('locale:script', None)
     config.update(intl_locale.as_config())
 
     if len(locales) < 2:

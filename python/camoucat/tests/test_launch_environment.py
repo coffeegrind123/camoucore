@@ -369,6 +369,51 @@ class TestGeoipIPv6:
         assert "webrtc:hostipv6" not in sent  # the browser does not read it
 
 
+class TestCallersLocaleIsOneUnit:
+    """A caller's locale replaces geoip's language, region and script together.
+
+    geoip's US draw carries locale:script Latn. A caller's locale="zh-TW" (no
+    default script) kept it, and the launch asked for zh-Latn-TW, a tag no
+    Firefox reports; a caller's own locale:language and locale:region got it
+    added too. Ported from lang315/camoufox 00f8afc8f (#557).
+    """
+
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0"
+    IPV4 = "203.0.113.7"
+    US = {"timezone": "America/Chicago", "locale:language": "en", "locale:region": "US", "locale:script": "Latn"}
+
+    def _launch(self, monkeypatch, config=None, **kwargs):
+        class Location:
+            def as_config(_self):
+                return dict(self.US)
+
+        sent = {}
+        monkeypatch.setattr(utils, "geoip_allowed", lambda: None)
+        monkeypatch.setattr(utils, "get_geolocation", lambda ip, **kw: Location())
+        monkeypatch.setattr(utils, "public_ipv6", lambda: None)
+        monkeypatch.setattr(utils, "get_env_vars", lambda config, *args, **kw: sent.update(config) or {})
+        prefs = utils.launch_options(
+            config={"navigator.userAgent": self.UA, **(config or {})}, geoip=self.IPV4,
+            i_know_what_im_doing=True, **kwargs
+        )["firefox_user_prefs"]
+        return sent, prefs["intl.locale.requested"]
+
+    def test_a_locale_without_a_default_script_drops_geoips(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch, locale="zh-TW")
+        assert "locale:script" not in sent
+        assert requested == "zh-TW"
+
+    def test_a_callers_locale_keys_get_none_of_geoips(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch, config={"locale:language": "zh", "locale:region": "TW"})
+        assert "locale:script" not in sent
+        assert requested == "zh-TW"
+
+    def test_geoips_locale_is_kept_whole_without_one_of_the_callers(self, monkeypatch, isolated_launch_dependencies):
+        sent, requested = self._launch(monkeypatch)
+        assert sent["locale:script"] == "Latn"
+        assert requested == "en-Latn-US"
+
+
 class TestPrefsReachStartup:
     """Launcher prefs must be readable by camoucat.cfg at startup.
 
@@ -699,3 +744,38 @@ class TestDesktopOnlyWarning:
             warnings.simplefilter("error")
             browser.new_context(viewport={"width": 800, "height": 600}, is_mobile=False)
             browser.new_page()
+
+
+class TestNoIntelMacOnACoreCountNoneHas:
+    """An x86 launch on a host whose core count no Intel Mac has draws no Mac.
+
+    The launch reports the host's logical core count (a page times parallel
+    workers and measures it), and no Intel Mac has 22. Measured on cg.22 with a
+    22-core host: os="macos" with an x86 cpu failed 6 of 6 launches with "No
+    recorded mac GPU fits a WxH screen", and with block_webgl 6 of 6 presented
+    an Intel Mac reporting 22 cores, which no machine is. Ported from
+    lang315/camoufox 492cda18d (#697).
+    """
+
+    X86 = {"arch": "x86", "manufacturer": "intel"}
+
+    def _drawn_os(self, monkeypatch, cores, **kwargs):
+        from camoucore.camoucat import fingerprints
+
+        monkeypatch.setattr(fingerprints, "host_cpu_count", lambda: cores)
+        drawn = []
+        monkeypatch.setattr(utils, "generate_fingerprint", lambda *a, **kw: drawn.append(kw.get("os")) or object())
+        utils.launch_options(cpu=self.X86, i_know_what_im_doing=True, **kwargs)
+        return drawn[0]
+
+    @pytest.mark.parametrize("cores", [22, 23])
+    def test_an_x86_mac_alone_is_refused(self, monkeypatch, isolated_launch_dependencies, cores):
+        with pytest.raises(ValueError, match="no Intel Mac reports 22 logical cores"):
+            self._drawn_os(monkeypatch, cores, os="macos")
+
+    def test_another_os_is_drawn_instead(self, monkeypatch, isolated_launch_dependencies):
+        # The OS is drawn per launch; 16 draws would all miss a Mac 1 time in 65536.
+        assert {self._drawn_os(monkeypatch, 22, os=["macos", "windows"]) for _ in range(16)} == {"windows"}
+
+    def test_a_count_an_intel_mac_has_still_draws_one(self, monkeypatch, isolated_launch_dependencies):
+        assert self._drawn_os(monkeypatch, 16, os="macos") == "macos"
