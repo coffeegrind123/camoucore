@@ -440,7 +440,7 @@ def _resolved_playwright_version_str() -> str:
 
 def get_pref_env_vars(prefs: Dict[str, Any]) -> Dict[str, str]:
     """
-    Pass the launcher's Firefox prefs to browser/settings/camoufox.cfg, which applies them
+    Pass the launcher's Firefox prefs to browser/settings/camoucat.cfg, which applies them
     at STARTUP (CAMOU_PREFS_1..N, chunked like CAMOU_CONFIG).
 
     Playwright's non-persistent launch writes no user.js: firefox_user_prefs only
@@ -1347,7 +1347,7 @@ def attach_no_viewport_default(target: Any) -> Any:
     the content window to become 1280x720 (TargetRegistry.updateViewportSize).
     When Camoucat is pinning the window to a spoofed size, that request can
     never be satisfied, and awaitViewportDimensions has no timeout -- so the
-    second new_page() hangs forever (daijro/camoufox#666).
+    second new_page() hangs forever (daijro/camoucat#666).
 
     With no_viewport, Juggler measures the window instead of resizing it, so the
     handshake resolves immediately and the page reports the spoofed dimensions
@@ -1404,7 +1404,7 @@ def attach_socks5_auth(target: Any) -> Any:
     """
     impl = getattr(target, '_impl_obj', target)
     original = getattr(impl, 'new_context', None)
-    if original is None or getattr(original, '_camoufox_socks5_auth', False):
+    if original is None or getattr(original, '_camoucat_socks5_auth', False):
         return target
 
     @wraps(original)
@@ -1415,7 +1415,7 @@ def attach_socks5_auth(target: Any) -> Any:
             await context.add_init_script(script=proxy_auth_init_script(auth))
         return context
 
-    new_context._camoufox_socks5_auth = True  # type: ignore[attr-defined]
+    new_context._camoucat_socks5_auth = True  # type: ignore[attr-defined]
     impl.new_context = new_context
     return target
 
@@ -1423,8 +1423,8 @@ def attach_socks5_auth(target: Any) -> Any:
 # Where a browser, context or page keeps the geometry its pages claim
 # (launch_geometry), and where NewContext() leaves its identity's for the
 # new_context() it is about to make.
-_GEOMETRY = '_camoufox_geometry'
-_NEXT_CONTEXT = '_camoufox_next_context'
+_GEOMETRY = '_camoucat_geometry'
+_NEXT_CONTEXT = '_camoucat_next_context'
 
 # The viewport Playwright gives a context that asks for neither a viewport nor
 # none (Playwright's DEFAULT_VIEWPORT).
@@ -1576,9 +1576,9 @@ def attach_viewport_fit(target: Any, geometry: Optional[Dict[str, Any]] = None) 
     original = getattr(impl, 'new_context', None)
     # Marked on the browser, not the method: one check per context, however
     # many other wrappers sit around it.
-    if original is None or vars(impl).get('_camoufox_viewport_fit'):
+    if original is None or vars(impl).get('_camoucat_viewport_fit'):
         return target
-    impl._camoufox_viewport_fit = True
+    impl._camoucat_viewport_fit = True
 
     @wraps(original)
     async def new_context(*args: Any, **kwargs: Any) -> Any:
@@ -1625,7 +1625,7 @@ def _install_viewport_size_check() -> None:
     from playwright._impl._page import Page
 
     original = Page.set_viewport_size
-    if getattr(original, '_camoufox_viewport_fit', False):
+    if getattr(original, '_camoucat_viewport_fit', False):
         return
 
     @wraps(original)
@@ -1633,7 +1633,7 @@ def _install_viewport_size_check() -> None:
         check_viewport_size(_geometry_of(self.context), viewportSize)
         return await original(self, viewportSize)
 
-    set_viewport_size._camoufox_viewport_fit = True  # type: ignore[attr-defined]
+    set_viewport_size._camoucat_viewport_fit = True  # type: ignore[attr-defined]
     Page.set_viewport_size = set_viewport_size
 
 
@@ -1673,25 +1673,31 @@ def attach_context_defaults(
 def plan_rendering(
     target_os: str,
     canvas_noise: Optional[bool],
-    named_gpu: bool,
+    named_gpu: Optional[Gpu],
     webgl_disabled: bool,
     probe: Callable[[], Optional[Gpu]],
 ) -> Tuple[bool, Optional[Gpu]]:
     """Whether the canvas is covered, and the host GPU the identity claims.
 
     The canvas renders on the host, so the identity claims what Firefox reports
-    there when it can: on the host's OS, with no GPU named, a GPU or software
-    renderer fpgen has recorded there. With WebGL off no GPU is claimed. Any
-    other identity contradicts the pixels, so the canvas is covered unless the
-    caller chose canvas_noise=False.
+    there when it can: on the host's OS, a GPU or software renderer fpgen has
+    recorded there, with no GPU named or that same one named. With WebGL off no
+    GPU is claimed. Any other identity contradicts the pixels, so the canvas is
+    covered unless the caller chose canvas_noise=False.
     """
     if canvas_noise:
         return True, None
-    if target_os == _host_os_key() and not named_gpu:
-        host = None if webgl_disabled else probe()
-        if host is None:
+    if target_os == _host_os_key():
+        try:
+            host = None if webgl_disabled else probe()
+        except (TimeoutError, RuntimeError):
+            # A named GPU needs no probe to be claimed, only to be left uncovered.
+            if named_gpu is None:
+                raise
+            host = None
+        if host is None and named_gpu is None:
             return False, None
-        if host in firefox_gpus(target_os):
+        if host in firefox_gpus(target_os) and named_gpu in (None, host):
             return False, host
     return canvas_noise is None, None
 
@@ -1742,7 +1748,7 @@ def host_identity(
     # Without the placeholder, the launch claimed the host's OS and no named GPU.
     host_os = _host_os_key()
     covered, gpu = plan_rendering(
-        host_os, None, False, bool(prefs.get('webgl.disabled')),
+        host_os, None, None, bool(prefs.get('webgl.disabled')),
         lambda: host_gpu(from_options['executable_path'], from_options['headless'], from_options['env'], prefs),
     )
     return None if covered else (host_os, gpu)
@@ -1768,7 +1774,7 @@ def context_identity(
     On a browser without the canvas placeholder they are the host's, since the
     canvas renders there; asking for anything else raises.
     """
-    host_identity = vars(browser).get('_camoufox_host_identity')
+    host_identity = vars(browser).get('_camoucat_host_identity')
     if host_identity is None:
         return os, None
     host_os, gpu = host_identity
@@ -1944,6 +1950,29 @@ def new_context_options(
 # The render node a display-less headless launch draws with (headless_render_node);
 # the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
 HEADLESS_RENDER_NODE_ENV = 'CAMOU_HEADLESS_RENDER_NODE'
+
+
+# The camoucat.cfg pref a build with native headless rendering sets.
+_NATIVE_HEADLESS_PREF = 'layers.gpu-process.allow-headless'
+
+
+def warn_if_virtual_display_deprecated(
+    display: Optional[VirtualDisplay], options: Dict[str, Any]
+) -> None:
+    """Point a headless='virtual' or 'virtual-gpu' launch to headless=True.
+
+    `display` is the one start_virtual_display() started, so a caller's own X
+    display (virtual_display=) never warns. Nor does a build whose headless mode
+    can still be told from a window: there the display is the better choice."""
+    path = options.get('executable_path')
+    if display is None or not path:
+        return
+    try:
+        cfg = build_file(path, 'camoucat.cfg').read_text(encoding='utf-8')
+    except OSError:
+        return
+    if f'defaultPref("{_NATIVE_HEADLESS_PREF}", true)' in cfg:
+        _warn_from_caller(WARNINGS_DATA['virtual_display_deprecated'], FutureWarning)
 
 
 def start_virtual_display(
@@ -2174,7 +2203,7 @@ def launch_options(
 
     Parameters:
         config (Optional[Dict[str, Any]]):
-            Camoucat properties to use. (read https://github.com/daijro/camoufox/blob/main/README.md)
+            Camoucat properties to use. (read https://github.com/daijro/camoucat/blob/main/README.md)
         os (Optional[ListOrString]):
             Operating system to use for the fingerprint generation.
             Can be "windows", "macos", "linux", or a list to randomly choose from.
@@ -2670,7 +2699,7 @@ def launch_options(
     # random 1-5 because browser.sessionhistory.max_entries=0 left the real
     # session history empty, so the honest value was 0 -- an impossible number,
     # since the HTML spec guarantees a browsing context always keeps its current
-    # entry. browser/settings/camoufox.cfg now runs Firefox's stock max_entries, so the
+    # entry. browser/settings/camoucat.cfg now runs Firefox's stock max_entries, so the
     # real value starts at 1 and grows with each navigation.
     #
     # Pinning it on top of that is strictly worse than leaving it alone: the
@@ -2914,7 +2943,7 @@ def launch_options(
     # _stock_profile_disk_capacity_kb for how Gecko derives it. Playwright's
     # profile is a throwaway directory under the system temp dir, which on a
     # tmpfs /tmp is a RAM-sized volume, so leaving Gecko to measure it reports a
-    # disk this machine does not have. Pinning the limit instead -- camoufox.cfg
+    # disk this machine does not have. Pinning the limit instead -- camoucat.cfg
     # used to set 50 GiB, which is exactly nsRFPService::GetSpoofedStorageLimit()
     # -- reports 10 GiB on every host, including hosts whose real disk is far
     # smaller and whose stock Firefox therefore reports capacity / 10.
@@ -2935,7 +2964,7 @@ def launch_options(
 
     # navigator.doNotTrack and navigator.globalPrivacyControl are pref-backed: the
     # getters, the worker getters and the DNT / Sec-GPC headers all read the same
-    # pref, so they are applied as prefs (daijro/camoufox#760). Stock Firefox 152
+    # pref, so they are applied as prefs (daijro/camoucat#760). Stock Firefox 152
     # reports "unspecified" and false, so a generated value is dropped unless the
     # caller set it.
     #
@@ -3155,13 +3184,10 @@ def launch_options(
     if not gpu_passthrough and not block_webgl:
         env = with_bundled_software_gl(browser_binary, headless, env, firefox_user_prefs)
 
+    pair = webgl_config or (config.get('webGl:vendor'), config.get('webGl:renderer'))
+    named_gpu = (pair[0], pair[1]) if all(pair) else None
     passthrough_family: Optional[str] = None
     if gpu_passthrough:
-        named_gpu = webgl_config or (
-            (config['webGl:vendor'], config['webGl:renderer'])
-            if config.get('webGl:vendor') and config.get('webGl:renderer')
-            else None
-        )
         passthrough_family = plan_passthrough(
             named_gpu, lambda: host_gpu(browser_binary, headless, env, firefox_user_prefs, True)
         )
@@ -3170,7 +3196,7 @@ def launch_options(
         cover_canvas, host = plan_rendering(
             target_os,
             canvas_noise,
-            bool(webgl_config or (config.get('webGl:vendor') and config.get('webGl:renderer'))),
+            named_gpu,
             bool(block_webgl),
             lambda: host_gpu(browser_binary, headless, env, firefox_user_prefs),
         )

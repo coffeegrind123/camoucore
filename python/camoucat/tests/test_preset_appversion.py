@@ -4,7 +4,7 @@ Tests that a device preset does not leak the host's operating system.
 Run with:
     cd python && python -m pytest tests/test_preset_appversion.py -v
 
-The regression these guard (daijro/camoufox#744): from_preset() sets
+The regression these guard (daijro/camoucat#744): from_preset() sets
 navigator.userAgent, platform and oscpu from the captured device, but never
 appVersion. Firefox reports appVersion as "5.0 (<OS token>)", so an unset value
 falls through to the host's own -- and a page reading two properties sees a
@@ -44,7 +44,7 @@ def _preset(platform: str, user_agent: str) -> dict:
         (
             "Linux x86_64",
             "Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0",
-            _X11,
+            _X11_UBUNTU,  # a drawn Linux identity is Ubuntu's Firefox
         ),
         (
             "Win32",
@@ -77,7 +77,7 @@ def test_app_version_agrees_with_the_user_agent():
     )
 
     assert "X11" in config["navigator.userAgent"]
-    assert config["navigator.appVersion"] == _X11
+    assert config["navigator.appVersion"] == _X11_UBUNTU
     assert "Macintosh" not in config["navigator.appVersion"]
     assert "Windows" not in config["navigator.appVersion"]
 
@@ -155,7 +155,7 @@ def test_a_drawn_app_version_follows_the_drawn_user_agent():
     }
     config = from_fpgen(fingerprint, "156")
 
-    assert config["navigator.appVersion"] == "5.0 (X11)"
+    assert config["navigator.appVersion"] == _X11_UBUNTU
 
 
 @pytest.mark.parametrize("os_name", ["macos", "linux", "windows"])

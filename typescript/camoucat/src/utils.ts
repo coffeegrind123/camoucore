@@ -704,7 +704,7 @@ export function warnIfExecutablePredatesPlaywright(
 }
 
 /**
- * Pass the launcher's Firefox prefs to browser/settings/camoufox.cfg, which applies them
+ * Pass the launcher's Firefox prefs to browser/settings/camoucat.cfg, which applies them
  * at STARTUP (CAMOU_PREFS_1..N, chunked like CAMOU_CONFIG).
  *
  * Playwright's non-persistent launch writes no user.js: firefoxUserPrefs only
@@ -1894,7 +1894,7 @@ export function attachStockMediaDefaults<T>(target: T): T {
 	return target;
 }
 
-const SOCKS5_AUTH = Symbol.for("camoufox.socks5Auth");
+const SOCKS5_AUTH = Symbol.for("camoucat.socks5Auth");
 
 /**
  * Let newContext()/newPage() of `target` take a SOCKS5 proxy with a username
@@ -1929,9 +1929,9 @@ export function attachSocks5Auth<T>(target: T): T {
 // (launchGeometry), where NewContext() leaves its identity's for the
 // newContext() it is about to make, and the mark of a fitted browser
 // (python/camoucat/src/utils.py _GEOMETRY, _NEXT_CONTEXT).
-const CAMOUFOX_GEOMETRY = Symbol.for("camoufox.geometry");
-const CAMOUFOX_NEXT_CONTEXT = Symbol.for("camoufox.nextContext");
-const CAMOUFOX_VIEWPORT_FIT = Symbol.for("camoufox.viewportFit");
+const CAMOUFOX_GEOMETRY = Symbol.for("camoucat.geometry");
+const CAMOUFOX_NEXT_CONTEXT = Symbol.for("camoucat.nextContext");
+const CAMOUFOX_VIEWPORT_FIT = Symbol.for("camoucat.viewportFit");
 
 /** The viewport Playwright gives a context that asks for neither a viewport nor none. */
 export const PLAYWRIGHT_DEFAULT_VIEWPORT = { width: 1280, height: 720 };
@@ -2418,24 +2418,35 @@ export type HostIdentity = [TargetOS | null, Gpu | null];
  * Whether the canvas is covered, and the host GPU the identity claims.
  *
  * The canvas renders on the host, so the identity claims the host's GPU when it
- * can: on the host's OS, with no GPU named, a GPU or software renderer fpgen has
- * recorded there. With WebGL off no GPU is claimed. Any other identity
- * contradicts the pixels, so the canvas is covered unless the caller chose
- * canvas_noise: false.
+ * can: on the host's OS, a GPU or software renderer fpgen has recorded there,
+ * with no GPU named or that same one named. With WebGL off no GPU is claimed.
+ * Any other identity contradicts the pixels, so the canvas is covered unless
+ * the caller chose canvas_noise: false.
  */
 export async function planRendering(
 	targetOs: string | null,
 	canvasNoise: boolean | null | undefined,
-	namedGpu: boolean,
+	namedGpu: Gpu | null,
 	webglDisabled: boolean,
 	probe: () => Promise<Gpu | null>,
 ): Promise<[boolean, Gpu | null]> {
 	if (canvasNoise) return [true, null];
-	if (targetOs && targetOs === utilsDeps.hostOsKey() && !namedGpu) {
-		const host = webglDisabled ? null : await probe();
-		if (host === null) return [false, null];
+	if (targetOs && targetOs === utilsDeps.hostOsKey()) {
+		let host: Gpu | null = null;
+		try {
+			if (!webglDisabled) host = await probe();
+		} catch (error) {
+			// A named GPU needs no probe to be claimed, only to be left uncovered.
+			// A bad CAMOUCAT_GPU_PROBE_TIMEOUT_S is the caller's mistake either way.
+			if (namedGpu === null || error instanceof ValueError) throw error;
+		}
+		if (host === null && namedGpu === null) return [false, null];
 		const recorded = await utilsDeps.firefoxGpus(targetOs);
+		const own =
+			!namedGpu || (namedGpu[0] === host?.[0] && namedGpu[1] === host[1]);
 		if (
+			host &&
+			own &&
 			recorded.some(
 				([vendor, renderer]) => vendor === host[0] && renderer === host[1],
 			)
@@ -2511,7 +2522,7 @@ export async function hostIdentity(
 	const [covered, gpu] = await planRendering(
 		hostOs,
 		undefined,
-		false,
+		null,
 		Boolean(prefs["webgl.disabled"]),
 		() =>
 			utilsDeps.hostGpu(
@@ -2587,7 +2598,7 @@ export function applyNoViewport(
  * the content window to become 1280x720 (TargetRegistry.updateViewportSize).
  * When Camoucat is pinning the window to a spoofed size, that request can
  * never be satisfied, and awaitViewportDimensions has no timeout -- so the
- * second newPage() hangs forever (daijro/camoufox#666). An explicit viewport
+ * second newPage() hangs forever (daijro/camoucat#666). An explicit viewport
  * from the caller always wins.
  */
 export function attachNoViewportDefault<T>(target: T): T {
@@ -2612,6 +2623,32 @@ export function attachNoViewportDefault<T>(target: T): T {
  * the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
  */
 export const HEADLESS_RENDER_NODE_ENV = "CAMOU_HEADLESS_RENDER_NODE";
+
+/** The camoucat.cfg pref a build with native headless rendering sets. */
+const NATIVE_HEADLESS_PREF = "layers.gpu-process.allow-headless";
+
+/**
+ * Point a headless="virtual" or "virtual-gpu" launch to headless=true.
+ *
+ * `display` is the one startVirtualDisplay() started, so a caller's own X
+ * display (virtual_display) never warns. Nor does a build whose headless mode
+ * can still be told from a window: there the display is the better choice.
+ */
+export function warnIfVirtualDisplayDeprecated(
+	display: VirtualDisplay | null,
+	executablePath: string | undefined,
+): void {
+	if (!display || !executablePath) return;
+	let cfg: string;
+	try {
+		cfg = fs.readFileSync(buildFile(executablePath, "camoucat.cfg"), "utf-8");
+	} catch {
+		return;
+	}
+	if (cfg.includes(`defaultPref("${NATIVE_HEADLESS_PREF}", true)`)) {
+		warn(loadWarnings().virtual_display_deprecated, "FutureWarning");
+	}
+}
 
 export async function startVirtualDisplay(
 	headless: Headless | undefined,
@@ -2722,7 +2759,7 @@ function toScreen(screen: ScreenConstraint): Screen {
 
 export interface LaunchOptions {
 	/** Camoucat properties to use.
-	 * (read https://github.com/daijro/camoufox/blob/main/README.md) */
+	 * (read https://github.com/daijro/camoucat/blob/main/README.md) */
 	config?: Record<string, any>;
 	/** Operating system to use for the fingerprint generation. Can be
 	 * "windows", "macos", "linux", or a list to randomly choose from. */
@@ -3309,7 +3346,7 @@ async function buildLaunchOptions({
 		}
 	}
 
-	// Deliberately NOT setting window.history.length: browser/settings/camoufox.cfg runs
+	// Deliberately NOT setting window.history.length: browser/settings/camoucat.cfg runs
 	// Firefox's stock max_entries, so the real value starts at 1 and grows with
 	// each navigation; pinning it would contradict history.back().
 
@@ -3562,7 +3599,7 @@ async function buildLaunchOptions({
 
 	// navigator.doNotTrack and navigator.globalPrivacyControl are pref-backed in
 	// Firefox; spoofing them anywhere else leaves the wire (or the worker)
-	// contradicting the API (daijro/camoufox#760). A stock Firefox 152 reports
+	// contradicting the API (daijro/camoucat#760). A stock Firefox 152 reports
 	// "unspecified" and false, so generated values are dropped unless the
 	// caller set them explicitly. screen.colorDepth is left as drawn.
 	if (!userSetDnt) {
@@ -3859,15 +3896,16 @@ async function buildLaunchOptions({
 		);
 	}
 
+	const namedPair = pyTruthy(webgl_config)
+		? (webgl_config as Gpu)
+		: [config["webGl:vendor"], config["webGl:renderer"]];
+	const namedGpu: [string, string] | null = namedPair.every(pyTruthy)
+		? [namedPair[0], namedPair[1]]
+		: null;
 	let passthroughFamily: string | null = null;
 	let coverCanvas: boolean;
 	let host: Gpu | null;
 	if (gpu_passthrough) {
-		const namedGpu: [string, string] | null = pyTruthy(webgl_config)
-			? (webgl_config as [string, string])
-			: pyTruthy(config["webGl:vendor"]) && pyTruthy(config["webGl:renderer"])
-				? [config["webGl:vendor"], config["webGl:renderer"]]
-				: null;
 		passthroughFamily = await planPassthrough(namedGpu, () =>
 			utilsDeps.hostGpu(
 				resolvedExecutable,
@@ -3882,9 +3920,7 @@ async function buildLaunchOptions({
 		[coverCanvas, host] = await planRendering(
 			targetOs,
 			canvas_noise,
-			pyTruthy(webgl_config) ||
-				(pyTruthy(config["webGl:vendor"]) &&
-					pyTruthy(config["webGl:renderer"])),
+			namedGpu,
 			Boolean(block_webgl),
 			() =>
 				utilsDeps.hostGpu(

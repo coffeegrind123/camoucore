@@ -152,7 +152,7 @@ const TALL_WINDOW = {
 
 function launched(geometry: Record<string, any>) {
 	const fake = fakeBrowser(null);
-	fake.browser[Symbol.for("camoufox.geometry")] = geometry;
+	fake.browser[Symbol.for("camoucat.geometry")] = geometry;
 	return fake;
 }
 

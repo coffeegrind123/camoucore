@@ -58,6 +58,7 @@ import {
 	spoofsWindowDimensions,
 	startVirtualDisplay,
 	takeBackContextGeometry,
+	warnIfVirtualDisplayDeprecated,
 } from "./utils.js";
 
 /** snake_case -> camelCase: the server's (core/src/launcher/server.ts). */
@@ -70,7 +71,8 @@ export { Camoucat as Camoufox };
 export interface NewBrowserOptions
 	extends Omit<LaunchOptions, "headless">,
 		GpuDisplayOptions {
-	/** Whether to run the browser headless. On Linux, `"virtual"` runs a real
+	/** Whether to run the browser headless. `"virtual"` and `"virtual-gpu"` are
+	 * deprecated in favor of `true`. On Linux, `"virtual"` runs a real
 	 * (non-headless) browser on an Xvfb display instead, and `"virtual-gpu"`
 	 * on a headless Xorg server bound to one GPU. */
 	headless?: Headless;
@@ -154,6 +156,7 @@ export async function NewBrowser(
 				debug,
 			});
 		}
+		warnIfVirtualDisplayDeprecated(virtualDisplay, fromOptions.executablePath);
 	} catch (error) {
 		// A failed launch must not leave the display behind.
 		virtualDisplay?.kill();
@@ -161,7 +164,7 @@ export async function NewBrowser(
 	}
 
 	// Playwright's default viewport deadlocks Juggler when the window is spoofed
-	// to a different size (daijro/camoufox#666), so default to no viewport.
+	// to a different size (daijro/camoucat#666), so default to no viewport.
 	const noViewportDefault = spoofsWindowDimensions(fromOptions);
 
 	// Pin the driver (and so the browser it is about to spawn) to as many cores

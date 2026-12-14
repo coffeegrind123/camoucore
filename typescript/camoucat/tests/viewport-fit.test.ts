@@ -268,12 +268,12 @@ describe.skipIf(!MODEL.ok)("attachViewportFit", () => {
 		});
 		const context = await browser.newContext({ viewport: null });
 		expect(context.scripts).toEqual([]);
-		expect(context[Symbol.for("camoufox.geometry")]).toEqual({
+		expect(context[Symbol.for("camoucat.geometry")]).toEqual({
 			os: "win",
 			screen: [1920, 1080],
 			window: LINUX_1366.window,
 		});
-		expect(browser[Symbol.for("camoufox.nextContext")]).toBeUndefined();
+		expect(browser[Symbol.for("camoucat.nextContext")]).toBeUndefined();
 	});
 });
 

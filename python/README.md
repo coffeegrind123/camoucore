@@ -1,6 +1,6 @@
 # CamouCore
 
-The [Camoucat](https://github.com/daijro/camoufox) (formerly Camoufox; Firefox)
+The [Camoucat](https://github.com/daijro/camoucat) (formerly Camoufox; Firefox)
 launcher, `camoucore.camoucat`, and the browser-independent core it is built
 on. A launcher keeps only what its engine needs and takes everything else from
 the core. `camoucore.camoufox` is the same launcher under its old name, and

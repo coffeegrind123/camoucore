@@ -74,6 +74,10 @@ const GPU_FAMILIES: Array<[string, RegExp]> = [
 // What the launcher itself adds to the browser's environment; none of it
 // changes which device Firefox renders on.
 const LAUNCHER_ENV = ["CAMOU_", "FONTCONFIG_FILE"];
+// Except the GPU a headless launch on Linux draws with (utils.startVirtualDisplay):
+// without it the probe reads the software rasterizer, and the identity claims
+// llvmpipe over the card's pixels.
+const RENDER_NODE_ENV = "CAMOU_HEADLESS_RENDER_NODE";
 
 /** A GPU as WEBGL_debug_renderer_info reports it: [vendor, renderer]. */
 export type Gpu = [string, string];
@@ -421,7 +425,11 @@ function hostProbe(
 	raw: boolean,
 ): Probe {
 	const hostEnv = Object.entries(env)
-		.filter(([key]) => !LAUNCHER_ENV.some((prefix) => key.startsWith(prefix)))
+		.filter(
+			([key]) =>
+				key === RENDER_NODE_ENV ||
+				!LAUNCHER_ENV.some((prefix) => key.startsWith(prefix)),
+		)
 		.map(([key, value]) => [key, String(value)])
 		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 	const hostPrefs = Object.keys(GPU_PREFS)

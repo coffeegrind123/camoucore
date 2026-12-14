@@ -65,7 +65,7 @@ EXECUTABLES: dict = {"camoucat": "{name}-bin"}
 # launcher: (the artifact its browser repository's CI uploads the Linux x86_64
 # build as, already staged with everything its own test jobs launch it with;
 # the archive inside, a release zip or a .tar.zst of the build's directory)
-BUILDS = {'camoucat': ('camoufox-dist', 'camoufox-dist.tar.zst')}
+BUILDS = {'camoucat': ('camoucat-dist', 'camoucat-dist.tar.zst')}
 # v159.0.1-beta.35, or a camoucat-pro-free release v159.0.1-beta.35-cg.19,
 # whose -cg.N numbers the release and is not part of its assets' build.
 TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)(?:-cg\.\d+)?$')

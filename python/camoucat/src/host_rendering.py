@@ -79,6 +79,10 @@ _GPU_FAMILIES = (
 # What the launcher itself adds to the browser's environment; none of it
 # changes which device Firefox renders on.
 _LAUNCHER_ENV = ('CAMOU_', 'FONTCONFIG_FILE')
+# Except the GPU a headless launch on Linux draws with (utils.start_virtual_display):
+# without it the probe reads the software rasterizer, and the identity claims
+# llvmpipe over the card's pixels.
+_RENDER_NODE_ENV = 'CAMOU_HEADLESS_RENDER_NODE'
 
 # The probe's browser claims Windows: camoucat-pro-free exposes
 # WEBGL_provoking_vertex under a Windows or macOS identity wherever the GL backs
@@ -236,7 +240,7 @@ def _probe_key(
     return (
         str(executable_path),
         bool(headless),
-        tuple(sorted((k, str(v)) for k, v in env.items() if not k.startswith(_LAUNCHER_ENV))),
+        tuple(sorted((k, str(v)) for k, v in env.items() if k == _RENDER_NODE_ENV or not k.startswith(_LAUNCHER_ENV))),
         tuple(sorted(probe_prefs.items())),
     )
 
