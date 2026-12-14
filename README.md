@@ -272,8 +272,10 @@ with its commits; anything not listed is upstream's.
   every first launch in a process spent about 9 s before the browser was up.
   The reading is saved and reused while the build, the GL libraries the launch
   points at and the host's GPU drivers are unchanged, for at most a day, keyed
-  by the display and GL variables only (a later process: 9.9 s to 1.9-2.8 s).
+  by the display and GL variables and the headless render node (a later
+  process: 9.9 s to 1.9-2.8 s).
   ([3784d12](https://github.com/coffeegrind123/camoucore/commit/3784d1227cad703b3cc676b756db78612493f483),
+  [7c0ef90](https://github.com/coffeegrind123/camoucore/commit/7c0ef9058d288ef2a74048175b855131591af205),
   `test_host_probe_cache.py`, `host-probe-cache.test.ts`)
 - **A myuri click inside an offset iframe lands.** myuri's frame walk compared
   windows in Juggler's isolated realm, where a frame's own window compares
