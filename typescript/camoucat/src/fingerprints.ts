@@ -1054,24 +1054,48 @@ export function coreCountNote(
 	userSet: boolean,
 	pinCpuCores: boolean,
 	canPinHost: boolean = cpuAffinitySupported(),
+	machine = "an AMD CPU",
+	other = "pass an Intel cpu",
 ): string {
 	if (userSet) {
-		return "You set that count; set one an AMD CPU reports, or pass an Intel cpu.";
+		return `You set that count; set one ${machine} reports, or ${other}.`;
 	}
 	let fix: string;
 	if (!canPinHost) {
-		fix =
-			"This host cannot pin the browser to fewer cores, so pass an Intel cpu (or none)";
+		fix = `This host cannot pin the browser to fewer cores, so ${other} (or none)`;
 	} else if (pinCpuCores) {
-		return "pin_cpu_cores kept the count this identity drew; pass an Intel cpu (or none).";
+		return `pin_cpu_cores kept the count this identity drew; ${other} (or none).`;
 	} else {
-		fix =
-			"Pass pin_cpu_cores=True to draw a count and pin the browser to it, or pass an Intel cpu (or none)";
+		fix = `Pass pin_cpu_cores=True to draw a count and pin the browser to it, or ${other} (or none)`;
 	}
 	return (
 		"That is this host's logical core count: a page times parallel workers and measures it, " +
-		`so the launcher reports no other. ${fix}, or run on a host whose count an AMD CPU reports.`
+		`so the launcher reports no other. ${fix}, or run on a host whose count ${machine} reports.`
 	);
+}
+
+/**
+ * The navigator.hardwareConcurrency this launch reports whatever it draws, or
+ * null when a drawn count is kept: fixHardwareConcurrency, asked before the
+ * draw. Ported from lang315/camoufox 492cda18d (#697).
+ *
+ * @param host overrides for the host probes (tests).
+ */
+export function reportedCoreCount(
+	config: Config,
+	userSet: boolean,
+	pinCpuCores: boolean,
+	host: HostCpu = {},
+): number | null {
+	if (userSet) {
+		const set = config["navigator.hardwareConcurrency"];
+		return typeof set === "number" ? set : null;
+	}
+	const n = "cpuCount" in host ? host.cpuCount : hostCpuCount();
+	if (!n || (pinCpuCores && (host.canPinHost ?? cpuAffinitySupported())))
+		return null;
+	const below = PLAUSIBLE_CORE_COUNTS.filter((c) => c <= Math.trunc(n));
+	return below.length ? below[below.length - 1] : PLAUSIBLE_CORE_COUNTS[0];
 }
 
 /** Force navigator.platform AND navigator.oscpu to match the UA's arch (Linux). */

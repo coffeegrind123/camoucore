@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import * as coherence from "../src/coherence.js";
 import {
 	isSoftwareRenderer,
+	reportedCoreCount,
 	setCpuDefault,
 	X86_INTEL_SHARE,
 } from "../src/fingerprints.js";
@@ -488,5 +489,38 @@ describe("libvpx realtime-only", () => {
 			).toBe(false);
 		}
 		expect(vpxRealtimeOnly({}, "lin")).toBe(false);
+	});
+});
+
+describe("an x86 Mac on a core count no Intel Mac has (test_launch_environment.py)", () => {
+	// Ported from lang315/camoufox 492cda18d (#697): the launch reports the
+	// host's count, and no Intel Mac has 22, so such a launch failed with a
+	// screen message or, without WebGL, presented a 22-core Intel Mac.
+	const X86 = { arch: "x86", manufacturer: "intel" };
+
+	it("refuses an x86 Mac alone, naming the count", async () => {
+		await expect(osForCpu(X86, "macos", 22, "note")).rejects.toThrow(
+			/no Intel Mac reports 22 logical cores\. note/,
+		);
+	});
+
+	it("draws another OS instead", async () => {
+		expect(await osForCpu(X86, ["macos", "windows"], 22)).toBe("windows");
+	});
+
+	it("keeps a Mac on a count an Intel Mac has", async () => {
+		expect(await osForCpu(X86, "macos", 16)).toBe("macos");
+	});
+
+	it("reports the snapped host count, or none when a drawn one is pinned", () => {
+		expect(reportedCoreCount({}, false, false, { cpuCount: 23 })).toBe(22);
+		expect(
+			reportedCoreCount({}, false, true, { cpuCount: 23, canPinHost: true }),
+		).toBeNull();
+		expect(
+			reportedCoreCount({ "navigator.hardwareConcurrency": 8 }, true, false, {
+				cpuCount: 23,
+			}),
+		).toBe(8);
 	});
 });

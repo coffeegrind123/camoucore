@@ -744,3 +744,38 @@ class TestDesktopOnlyWarning:
             warnings.simplefilter("error")
             browser.new_context(viewport={"width": 800, "height": 600}, is_mobile=False)
             browser.new_page()
+
+
+class TestNoIntelMacOnACoreCountNoneHas:
+    """An x86 launch on a host whose core count no Intel Mac has draws no Mac.
+
+    The launch reports the host's logical core count (a page times parallel
+    workers and measures it), and no Intel Mac has 22. Measured on cg.22 with a
+    22-core host: os="macos" with an x86 cpu failed 6 of 6 launches with "No
+    recorded mac GPU fits a WxH screen", and with block_webgl 6 of 6 presented
+    an Intel Mac reporting 22 cores, which no machine is. Ported from
+    lang315/camoufox 492cda18d (#697).
+    """
+
+    X86 = {"arch": "x86", "manufacturer": "intel"}
+
+    def _drawn_os(self, monkeypatch, cores, **kwargs):
+        from camoucore.camoucat import fingerprints
+
+        monkeypatch.setattr(fingerprints, "host_cpu_count", lambda: cores)
+        drawn = []
+        monkeypatch.setattr(utils, "generate_fingerprint", lambda *a, **kw: drawn.append(kw.get("os")) or object())
+        utils.launch_options(cpu=self.X86, i_know_what_im_doing=True, **kwargs)
+        return drawn[0]
+
+    @pytest.mark.parametrize("cores", [22, 23])
+    def test_an_x86_mac_alone_is_refused(self, monkeypatch, isolated_launch_dependencies, cores):
+        with pytest.raises(ValueError, match="no Intel Mac reports 22 logical cores"):
+            self._drawn_os(monkeypatch, cores, os="macos")
+
+    def test_another_os_is_drawn_instead(self, monkeypatch, isolated_launch_dependencies):
+        # The OS is drawn per launch; 16 draws would all miss a Mac 1 time in 65536.
+        assert {self._drawn_os(monkeypatch, 22, os=["macos", "windows"]) for _ in range(16)} == {"windows"}
+
+    def test_a_count_an_intel_mac_has_still_draws_one(self, monkeypatch, isolated_launch_dependencies):
+        assert self._drawn_os(monkeypatch, 16, os="macos") == "macos"
