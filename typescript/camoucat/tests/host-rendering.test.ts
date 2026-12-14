@@ -421,7 +421,11 @@ it("the probe draws on the headless launch's GPU", async () => {
 	// The probe rendered in software while the launch drew on the card, so
 	// every Linux identity on a machine with a GPU claimed llvmpipe.
 	const launch = vi.spyOn(firefox, "launch").mockResolvedValue({
-		newPage: async () => ({ evaluate: async () => null }),
+		newPage: async () => ({
+			setContent: async () => undefined,
+			addScriptTag: async () => undefined,
+			evaluate: async () => JSON.stringify({ gpu: null, webgl: null }),
+		}),
 		close: async () => undefined,
 	} as any);
 	const nodes = [129, 130].map((n) => ({

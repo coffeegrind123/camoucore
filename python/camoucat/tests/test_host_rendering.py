@@ -357,7 +357,8 @@ def test_the_probe_draws_on_the_headless_launch_s_gpu():
     from camoucore.camoucat import host_rendering
 
     nodes = [{"CAMOU_HEADLESS_RENDER_NODE": f"/dev/dri/renderD{n}"} for n in (129, 130)]
-    with mock.patch.object(host_rendering, "_host_gpu", return_value=HOST_GPU) as probe:
+    reading = {"gpu": list(HOST_GPU), "webgl": None}
+    with mock.patch.object(host_rendering, "_host_probe", return_value=reading) as probe:
         for node in nodes:
             host_gpu("/bin/camoucat", True, {"HOME": "/home/u", "CAMOU_CONFIG_1": "{}", **node}, {})
 
