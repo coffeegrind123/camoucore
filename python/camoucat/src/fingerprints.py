@@ -2218,13 +2218,15 @@ def generate_fingerprint(
     # fits raised RestrictiveConstraints, and over several OSes fpgen accepted
     # the predicate and then sampled from nothing (a bare StopIteration).
     # Ported from lang315/camoufox e0a3ed011 (#677).
-    bound = screen_conditions.get('screen')
-    if bound is not None:
+    # Its own name: `bound` above is a variable the machine's joined predicate
+    # reads when called, so rebinding it made that predicate call itself.
+    fits = screen_conditions.get('screen')
+    if fits is not None:
         from camoucore.fpgen_model import load_fpgen
 
         others = {key: value for key, value in conditions.items() if key != 'screen'}
         possible = load_fpgen().trace(target='screen', browser='Firefox', **others)
-        if not any(bound(result.value) for result in possible):
+        if not any(fits(result.value) for result in possible):
             screen_conditions = {}
     fingerprint = _generator().generate(browser='Firefox', **{**conditions, **screen_conditions})
 

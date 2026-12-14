@@ -35,3 +35,21 @@ def test_a_bound_that_fits_still_holds():
     for _ in range(20):
         width, height = _screen(generate_fingerprint(os="linux", screen=Screen(max_width=1366, max_height=768)))
         assert width <= 1366 and height <= 768
+
+
+def test_a_bound_beside_a_machines_screen_predicate_holds_both():
+    """An Intel Mac's screen predicate joins the bound (intel_mac_conditions).
+
+    The fallback first reused the name of the bound for the joined predicate,
+    which the join's closure then called as itself: every Intel Mac launch on a
+    bounded display recursed until RecursionError.
+    """
+    from camoucore.camoucat.coherence import APPLE_SILICON_PANELS, intel_mac_conditions
+
+    for _ in range(10):
+        fingerprint = generate_fingerprint(
+            os="macos", machine=intel_mac_conditions(), screen=Screen(max_width=1920, max_height=1200)
+        )
+        width, height = _screen(fingerprint)
+        assert width <= 1920 and height <= 1200
+        assert (width, height) not in APPLE_SILICON_PANELS
