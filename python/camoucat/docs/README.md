@@ -259,12 +259,26 @@ of the host backend's. Contexts of such a browser claim the launch's OS and
 GPU. It is not `passthrough`, which launches with no identity
 at all; the two cannot be combined.
 
+### Turn off ad blocking
+
+uBlock Origin is on by default and runs in each browser, where it takes memory:
+most in the first minute, less once it settles. If ads are already blocked elsewhere, such as by your proxy or
+DNS, leave it out:
+
+```python
+from camoucat.sync_api import Camoucat
+
+with Camoucat(exclude_addons=["UBO"]) as browser:
+    page = browser.new_page()
+    page.goto("https://example.com")
+```
+
 ### Headless modes
 
 | `headless=` | What runs | Notes |
 |---|---|---|
 | `False` (default) | A normal window | Needs a display. |
-| `True` | Firefox headless | Camoucat patches the headless tells it knows about. |
+| `True` | Firefox headless | Draws on the GPU, as a window does. macOS and Windows pick it. On Linux, only a build that says it can (`"headlessRenderNode": true` in its `capabilities.json`; no camoucat-pro-free release does yet) draws on a GPU: any other draws in software, or on a display's GL when there is one, and refuses a named GPU. There it is the host's only GPU or the one it booted on, with or without a display; `gpu=` or `CAMOUCAT_GPU` names another, and `gpu="software"` turns it off. With no GPU it draws in software, and so it does, with a `LeakWarning`, on a host with several where none is the one it booted on and none is named. |
 | `"virtual"` (deprecated) | A headed browser on a private Xvfb display | Linux only, needs `Xvfb` and `setpriv` (util-linux). Handled by `Camoucat`, `AsyncCamoucat`, `NewBrowser` and `launch_server`. The display is 1x1 unless `CAMOUCAT_VIRTUAL_DISPLAY_SIZE` (e.g. `1920x1080x24`) says otherwise. Xvfb has no GPU: canvas and WebGL render in software. |
 | `"virtual-gpu"` (deprecated) | A headed browser on a private, headless Xorg server bound to one GPU | Linux only, needs Xorg and the card's driver. Canvas and WebGL render on the card. Handled like `"virtual"`. See [The GPU display](#the-gpu-display). |
 
@@ -415,7 +429,7 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `telemetry` | `bool` | ignored | Retired: no telemetry is sent. See [Telemetry](#telemetry). |
 | `os` | `str` or `list[str]` | fpgen's real-world mix | `"windows"`, `"macos"`, `"linux"`, or a list to pick from. |
 | `headless` | `bool`, `"virtual"` or `"virtual-gpu"` | `False` | See [Headless modes](#headless-modes). |
-| `gpu` | `str` or `int` | `CAMOUCAT_GPU`, or the only GPU | The card for `headless="virtual-gpu"`. See [The GPU display](#the-gpu-display). Not taken by `launch_options`. |
+| `gpu` | `str` or `int` | `CAMOUCAT_GPU`, or the only GPU | The card for `headless=True` on Linux (there, unset, also the one the host booted on) and `headless="virtual-gpu"`. See [The GPU display](#the-gpu-display). Not taken by `launch_options`. |
 | `require_gpu` | `bool` | `True` | With `headless="virtual-gpu"`, fail the launch when the browser does not render on the card; `False` warns. Not taken by `launch_options`. |
 | `proxy` | `dict` | none | Playwright proxy: `server`, `username`, `password`, `bypass`. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `new_context()`. The credentials may be in the URL (`socks5://user:pass@host:port`, percent-encoded; the fields win), `socks5h://` is read as `socks5://`, and a SOCKS5 server needs an explicit port: anything else raises `InvalidProxy`. A `CAMOU_PROXY_CREDENTIALS` map (`{"host:port": {"username", "password"}}`) in `env` passes through to the browser, which reads it once and clears it. |
 | `proxy_dns` | `'doh'` or `'exit'` | `'doh'` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `'doh'`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `'exit'`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `'doh'` with one raises `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md). |
@@ -430,7 +444,7 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `fonts` | `list[str]` | none | Extra font families on top of the OS's own. |
 | `custom_fonts_only` | `bool` | `False` | Use only `fonts`, not the OS fonts. Warns: the font set no longer matches the OS. |
 | `addons` | `list[str]` | none | Paths to extracted Firefox addons (folders with a `manifest.json`). |
-| `exclude_addons` | `list[DefaultAddons]` | none | Default addons to leave out, e.g. `[DefaultAddons.UBO]`. |
+| `exclude_addons` | `list[DefaultAddons \| str]` | none | Default addons to leave out. uBlock Origin blocks ads by default; `["UBO"]` turns it off. |
 | `block_images` | `bool` | `None` | Block image loading. Warns: some WAFs detect it. `None` and `False` load images; `False` also refuses `low_bandwidth=3`. |
 | `block_webrtc` | `bool` | `False` | Disable WebRTC entirely. |
 | `block_webgl` | `bool` | `False` | Disable WebGL. Warns: many WAFs check for it. |

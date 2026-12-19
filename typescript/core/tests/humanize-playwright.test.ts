@@ -231,6 +231,48 @@ describe("myuri", () => {
 		).toBe(true);
 	});
 
+	it("names the frame elements around a locator, innermost first", async () => {
+		const { page } = await attachedPage({ mouse: myuri() });
+		const host = page[Symbol.for("camoucore.humanize-actions")].host;
+		const child = page.frameOf["#framed"];
+		page.frameOf["#framed"] = new page.FakeFrame(page, child, "grandchild");
+		const frames = await host.frames(page.locator("#framed"));
+		expect(frames.map((frame: any) => frame.name)).toEqual([
+			"element of grandchild",
+			"element of child",
+		]);
+		// The locator's own handle is let go of; a frame's element is asked for once.
+		expect(page.handles).toEqual([
+			["dispose", "handle of #framed"],
+			["frameElement", "grandchild"],
+			["frameElement", "child"],
+		]);
+		const again = await host.frames(page.locator("#framed"));
+		expect(again.map((frame: any, i: number) => frame === frames[i])).toEqual([
+			true,
+			true,
+		]);
+		expect(
+			page.handles.filter((h: unknown[]) => h[0] === "frameElement"),
+		).toHaveLength(2);
+		// myuri's page reads run on a frame's element as on a locator.
+		const at = { x: 1, y: 2, pressing: false };
+		expect(await host.evaluate(frames[0], HIT_TEST_JS, at)).toBeNull();
+		expect(page.handles.at(-1)).toEqual([
+			"evaluate",
+			"element of grandchild",
+			HIT_TEST_JS,
+			at,
+		]);
+	});
+
+	it("names no frame around a locator in the page's own window", async () => {
+		const { page } = await attachedPage({ mouse: myuri() });
+		const host = page[Symbol.for("camoucore.humanize-actions")].host;
+		expect(await host.frames(page.locator("#near"))).toEqual([]);
+		expect(page.handles).toEqual([]);
+	});
+
 	it("wheels an element into view in mouse notches", async () => {
 		const { browser, page } = await attachedPage({
 			mouse: myuri(),
