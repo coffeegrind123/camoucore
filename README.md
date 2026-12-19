@@ -47,6 +47,17 @@ with its commits; anything not listed is upstream's.
   it back fails.
   ([89763d3](https://github.com/coffeegrind123/camoucore/commit/89763d3376b5f146d61cccb56cf5589b1da8d39d), guard
   [test_no_camouwolf.py](python/core/tests/test_no_camouwolf.py))
+- **No Camoucat Pro client.** Upstream's 0.9.0 adds a client for its paid
+  Camoucat Pro service to the camoucat launcher
+  ([b4c9cde](https://github.com/CamouBrowser/camoucore/commit/b4c9cde8e6edac77458709c3eea2c6e603cb6974) and its follow-ups): an account key, leases
+  minted and released at `api.camoufox.com`, Pro build downloads and updates,
+  profile sync, managed proxies, and host profiles that send the machine's
+  OS, GPU, cores, memory and screen, and what a page reads of them, to that
+  API. None of it is taken: not the modules, their wiring into the launchers
+  and the CLI, the `pro` extra and its npm dependencies, nor the defaults-file
+  keys (`managed`, `profile`, `warm_plan`, `hardware`, `farm_gpu`). The
+  telemetry guard fails on the API's host name.
+  (guard [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
 
 ### Kept here after upstream removed it
 
@@ -95,6 +106,26 @@ with its commits; anything not listed is upstream's.
   ([61a7a6d](https://github.com/coffeegrind123/camoucore/commit/61a7a6d8266ebf808f4abc26bd7c229ddc772c98),
   [3c51514](https://github.com/coffeegrind123/camoucore/commit/3c51514b650ba47fccc6d5d39effaf497c518ca1); test
   [test_launch_geometry.py](python/camoucat/tests/test_launch_geometry.py))
+
+- **Identities are drawn from fpgen.** Upstream's 0.9.0 replaces fpgen with
+  BrowserForge 2 in the camoucat launcher
+  ([3116779](https://github.com/CamouBrowser/camoucore/commit/3116779ffff2bd2d1ed3a53c1a5c0495035299ca), with [d27a273](https://github.com/CamouBrowser/camoucore/commit/d27a273871dcf2ee211cc151e14fe4ad65ceef41)), which changes
+  the distribution of every drawn value. This fork keeps fpgen and the model
+  pin, and with it everything built on fpgen's traces (the host-limit filter
+  on recorded GPUs, the screen-bound fallback, context screens, font unit
+  rates), until the switch has been measured against the camoucat-pro-free
+  browser: how often a Windows or macOS GPU's record has no WebGL2 values,
+  whether an Intel Mac can still be drawn on Firefox 159, and that no desktop
+  launch draws a mobile identity. So the npm package still needs Node 22.15.
+- **The host GPU probe.** Upstream's
+  [58d8434](https://github.com/CamouBrowser/camoucore/commit/58d8434240a8726e27a40b37e48678392b591db1) stops reading the host's GPU: an identity
+  on the host's OS that names no GPU writes no GPU at all, and an identity
+  that claims one gets no WebGPU adapter. This fork keeps the probe and its
+  cache, since a launch on another OS filters recorded GPUs to the limits the
+  host honours, a host rendering on llvmpipe gets the bundled llvmpipe's
+  limits written over the driver's (written nothing, it would report limits
+  no stock llvmpipe has), and `gpu_passthrough` hands WebGPU the host's
+  adapter.
 
 ### Ported from camoucat-pro-free's launcher
 
@@ -236,7 +267,8 @@ with its commits; anything not listed is upstream's.
   but myuri takes any `cursory` 2.x (PyPI) and `cursory-js` ^2.1.0 (npm), so a
   new cursory release would reach users unreviewed. Both are pinned to 2.1.0,
   the release read for network access, telemetry and feature gating (none
-  found). ([bddb3b9](https://github.com/coffeegrind123/camoucore/commit/bddb3b9d90443c5568628e1e39cd1d52e9ef1573); from
+  found). pnpm's one-day hold on new releases applies to myuri here too;
+  upstream lifts it for myuri and browserforge-js. ([bddb3b9](https://github.com/coffeegrind123/camoucore/commit/bddb3b9d90443c5568628e1e39cd1d52e9ef1573); from
   [6d6892e](https://github.com/coffeegrind123/camoucat-pro-free/commit/6d6892ede95b5997be5aed345b6e3b8995249d0a))
 
 ### Other launcher fixes
@@ -251,7 +283,8 @@ with its commits; anything not listed is upstream's.
   identity on a 1366x768 display failed to launch (`RestrictiveConstraints`,
   which the fallback missed), and several OSes raised a bare `StopIteration`;
   the bound is decided from fpgen's trace before the draw. Ported from lang315's
-  e0a3ed011. ([23e28a5](https://github.com/coffeegrind123/camoucore/commit/23e28a5f79ff6c7259b0666fb39a6d93322945e6), `test_screen_bound_fallback.py`, `fingerprints.test.ts`)
+  e0a3ed011. ([23e28a5](https://github.com/coffeegrind123/camoucore/commit/23e28a5f79ff6c7259b0666fb39a6d93322945e6),
+  [0d67bd3](https://github.com/coffeegrind123/camoucore/commit/0d67bd35a9890985fefcbd87838d0c35935b30d2), `test_screen_bound_fallback.py`, `fingerprints.test.ts`)
 - **No x86 Mac on a core count no Intel Mac has.** On a 22-core host an x86
   macOS launch failed with a screen message, or with `block_webgl` presented a
   22-core Intel Mac. macOS alone is now refused naming the count, and among
@@ -296,7 +329,10 @@ with its commits; anything not listed is upstream's.
 - **A myuri click inside an offset iframe lands.** myuri's frame walk compared
   windows in Juggler's isolated realm, where a frame's own window compares
   unequal, so the frame's offset was added twice and the click missed silently
-  (0 of 3 on a test page; 3 of 3 with the fix). Ported from
+  (0 of 3 on a test page; 3 of 3 with the fix). The pinned myuri (5.1.5,
+  and 5.1.1 before it) no longer has either comparison the fix rewrites, so
+  it changes nothing there; whether 5.1.5's own frame handling lands such a
+  click is still to be measured. Ported from
   [introvert/camoufox](https://github.com/introvert/camoufox/commit/ddf2c7d4dedf611829a4a9f7233d17858f4d457b)
   (upstream [#1150](https://github.com/daijro/camoufox/pull/1150), open).
   ([818157d](https://github.com/coffeegrind123/camoucore/commit/818157d5711b226c8546c56efdcec9f17c42ec15))
@@ -382,12 +418,13 @@ with its commits; anything not listed is upstream's.
   [aa8d99c](https://github.com/coffeegrind123/camoucore/commit/aa8d99c982e63bf679652f2f6754e8399e1f6763),
   [2d1f5f2](https://github.com/coffeegrind123/camoucore/commit/2d1f5f2a53d384fdcd340f38e7ecfd5220cc7d37))
 - **A headless render node only for a build that reads it.** Upstream gives a
-  display-less headless Linux launch a GPU through
-  `CAMOU_HEADLESS_RENDER_NODE`, which no public browser reads; with several
-  GPUs and no boot card the pick raises `AmbiguousGpuSelection` and fails a
-  launch that worked. Here a build opts in with `"headlessRenderNode": true`
-  in its `capabilities.json`; without it the launch draws in software as
-  before, and `gpu=` naming a card is refused rather than ignored.
+  headless Linux launch a GPU through `CAMOU_HEADLESS_RENDER_NODE`, and takes
+  the display away for it, on any build whose `.cfg` sets
+  `layers.gpu-process.allow-headless`. Here a build opts in with
+  `"headlessRenderNode": true` in its `capabilities.json`, which the browser
+  change that reads the variable ships; no camoucat-pro-free release does
+  yet. Without it the launch keeps its display, or draws in software with
+  none, and `gpu=` naming a card is refused rather than ignored.
   ([81574eb](https://github.com/coffeegrind123/camoucore/commit/81574ebd828ccc03c69b54fae2e762804cda5439))
 - **The official source answers to its new name.** Upstream renamed
   daijro/camoufox to daijro/camoucat but its `Official` source lists only the
