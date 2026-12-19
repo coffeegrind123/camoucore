@@ -7,6 +7,10 @@ These checks scan both packages' sources, so a sync from upstream that brings
 any of it back fails here instead of shipping. The `telemetry` launch option
 and defaults-file key stay accepted and ignored (settings.RETIRED), so code
 written to turn it off keeps working.
+
+Nor is upstream's Camoucat Pro client taken (0.9.0): it mints leases from the
+same API and, for host profiles, sends the machine's hardware and what a page
+reads of it there. Its modules and their markers fail here too.
 """
 
 import re
@@ -26,6 +30,11 @@ FORBIDDEN = re.compile(
     r'(?i:api\.camoufox\.com|antibot|telemetry_enabled|telemetryEnabled|start_telemetry|startTelemetry'
     r'|class Telemetry|camoucore\.telemetry|/telemetry\.js)|[A-Z]+_TELEMETRY\b|DO_NOT_TRACK'
 )
+
+# Upstream's Pro client: its key and API variables, its key prefix, the lease
+# file a Pro build reads, and its release signing keys.
+PRO_MARKERS = re.compile(r'PRO_API|PRO_KEY|cfp_live_|CAMOU_LEASE_FILE|pro-release-public-keys')
+PRO_MODULES = re.compile(r'^(pro|pro[-_].+|managed|proxy_session|host_machine)\.(py|ts)$')
 
 
 def source_files():
@@ -53,5 +62,20 @@ def test_no_source_reports_outward(path):
         f'{n}: {line.strip()}'
         for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1)
         if FORBIDDEN.search(line)
+    ]
+    assert hits == []
+
+
+def test_no_pro_client_module():
+    found = [str(p.relative_to(ROOT)) for p in source_files() if PRO_MODULES.match(p.name)]
+    assert found == []
+
+
+@pytest.mark.parametrize('path', list(source_files()), ids=lambda p: str(p.relative_to(ROOT)))
+def test_no_source_holds_the_pro_client(path):
+    hits = [
+        f'{n}: {line.strip()}'
+        for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1)
+        if PRO_MARKERS.search(line)
     ]
     assert hits == []

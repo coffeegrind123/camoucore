@@ -1,6 +1,6 @@
 {
   "name": "camoucore",
-  "version": "0.8.3",
+  "version": "0.9.0",
   "description": "The Camoucat (formerly Camoufox) launcher and the core it is built on",
   "type": "module",
   "main": "dist/core/src/index.js",
@@ -59,7 +59,7 @@
   "//cursory-js": "myuri depends on cursory-js ^2.1.0; pinned exactly here so a new cursory-js release does not reach users unreviewed (python/pyproject.toml pins cursory the same way).",
   "//fpgen-js": "Pinned with the fpgen model pin (python/core/src/fpgen-model.json).",
   "dependencies": {
-    "@jwriter20/myuri": "5.1.1",
+    "@jwriter20/myuri": "5.1.5",
     "adm-zip": "^0.6.1",
     "cli-progress": "^3.12.0",
     "commander": "^14.0.0",

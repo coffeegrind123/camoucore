@@ -1240,8 +1240,7 @@ export function armEmulationFast(executablePath?: string | null): boolean {
  * True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
  * true in the capabilities.json it ships (utils.py headless_render_node_supported).
  * No public build does, and for one that does not the variable changes nothing,
- * so a display-less headless launch is not handed a GPU it would not draw on,
- * nor refused for one it could not pick (AmbiguousGpuSelection).
+ * so a headless launch is not handed a GPU it would not draw on.
  */
 export function headlessRenderNodeSupported(
 	executablePath?: string | null,
@@ -2637,13 +2636,62 @@ export function attachNoViewportDefault<T>(target: T): T {
  * with.
  */
 /**
- * The render node a display-less headless launch draws with (headlessRenderNode);
- * the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
+ * The render node a headless launch draws with (headlessRenderNode); the
+ * browser's glxtest and GfxInfo read it. Empty: Mesa's software rasterizer.
  */
 export const HEADLESS_RENDER_NODE_ENV = "CAMOU_HEADLESS_RENDER_NODE";
 
-/** The camoucat.cfg pref a build with native headless rendering sets. */
+/**
+ * The pref a build with native headless rendering sets in its .cfg, which is named
+ * after the product or, in a build from before the rename, its alias.
+ */
 const NATIVE_HEADLESS_PREF = "layers.gpu-process.allow-headless";
+
+/** Whether the build at `executablePath` sets the native-headless pref in its .cfg. */
+function drawsHeadlessOnGpu(executablePath: string): boolean {
+	for (const name of PRODUCT.names) {
+		let cfg: string;
+		try {
+			cfg = fs.readFileSync(buildFile(executablePath, `${name}.cfg`), "utf-8");
+		} catch {
+			continue;
+		}
+		return cfg.includes(`defaultPref("${NATIVE_HEADLESS_PREF}", true)`);
+	}
+	return false;
+}
+
+/**
+ * Have a headless=true launch on Linux draw on a GPU, as a window does: the one
+ * already named in `env`, else CAMOUCAT_GPU's or the host's only or boot GPU.
+ *
+ * Only on a build that reads HEADLESS_RENDER_NODE_ENV (headlessRenderNodeSupported);
+ * another draws in software, or on the display's GL when it has one. The display
+ * goes: 159.0-beta.49 ignores the named GPU when it has one, and headless Firefox
+ * needs none. It stays where there is no GPU.
+ */
+function drawHeadlessOnGpu(env: EnvVars, executablePath: string): void {
+	if (!utilsDeps.headlessRenderNodeSupported(executablePath)) {
+		if (
+			env[HEADLESS_RENDER_NODE_ENV] != null &&
+			(env.DISPLAY || env.WAYLAND_DISPLAY)
+		) {
+			throw new ValueError(
+				"gpu: this browser build draws headless=True on the display, not on a GPU you name " +
+					'(no "headlessRenderNode": true in its capabilities.json). ' +
+					"Unset DISPLAY and WAYLAND_DISPLAY, or use headless='virtual-gpu'.",
+			);
+		}
+		return;
+	}
+	if (env[HEADLESS_RENDER_NODE_ENV] == null) {
+		const node = utilsDeps.headlessRenderNode(undefined);
+		if (node === null) return;
+		env[HEADLESS_RENDER_NODE_ENV] = node;
+	}
+	delete env.DISPLAY;
+	delete env.WAYLAND_DISPLAY;
+}
 
 /**
  * Point a headless="virtual" or "virtual-gpu" launch to headless=true.
@@ -2657,13 +2705,7 @@ export function warnIfVirtualDisplayDeprecated(
 	executablePath: string | undefined,
 ): void {
 	if (!display || !executablePath) return;
-	let cfg: string;
-	try {
-		cfg = fs.readFileSync(buildFile(executablePath, "camoucat.cfg"), "utf-8");
-	} catch {
-		return;
-	}
-	if (cfg.includes(`defaultPref("${NATIVE_HEADLESS_PREF}", true)`)) {
+	if (drawsHeadlessOnGpu(executablePath)) {
 		warn(loadWarnings().virtual_display_deprecated, "FutureWarning");
 	}
 }
@@ -2677,14 +2719,7 @@ export async function startVirtualDisplay(
 	delete options.gpu;
 	delete options.require_gpu;
 	const env = options.env ?? process.env;
-	if (
-		headless === true &&
-		utilsDeps.hostOsKey() === "lin" &&
-		!(env.DISPLAY || env.WAYLAND_DISPLAY)
-	) {
-		// A desktop draws with its GPU, so a headless browser does too: the card
-		// gpu names, else the host's only or boot GPU (headlessRenderNode). With a
-		// display, headless Firefox uses that display's GL instead.
+	if (headless === true && utilsDeps.hostOsKey() === "lin") {
 		if (require_gpu !== undefined) {
 			throw new ValueError(
 				"require_gpu applies to headless='virtual-gpu' only",
@@ -2695,18 +2730,21 @@ export async function startVirtualDisplay(
 				launchBuild(options as { executable_path?: string; browser?: string }),
 			)
 		) {
-			// This fork: the build draws in software whatever is picked.
+			// This fork: the build draws in software, or on a display's GL, whatever is picked.
 			if (gpu != null && gpu !== "software") {
 				throw new ValueError(
 					`gpu=${JSON.stringify(gpu)}: this build does not read ${HEADLESS_RENDER_NODE_ENV} ` +
 						'(no "headlessRenderNode": true in its capabilities.json), so a ' +
-						"display-less headless launch draws in software; use headless='virtual-gpu'",
+						"headless launch does not draw on the GPU you name; use headless='virtual-gpu'",
 				);
 			}
 			return [null, headless];
 		}
-		const node = utilsDeps.headlessRenderNode(gpu);
-		if (node) options.env = { ...env, [HEADLESS_RENDER_NODE_ENV]: node };
+		if (gpu !== undefined) {
+			// "software" is an empty name: unset, launchOptions picks a card.
+			const node = utilsDeps.headlessRenderNode(gpu) ?? "";
+			options.env = { ...env, [HEADLESS_RENDER_NODE_ENV]: node };
+		}
 		return [null, headless];
 	}
 	let display: VirtualDisplay;
@@ -2722,7 +2760,7 @@ export async function startVirtualDisplay(
 		};
 	} else if (gpu !== undefined || require_gpu !== undefined) {
 		throw new ValueError(
-			"gpu applies to headless='virtual-gpu' and a display-less headless=true on Linux; " +
+			"gpu applies to headless='virtual-gpu' and headless=true on Linux; " +
 				"require_gpu to headless='virtual-gpu' only",
 		);
 	} else if (headless === "virtual") {
@@ -3009,23 +3047,6 @@ async function buildLaunchOptions({
 	// mappings supplied by callers. In particular, DISPLAY must not outlive the
 	// virtual display that owns it.
 	env = env == null ? ({ ...process.env } as EnvVars) : { ...env };
-	// A display-less headless launch on Linux draws on a GPU, as a desktop does:
-	// the one gpu named (startVirtualDisplay set it), else CAMOUCAT_GPU's or the
-	// host's only or boot GPU. Here and not only in NewBrowser, so a caller that
-	// launches with these options itself (Playwright's launch(), a Pro lease)
-	// gets the same GPU.
-	if (
-		headless === true &&
-		utilsDeps.hostOsKey() === "lin" &&
-		env[HEADLESS_RENDER_NODE_ENV] == null &&
-		!(env.DISPLAY || env.WAYLAND_DISPLAY) &&
-		utilsDeps.headlessRenderNodeSupported(
-			launchBuild({ executable_path, browser }),
-		)
-	) {
-		const node = utilsDeps.headlessRenderNode(undefined);
-		if (node) env[HEADLESS_RENDER_NODE_ENV] = node;
-	}
 	// CAMOUCAT_EXECUTABLE_PATH points every launch at a specific build without
 	// threading the path through each call site; the CI runners set it.
 	const envExecutable = (PRODUCT.getenv("EXECUTABLE_PATH") ?? "").trim();
@@ -3059,6 +3080,11 @@ async function buildLaunchOptions({
 		: utilsDeps.launchPath();
 	// Before anything else reads the build: the directory it probes is named after it.
 	utilsDeps.ensureBrowserProfileDir(env, resolvedExecutable);
+	// Here and not only in NewBrowser, so a caller that launches with these
+	// options itself (Playwright's launch()) gets the same GPU.
+	if (headless === true && utilsDeps.hostOsKey() === "lin") {
+		drawHeadlessOnGpu(env, resolvedExecutable);
+	}
 
 	// Handle virtual display
 	if (virtual_display) {

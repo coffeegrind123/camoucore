@@ -18,6 +18,7 @@ from unittest import mock
 import pytest
 
 from camoucore.camoucat import async_api, gpudisplay, host_rendering, server, sync_api, utils
+from camoucore.camoucat.product import PRODUCT
 from camoucore.camoucat.gpudisplay import (
     GPU_PREFS,
     GpuDevice,
@@ -117,6 +118,12 @@ class TestLaunch:
             sync_api.NewBrowser(mock.Mock(), headless='virtual-gpu')
         display.kill.assert_called_once()
 
+    @pytest.mark.parametrize('name', PRODUCT.names)
+    def test_native_headless_is_read_under_every_name_a_build_ships(self, tmp_path, name):
+        pref = 'defaultPref("layers.gpu-process.allow-headless", true);'
+        (tmp_path / f'{name}.cfg').write_text(pref)
+        assert utils._draws_headless_on_gpu(tmp_path / f'{name}-bin')
+
     @pytest.mark.parametrize('native, display, warned', [
         (True, True, True),
         (False, True, False),  # headless=True can still be told from a window there
@@ -158,7 +165,7 @@ class TestLaunch:
 
 
 class TestHeadlessGpu:
-    """headless=True on Linux with no display draws with a GPU, as a desktop does."""
+    """headless=True on Linux draws with a GPU, as a window does."""
 
     @pytest.fixture(autouse=True)
     def linux(self, monkeypatch):
@@ -193,14 +200,14 @@ class TestHeadlessGpu:
         assert (display, headless, picked) == (None, True, ['01:00.0'])
         assert kwargs == {'env': {'HOME': '/home/u', utils.HEADLESS_RENDER_NODE_ENV: '/dev/dri/renderD129'}}
 
-    def test_software_sets_nothing(self, monkeypatch):
-        monkeypatch.setattr(utils, 'headless_render_node', lambda gpu: None)
+    def test_software_hands_the_browser_an_empty_name(self):
         kwargs = {'gpu': 'software', 'env': {}}
         utils.start_virtual_display(True, False, kwargs)
-        assert kwargs == {'env': {}}
+        # Empty, not unset: launch_options picks a card for a launch that names none.
+        assert kwargs == {'env': {utils.HEADLESS_RENDER_NODE_ENV: ''}}
 
-    @pytest.mark.parametrize('display', [{'DISPLAY': ':0'}, {'WAYLAND_DISPLAY': 'wayland-0'}])
-    def test_a_headless_launch_with_a_display_uses_its_gl(self, monkeypatch, display):
+    @pytest.mark.parametrize('display', [{}, {'DISPLAY': ':0'}, {'WAYLAND_DISPLAY': 'wayland-0'}])
+    def test_with_no_card_named_launch_options_picks(self, monkeypatch, display):
         monkeypatch.setattr(utils, 'headless_render_node', lambda gpu: pytest.fail('picked a GPU'))
         kwargs = {'env': dict(display)}
         utils.start_virtual_display(True, False, kwargs)

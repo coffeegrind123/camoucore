@@ -865,8 +865,7 @@ def headless_render_node_supported(path: Optional[Path] = None) -> bool:
     """True when the build reads CAMOU_HEADLESS_RENDER_NODE: "headlessRenderNode":
     true in the capabilities.json it ships. No public build does (upstream's
     paid one does), and for one that does not the variable changes nothing, so
-    a display-less headless launch is not handed a GPU it would not draw on,
-    nor refused for one it could not pick (AmbiguousGpuSelection)."""
+    a headless launch is not handed a GPU it would not draw on."""
     try:
         if path is None:
             from .pkgman import camoucat_path
@@ -1960,13 +1959,50 @@ def new_context_options(
     return opts
 
 
-# The render node a display-less headless launch draws with (headless_render_node);
-# the browser's glxtest and GfxInfo read it. Unset: Mesa's software rasterizer.
+# The render node a headless launch draws with (headless_render_node); the browser's
+# glxtest and GfxInfo read it. Empty or unset: Mesa's software rasterizer.
 HEADLESS_RENDER_NODE_ENV = 'CAMOU_HEADLESS_RENDER_NODE'
 
 
-# The camoucat.cfg pref a build with native headless rendering sets.
+# The pref a build with native headless rendering sets in its .cfg, which is named
+# after the product or, in a build from before the rename, its alias.
 _NATIVE_HEADLESS_PREF = 'layers.gpu-process.allow-headless'
+
+
+def _draws_headless_on_gpu(executable_path: Any) -> bool:
+    """Whether the build at `executable_path` sets the native-headless pref in its .cfg."""
+    for name in PRODUCT.names:
+        try:
+            cfg = build_file(executable_path, f'{name}.cfg').read_text(encoding='utf-8')
+        except OSError:
+            continue
+        return f'defaultPref("{_NATIVE_HEADLESS_PREF}", true)' in cfg
+    return False
+
+
+def _draw_headless_on_gpu(env: Dict[str, Any], executable_path: Any) -> None:
+    """Have a headless=True launch on Linux draw on a GPU, as a window does: the
+    one already named in `env`, else CAMOUCAT_GPU's or the host's only or boot GPU.
+
+    Only on a build that reads HEADLESS_RENDER_NODE_ENV (headless_render_node_supported);
+    another draws in software, or on the display's GL when it has one. The display
+    goes: 159.0-beta.49 ignores the named GPU when it has one, and headless Firefox
+    needs none. It stays where there is no GPU."""
+    if not headless_render_node_supported(Path(executable_path)):
+        if HEADLESS_RENDER_NODE_ENV in env and (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY')):
+            raise ValueError(
+                'gpu: this browser build draws headless=True on the display, not on a GPU you name '
+                '(no "headlessRenderNode": true in its capabilities.json). '
+                'Unset DISPLAY and WAYLAND_DISPLAY, or use headless=\'virtual-gpu\'.'
+            )
+        return
+    if HEADLESS_RENDER_NODE_ENV not in env:
+        node = headless_render_node(None)
+        if node is None:
+            return
+        env[HEADLESS_RENDER_NODE_ENV] = node
+    env.pop('DISPLAY', None)
+    env.pop('WAYLAND_DISPLAY', None)
 
 
 def warn_if_virtual_display_deprecated(
@@ -1980,19 +2016,15 @@ def warn_if_virtual_display_deprecated(
     path = options.get('executable_path')
     if display is None or not path:
         return
-    try:
-        cfg = build_file(path, 'camoucat.cfg').read_text(encoding='utf-8')
-    except OSError:
-        return
-    if f'defaultPref("{_NATIVE_HEADLESS_PREF}", true)' in cfg:
+    if _draws_headless_on_gpu(path):
         _warn_from_caller(WARNINGS_DATA['virtual_display_deprecated'], FutureWarning)
 
 
 def start_virtual_display(
     headless: Any, debug: Optional[bool], kwargs: Dict[str, Any]
 ) -> Tuple[Optional[VirtualDisplay], Any]:
-    """Start the display headless='virtual' or 'virtual-gpu' asks for, or pick
-    the GPU a display-less headless=True launch on Linux draws with.
+    """Start the display headless='virtual' or 'virtual-gpu' asks for, or hand
+    a headless=True launch on Linux the GPU gpu= names.
 
     Pops the display's own options from `kwargs` and points the launch at the
     display. Returns the display, or None, and the headless value to launch with.
@@ -2000,24 +2032,21 @@ def start_virtual_display(
     gpu = kwargs.pop('gpu', None)
     require_gpu = kwargs.pop('require_gpu', None)
     env = environ if kwargs.get('env') is None else kwargs['env']
-    if headless is True and _host_os_key() == 'lin' and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY')):
-        # A desktop draws with its GPU, so a headless browser does too: the card
-        # gpu= names, else the host's only or boot GPU (headless_render_node).
-        # With a display, headless Firefox uses that display's GL instead.
+    if headless is True and _host_os_key() == 'lin':
         if require_gpu is not None:
             raise ValueError("require_gpu applies to headless='virtual-gpu' only")
         if not headless_render_node_supported(_launch_build(kwargs, env)):
-            # This fork: the build draws in software whatever is picked.
+            # This fork: the build draws in software, or on a display's GL, whatever is picked.
             if gpu is not None and gpu != 'software':
                 raise ValueError(
                     f"gpu={gpu!r}: this build does not read {HEADLESS_RENDER_NODE_ENV} "
                     "(no \"headlessRenderNode\": true in its capabilities.json), so a "
-                    "display-less headless launch draws in software; use headless='virtual-gpu'"
+                    "headless launch does not draw on the GPU you name; use headless='virtual-gpu'"
                 )
             return None, headless
-        node = headless_render_node(gpu)
-        if node:
-            kwargs['env'] = {**env, HEADLESS_RENDER_NODE_ENV: node}
+        if gpu is not None:
+            # 'software' is an empty name: unset, launch_options picks a card.
+            kwargs['env'] = {**env, HEADLESS_RENDER_NODE_ENV: headless_render_node(gpu)}
         return None, headless
     if headless == 'virtual-gpu':
         display: VirtualDisplay = GpuDisplay(
@@ -2026,7 +2055,7 @@ def start_virtual_display(
         kwargs['firefox_user_prefs'] = {**GPU_PREFS, **(kwargs.get('firefox_user_prefs') or {})}
     elif gpu is not None or require_gpu is not None:
         raise ValueError(
-            "gpu applies to headless='virtual-gpu' and a display-less headless=True on Linux; "
+            "gpu applies to headless='virtual-gpu' and headless=True on Linux; "
             "require_gpu to headless='virtual-gpu' only"
         )
     elif headless == 'virtual':
@@ -2072,7 +2101,7 @@ def _passthrough_options(
     proxy_dns: Optional[str],
     proxy_optimistic_data: Optional[bool],
     addons: List[str],
-    exclude_addons: Optional[List[DefaultAddons]],
+    exclude_addons: Optional[List[Union[DefaultAddons, str]]],
     config: Dict[str, Any],
     firefox_user_prefs: Dict[str, Any],
     user_pref_keys: set,
@@ -2181,7 +2210,7 @@ def launch_options(
     addons: Optional[List[str]] = None,
     fonts: Optional[List[str]] = None,
     custom_fonts_only: Optional[bool] = None,
-    exclude_addons: Optional[List[DefaultAddons]] = None,
+    exclude_addons: Optional[List[Union[DefaultAddons, str]]] = None,
     screen: Optional[Screen] = None,
     window: Optional[Tuple[int, int]] = None,
     fingerprint: Optional[Dict[str, Any]] = None,
@@ -2259,8 +2288,8 @@ def launch_options(
             Takes a list of font family names that are installed on the system.
         custom_fonts_only (Optional[bool]):
             If enabled, OS-specific system fonts will be not be passed to Camoucat.
-        exclude_addons (Optional[List[DefaultAddons]]):
-            Default addons to exclude. Passed as a list of camoucat.DefaultAddons enums.
+        exclude_addons (Optional[List[Union[DefaultAddons, str]]]):
+            Default addons to exclude, e.g. ["UBO"] to launch without uBlock Origin.
         screen (Optional[Screen]):
             Constrains the screen dimensions of the generated fingerprint.
             Takes a camoucat.fingerprints.Screen instance.
@@ -2431,18 +2460,6 @@ def launch_options(
     # mappings supplied by callers. In particular, DISPLAY must not outlive the
     # virtual display that owns it.
     env = dict(environ) if env is None else dict(env)
-    # A display-less headless launch on Linux draws on a GPU, as a desktop does:
-    # the one gpu= named (start_virtual_display set it), else CAMOUCAT_GPU's or
-    # the host's only or boot GPU. Here and not only in NewBrowser, so a caller
-    # that launches with these options itself (Playwright's launch(), a Pro
-    # lease) gets the same GPU.
-    if (headless is True and _host_os_key() == 'lin' and HEADLESS_RENDER_NODE_ENV not in env
-            and not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY'))
-            and headless_render_node_supported(_launch_build(
-                {'executable_path': executable_path, 'browser': browser}, env))):
-        node = headless_render_node(None)
-        if node:
-            env[HEADLESS_RENDER_NODE_ENV] = node
     # CAMOUCAT_EXECUTABLE_PATH points every launch at a specific build without
     # threading the path through each call site; the CI runners set it for the
     # browser/tests/playwright/patches guards, which construct AsyncCamoucat directly.
@@ -2469,6 +2486,10 @@ def launch_options(
     browser_binary = str(executable_path) if executable_path else launch_path()
     # Before anything else reads the build: the directory it probes is named after it.
     ensure_browser_profile_dir(env, browser_binary)
+    # Here and not only in NewBrowser, so a caller that launches with these
+    # options itself (Playwright's launch()) gets the same GPU.
+    if headless is True and _host_os_key() == 'lin':
+        _draw_headless_on_gpu(env, browser_binary)
 
     # Handle virtual display
     if virtual_display:
