@@ -2277,7 +2277,7 @@ export function generateContextFingerprint({
 		// The Windows voice list is the display language's pack, so the voices
 		// are drawn again for the locale, as launchOptions() draws them after
 		// resolving its own. A Linux grid does not depend on the locale, and a
-		// second draw could pick another Ubuntu release than the fonts did, so
+		// second draw could pick another Ubuntu release than the launch's, so
 		// a Linux identity keeps its first draw.
 		const voiceOs = targetOsFromPlatform(
 			pyStr(get(config, "navigator.platform", "")),

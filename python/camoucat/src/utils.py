@@ -2284,10 +2284,10 @@ def launch_options(
         addons (Optional[List[str]]):
             List of Firefox addons to use.
         fonts (Optional[List[str]]):
-            Fonts to load into Camoucat (in addition to the default fonts for the target `os`).
-            Takes a list of font family names that are installed on the system.
+            The font families a page finds, in place of the list drawn for the target `os`.
         custom_fonts_only (Optional[bool]):
-            If enabled, OS-specific system fonts will be not be passed to Camoucat.
+            With `fonts`: turn off Firefox's own bundled-font loading. On Linux the claimed OS's
+            fonts come through fontconfig and still load.
         exclude_addons (Optional[List[Union[DefaultAddons, str]]]):
             Default addons to exclude, e.g. ["UBO"] to launch without uBlock Origin.
         screen (Optional[Screen]):
