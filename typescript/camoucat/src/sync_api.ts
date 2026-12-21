@@ -26,6 +26,7 @@ import { SELECTOR } from "../../core/src/locales.js";
 import type { VirtualDisplay } from "../../core/src/virtdisplay.js";
 import { attach } from "./_humanize_playwright.js";
 import { attachDriverDefaults } from "./driver_defaults.js";
+import { ValueError } from "./exceptions.js";
 import { generateContextFingerprint } from "./fingerprints.js";
 import { normalize } from "./humanize.js";
 import { validatedProxy } from "./ip.js";
@@ -135,7 +136,11 @@ export async function NewBrowser(
 
 	let fromOptions = from_options;
 	// Options the caller built leave its contexts to the caller
-	// (hostIdentity).
+	// (hostIdentity), and a passthrough browser's contexts claim nothing. Only a
+	// launch built here is known to be passthrough.
+	const passthrough =
+		Boolean(kwargs.passthrough) &&
+		!(from_options && Object.keys(from_options).length);
 	let canvasNoise: boolean | null = false;
 	let gpuPassthrough = false;
 	try {
@@ -143,7 +148,9 @@ export async function NewBrowser(
 			// Omitted is this fork's default, false (never covered, as
 			// launchOptions); an explicit null asks for the automatic cover.
 			canvasNoise =
-				kwargs.canvas_noise === undefined ? false : kwargs.canvas_noise;
+				passthrough || kwargs.canvas_noise === undefined
+					? false
+					: kwargs.canvas_noise;
 			gpuPassthrough = Boolean(kwargs.gpu_passthrough);
 			// Opt-in (2026-09-17). Pinning keeps the identity's core count by
 			// constraining the browser to that many cores; it costs real CPU,
@@ -181,6 +188,7 @@ export async function NewBrowser(
 				virtualDisplay,
 				canvasNoise,
 				gpuPassthrough,
+				passthrough,
 			),
 			kwargs.humanize,
 			launchOs(fromOptions as Record<string, any>),
@@ -219,6 +227,7 @@ async function launchWith(
 	virtualDisplay: VirtualDisplay | null,
 	canvasNoise: boolean | null | undefined,
 	gpuPassthrough: boolean,
+	passthrough: boolean,
 ): Promise<Browser | BrowserContext> {
 	// Persistent context. Python passes user_data_dir inside the options; the
 	// JS API takes it positionally. A user_data_dir alone also selects it.
@@ -262,6 +271,7 @@ async function launchWith(
 	attachDesktopOnlyWarning(browser);
 	attachDriverDefaults(browser);
 	(browser as any)._camoucatHostIdentity = identity;
+	(browser as any)._camoucatPassthrough = passthrough;
 	(browser as any)._camoucatLaunchCores = launchCores(fromOptions);
 	(browser as any)._camoucatCpuArch = launchCpuArch(fromOptions);
 	(browser as any)._camoucatHostWebgl = launchHostWebgl(fromOptions);
@@ -309,6 +319,25 @@ export async function NewContext(
 	// Validated before the exit lookup goes through it: socks5h is read as
 	// socks5, URL credentials become fields, and a malformed server fails here.
 	proxy = validatedProxy(proxy);
+
+	// A passthrough browser presents this machine, so its contexts claim
+	// nothing: no identity, and no exit lookup for a proxy.
+	if ((browser as any)._camoucatPassthrough === true) {
+		const identity = Object.entries({ preset, os, ff_version, webrtc_ip })
+			.filter(([, value]) => value != null)
+			.map(([name]) => name);
+		if (identity.length) {
+			throw new ValueError(
+				"This browser was launched with passthrough: true, so its contexts present this machine: " +
+					`pass no ${identity.join(", ")}.`,
+			);
+		}
+		const opts: Record<string, any> = { ...contextOptions };
+		if (proxy) opts.proxy = proxy;
+		if (geolocation) opts.geolocation = geolocation;
+		attachSocks5Auth(browser);
+		return browser.newContext(opts);
+	}
 
 	// Python's fpgen loads its model on import; here it is fetched on first use.
 	// launchOptions() awaits it, but a browser from connect() or a custom

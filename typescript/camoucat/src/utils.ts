@@ -39,7 +39,11 @@ import {
 	validateTimezone,
 } from "../../core/src/launcher/utils.js";
 import { handleLocales } from "../../core/src/locales.js";
-import { VirtualDisplay } from "../../core/src/virtdisplay.js";
+import {
+	checkPassthrough,
+	warnPassthrough,
+} from "../../core/src/passthrough.js";
+import { SCREEN_KEY, VirtualDisplay } from "../../core/src/virtdisplay.js";
 import { addDefaultAddons, confirmPaths, type DefaultAddon } from "./addons.js";
 import * as coherence from "./coherence.js";
 import {
@@ -66,7 +70,6 @@ import {
 	fixHardwareConcurrency,
 	fixNavigatorArch,
 	followBaselineProtection,
-	fontUnitFamilies,
 	fromFpgen,
 	fromPreset,
 	generateFingerprint,
@@ -548,8 +551,12 @@ export const utilsDeps = {
 	getGeolocation,
 	validateConfig: (config: Record<string, any>, p?: string | null) =>
 		validateConfig(config, p),
-	getEnvVars: (config: Record<string, any>, uaOs: string, p?: string | null) =>
-		getEnvVars(config, uaOs, p),
+	getEnvVars: (
+		config: Record<string, any>,
+		uaOs: string,
+		p?: string | null,
+		fontconfig?: boolean,
+	) => getEnvVars(config, uaOs, p, fontconfig),
 };
 
 /*
@@ -618,7 +625,7 @@ function generateFontconfig(
 	//
 	// The bundle stores each face ONCE, in a directory named for the set of
 	// OSes that use it (L, M, W, LM, LW, MW, LMW) -- see browser/bundle/fonts/groups.json
-	// and browser/scripts/gen-font-groups.py. An OS reads the groups its letter appears
+	// and docs/FONTS.md in camoucat-pro-free. An OS reads the groups its letter appears
 	// in, so nothing has to be hidden after the fact.
 	let scanDirs: string[] = [];
 	const groupsPath = path.join(fontsDir, "groups.json");
@@ -742,6 +749,8 @@ export function getEnvVars(
 	configMap: Record<string, any>,
 	userAgentOs: string,
 	executablePath?: string | null,
+	/** false leaves the host's own fontconfig, for a passthrough launch. */
+	fontconfig = true,
 ): EnvVars {
 	const envVars: EnvVars = {};
 	const configStr = configJson(configMap);
@@ -753,7 +762,7 @@ export function getEnvVars(
 		envVars[`CAMOU_CONFIG_${i + 1}`] = chunk;
 	});
 
-	if (osName === "lin") {
+	if (osName === "lin" && fontconfig) {
 		// https://github.com/coryking/camoufox/commit/f21eeb2850a74cc104fb57e17e0a2fa27b7a2a28
 		// Thanks @coryking
 		const directoryMap: Record<string, string> = {
@@ -2764,7 +2773,13 @@ export async function startVirtualDisplay(
 				"require_gpu to headless='virtual-gpu' only",
 		);
 	} else if (headless === "virtual") {
-		display = new VirtualDisplay(PRODUCT, debug ?? false);
+		// A passthrough browser reports the display's own size, so its display is a
+		// common monitor rather than the 1x1 root an injected screen hides.
+		const screen =
+			options.passthrough && !PRODUCT.getenv(SCREEN_KEY)
+				? PASSTHROUGH_SCREEN
+				: undefined;
+		display = new VirtualDisplay(PRODUCT, debug ?? false, screen);
 	} else {
 		return [null, headless];
 	}
@@ -2956,6 +2971,11 @@ export interface LaunchOptions {
 	 * for its OS and screen; an identity of the host's OS uses the host
 	 * display's, as stock does. */
 	display_profile?: DisplayProfileOption;
+	/** Launch the browser as this machine's own: no identity is drawn or sent, so
+	 * pages read this machine's user agent, screen, GPU, fonts, timezone and
+	 * languages. Behaviour options (proxy, headless, addons, humanize, block_*)
+	 * still apply; an option that sets an identity throws ValueError. */
+	passthrough?: boolean;
 	/** Additional Firefox launch options, passed straight through to Playwright. */
 	[key: string]: any;
 }
@@ -2977,6 +2997,177 @@ const OS_CODE: Record<string, string> = {
 	macos: "mac",
 	linux: "lin",
 };
+
+/** Checks the humanize options and writes the browser's part of them to `config`. */
+function applyHumanize(
+	config: Record<string, any>,
+	humanize: LaunchOptions["humanize"],
+	humanize_engine: LaunchOptions["humanize_engine"],
+): void {
+	// Pass the humanize option. true or a number is the browser's engine; an
+	// object runs engines in the driver (_humanize_playwright.ts), and the
+	// browser is told only that something there plans the input, so it adds no
+	// pacing of its own.
+	normalize(humanize);
+	if (humanize_engine !== undefined && humanize_engine !== null) {
+		if (!(HUMANIZE_ENGINES as readonly string[]).includes(humanize_engine)) {
+			throw new ValueError(
+				`humanize_engine must be one of (${HUMANIZE_ENGINES.map((e) => `'${e}'`).join(", ")}), not '${humanize_engine}'`,
+			);
+		}
+		if (!inBrowser(humanize)) {
+			throw new ValueError(
+				"humanize_engine chooses how the browser's engine moves the cursor; set humanize=True too",
+			);
+		}
+		setInto(config, "humanize:engine", humanize_engine);
+	}
+	if (inBrowser(humanize)) {
+		setInto(config, "humanize", true);
+		// float(humanize): MaskConfig expects maxTime to be a JSON number with a
+		// floating-point representation.
+		if (typeof humanize === "number") {
+			setInto(config, "humanize:maxTime", new PyFloat(humanize));
+		}
+	} else if (drivenChannels(humanize).length) {
+		setInto(config, "humanize:driver", true);
+	}
+}
+
+/** A passthrough launch's virtual display: the browser reports the display's own size, so it is a common monitor. */
+export const PASSTHROUGH_SCREEN = "1920x1080x24";
+
+/**
+ * launchOptions() for `passthrough: true`: the behaviour options, and no
+ * identity. The browser gets a config of switches only (addons, main world,
+ * addon tabs) and the host's own fontconfig, so every value a page reads is
+ * this machine's. Twin of Python's _passthrough_options.
+ */
+async function passthroughOptions(
+	resolvedExecutable: string,
+	{
+		executable_path,
+		proxy,
+		proxy_dns,
+		proxy_optimistic_data,
+		addons = [],
+		exclude_addons,
+		config = {},
+		firefox_user_prefs = {},
+		env = {},
+		args,
+		headless,
+		humanize,
+		humanize_engine,
+		main_world_eval,
+		allow_addon_new_tab,
+		block_images,
+		block_webrtc,
+		block_webgl,
+		disable_coop,
+		enable_cache,
+		low_bandwidth,
+		i_know_what_im_doing,
+		debug,
+	}: LaunchOptions,
+	userPrefKeys: Set<string>,
+	passthrough: Record<string, any>,
+): Promise<Record<string, any>> {
+	warnPassthrough(PRODUCT, proxy, i_know_what_im_doing);
+	if (proxy && proxyCarriesNoUdp(String(proxy.server ?? ""))) {
+		LeakWarning.warn(loadWarnings().proxy_http_no_udp, i_know_what_im_doing);
+	}
+	await applyProxyDns(proxy_dns, proxy, config, firefox_user_prefs, false);
+	applyProxyOptimisticData(proxy_optimistic_data, proxy, firefox_user_prefs);
+
+	await utilsDeps.addDefaultAddons(addons, exclude_addons, resolvedExecutable);
+	if (addons.length) {
+		utilsDeps.confirmPaths(addons);
+		config.addons = addons;
+	}
+	applyHumanize(config, humanize, humanize_engine);
+	if (main_world_eval) setInto(config, "allowMainWorld", true);
+	if (allow_addon_new_tab) setInto(config, "allowAddonNewtab", true);
+
+	const profileDir = (passthrough.user_data_dir ?? passthrough.userDataDir) as
+		| string
+		| undefined;
+	block_images = applyLowBandwidth(
+		low_bandwidth,
+		enable_cache,
+		block_images,
+		firefox_user_prefs,
+		profileDir,
+		i_know_what_im_doing,
+	);
+	if (block_images) {
+		LeakWarning.warn(loadWarnings().block_images, i_know_what_im_doing);
+	}
+	if (disable_coop) {
+		LeakWarning.warn(loadWarnings().disable_coop, i_know_what_im_doing);
+	}
+	for (const [on, pref, stock, toggled] of [
+		[block_images, "permissions.default.image", 1, 2],
+		[block_webrtc, "media.peerconnection.enabled", true, false],
+		[
+			disable_coop,
+			"browser.tabs.remote.useCrossOriginOpenerPolicy",
+			true,
+			false,
+		],
+	] as [unknown, string, unknown, unknown][]) {
+		setTogglePref(
+			firefox_user_prefs,
+			pref,
+			Boolean(on),
+			stock,
+			toggled,
+			profileDir,
+		);
+	}
+	// A persistent context takes its context options here.
+	if (passthrough.is_mobile || passthrough.isMobile) {
+		LeakWarning.warn(loadWarnings().is_mobile, i_know_what_im_doing);
+	}
+	if (block_webgl) {
+		firefox_user_prefs["webgl.disabled"] = true;
+		LeakWarning.warn(loadWarnings().block_webgl, i_know_what_im_doing);
+	}
+	if (enable_cache) mergeInto(firefox_user_prefs, CACHE_PREFS);
+	if (debug) {
+		console.log("[DEBUG] Config:");
+		console.log(inspect(config, { depth: null, sorted: true }));
+	}
+
+	const osName = utilsDeps.osName();
+	applyLaunchRules(
+		osName,
+		config,
+		firefox_user_prefs,
+		userPrefKeys,
+		env,
+		executable_path,
+	);
+	warnIfExecutablePredatesPlaywright(executable_path);
+	utilsDeps.validateConfig(config, executable_path);
+
+	const [launchProxy, proxyAuth] = socks5Auth(proxy);
+	const result: Record<string, any> = {
+		executablePath: resolvedExecutable,
+		args,
+		env: {
+			...utilsDeps.getEnvVars(config, osName, executable_path, false),
+			...getPrefEnvVars(firefox_user_prefs),
+			...(proxyAuth ? proxyAuthEnv(proxyAuth) : {}),
+			...env,
+		},
+		firefoxUserPrefs: firefox_user_prefs,
+		headless,
+		...passthrough,
+	};
+	if (launchProxy != null) result.proxy = launchProxy;
+	return result;
+}
 
 async function buildLaunchOptions({
 	config,
@@ -3021,12 +3212,43 @@ async function buildLaunchOptions({
 	canvas_noise = false,
 	gpu_passthrough,
 	display_profile,
+	passthrough: hostFingerprint,
 	...passthrough
 }: LaunchOptions): Promise<Record<string, any>> {
 	// A malformed SOCKS5 proxy fails here, before any lookup goes through it;
 	// socks5h becomes socks5 and URL credentials become fields, which the
 	// lookups below use and socks5Auth hands to Juggler at the end.
 	proxy = validatedProxy(proxy);
+	if (hostFingerprint) {
+		// Before anything is downloaded: the caller asked for two launches at once.
+		try {
+			checkPassthrough(PRODUCT, {
+				config,
+				os: targetOsOption,
+				fingerprint,
+				fingerprint_preset,
+				webgl_config,
+				cpu,
+				screen,
+				window,
+				fonts,
+				custom_fonts_only,
+				locale,
+				geoip,
+				canvas_noise,
+				gpu_passthrough,
+				pin_cpu_cores,
+				ff_version,
+			});
+		} catch (error) {
+			throw new ValueError((error as Error).message);
+		}
+		if (display_profile != null && display_profile !== false) {
+			throw new ValueError(
+				"passthrough=True keeps the display's own colour profile: pass no display_profile.",
+			);
+		}
+	}
 
 	// The launch fills these in, so it works on copies: a caller's object
 	// reused for a second launch would otherwise carry the first identity's
@@ -3094,6 +3316,39 @@ async function buildLaunchOptions({
 		env.GDK_BACKEND = "x11";
 		delete env.WAYLAND_DISPLAY;
 		env.MOZ_ENABLE_WAYLAND = "0";
+	}
+
+	if (hostFingerprint) {
+		return passthroughOptions(
+			resolvedExecutable,
+			{
+				executable_path,
+				proxy,
+				proxy_dns,
+				proxy_optimistic_data,
+				addons,
+				exclude_addons,
+				config,
+				firefox_user_prefs,
+				env,
+				args,
+				headless,
+				humanize,
+				humanize_engine,
+				main_world_eval,
+				allow_addon_new_tab,
+				block_images,
+				block_webrtc,
+				block_webgl,
+				disable_coop,
+				enable_cache,
+				low_bandwidth,
+				i_know_what_im_doing,
+				debug,
+			},
+			userPrefKeys,
+			passthrough,
+		);
 	}
 
 	// Warn the user for manual config settings
@@ -3445,9 +3700,10 @@ async function buildLaunchOptions({
 		}
 	}
 
-	// After the draw, so a drawn list and a list the caller passes (a captured
-	// enumeration, a profile's bundle) expand alike.
-	if (targetOs === "win") {
+	// A caller's list (a captured enumeration, a profile's bundle) and a native
+	// launch's OS base expand; a drawn list is one a real device reported and
+	// already holds the names it had.
+	if (targetOs === "win" && (userSetFonts || utilsDeps.hostOsKey() === "win")) {
 		// Windows enumerates DirectWrite's families ("Arial", "Rockwell", "Sitka
 		// Text"), and once its deferred font-info loader has landed a page can also
 		// ask for the nameID 1/16 names of their faces (Arial Black, Rockwell Extra
@@ -3460,7 +3716,7 @@ async function buildLaunchOptions({
 		const expanded: string[] = [...(config.fonts || [])];
 		const presented = new Set(expanded);
 		const tables = [LAUNCHER_CONSTANTS.windowsLegacyFontFamilies];
-		const office = fontUnitFamilies("win", "office");
+		const office = new Set(LAUNCHER_CONSTANTS.windowsOfficeFontFamilies);
 		if (expanded.some((name) => office.has(name))) {
 			tables.push(LAUNCHER_CONSTANTS.windowsOfficeLegacyFontFamilies);
 		}
@@ -3859,34 +4115,7 @@ async function buildLaunchOptions({
 	// context's list names them, and they are too many to list in voices:pool.
 	setInto(config, "voices:pool:speechd", voicePoolSpeechd());
 
-	// Pass the humanize option. true or a number is the browser's engine; an
-	// object runs engines in the driver (_humanize_playwright.ts), and the
-	// browser is told only that something there plans the input, so it adds no
-	// pacing of its own.
-	normalize(humanize);
-	if (humanize_engine !== undefined && humanize_engine !== null) {
-		if (!(HUMANIZE_ENGINES as readonly string[]).includes(humanize_engine)) {
-			throw new ValueError(
-				`humanize_engine must be one of (${HUMANIZE_ENGINES.map((e) => `'${e}'`).join(", ")}), not '${humanize_engine}'`,
-			);
-		}
-		if (!inBrowser(humanize)) {
-			throw new ValueError(
-				"humanize_engine chooses how the browser's engine moves the cursor; set humanize=True too",
-			);
-		}
-		setInto(config, "humanize:engine", humanize_engine);
-	}
-	if (inBrowser(humanize)) {
-		setInto(config, "humanize", true);
-		// float(humanize): MaskConfig expects maxTime to be a JSON number with a
-		// floating-point representation.
-		if (typeof humanize === "number") {
-			setInto(config, "humanize:maxTime", new PyFloat(humanize));
-		}
-	} else if (drivenChannels(humanize).length) {
-		setInto(config, "humanize:driver", true);
-	}
+	applyHumanize(config, humanize, humanize_engine);
 
 	// Enable the main world context creation
 	if (main_world_eval) {

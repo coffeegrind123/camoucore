@@ -19,7 +19,8 @@ with its commits; anything not listed is upstream's.
 
 - **No telemetry.** Upstream reports anti-bot outcomes per provider, with the
   launcher and browser versions, whether the identity is cross-OS and the
-  proxy provider's domain, to `api.camoufox.com` every 10 minutes, on by
+  proxy provider's domain, to `api.camoubrowser.com` (`api.camoufox.com`
+  before 2026-12-20) every 10 minutes, on by
   default. The reporter is removed outright, in Python and TypeScript, for both
   launchers: the modules, `antibot-rules.json`, the endpoint and the
   `<NAME>_TELEMETRY` / `DO_NOT_TRACK` switches. `telemetry=` and a `"telemetry"`
@@ -56,7 +57,7 @@ with its commits; anything not listed is upstream's.
   API. None of it is taken: not the modules, their wiring into the launchers
   and the CLI, the `pro` extra and its npm dependencies, nor the defaults-file
   keys (`managed`, `profile`, `warm_plan`, `hardware`, `farm_gpu`). The
-  telemetry guard fails on the API's host name.
+  telemetry guard fails on the API's host names, the old and the new.
   (guard [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
 
 ### Kept here after upstream removed it
@@ -112,8 +113,8 @@ with its commits; anything not listed is upstream's.
   ([3116779](https://github.com/CamouBrowser/camoucore/commit/3116779ffff2bd2d1ed3a53c1a5c0495035299ca), with [d27a273](https://github.com/CamouBrowser/camoucore/commit/d27a273871dcf2ee211cc151e14fe4ad65ceef41)), which changes
   the distribution of every drawn value. This fork keeps fpgen and the model
   pin, and with it everything built on fpgen's traces (the host-limit filter
-  on recorded GPUs, the screen-bound fallback, context screens, font unit
-  rates), until the switch has been measured against the camoucat-pro-free
+  on recorded GPUs, the screen-bound fallback, context screens),
+  until the switch has been measured against the camoucat-pro-free
   browser: how often a Windows or macOS GPU's record has no WebGL2 values,
   whether an Intel Mac can still be drawn on Firefox 159, and that no desktop
   launch draws a mobile identity. So the npm package still needs Node 22.15.
@@ -228,13 +229,14 @@ with its commits; anything not listed is upstream's.
   Windows colours are kept.
   ([3714f1b](https://github.com/coffeegrind123/camoucore/commit/3714f1bdf04b2dca982b7d37d4a3d2ab8002d2b5); from [51dfed2](https://github.com/coffeegrind123/camoucat-pro-free/commit/51dfed22ff39a1bca9e1ab982b97b8c44292c534), [806329a](https://github.com/coffeegrind123/camoucat-pro-free/commit/806329ab64dcf271802b672b57cae1ca7ac34ec6), [8fa6bd8](https://github.com/coffeegrind123/camoucat-pro-free/commit/8fa6bd86d751734ce2bd209aab4e01392aa7580e),
   [c8cd204](https://github.com/coffeegrind123/camoucat-pro-free/commit/c8cd20423c9640bbb381fc33a293c33ccbbddadf), [7c8e6a9](https://github.com/coffeegrind123/camoucat-pro-free/commit/7c8e6a9d8b3312846c26fe8e31984c10a1d3d6c6))
-- **Font lists match what the camoucat-pro-free bundle renders.** Windows' font
-  unit rates are recomputed from the pinned model, and the macOS essential
-  floor keeps only aliases every base carries. camoucore's lists came from
-  font-bundle-v4 while camoucat-pro-free ships v1 (now cf1); measured on cg.19,
-  `SimSun-ExtG` renders on no Windows identity and is no longer claimed, the
-  localized names of macOS's system font render and are claimed, and Linux's
-  fontconfig aliases render through their targets and stay claimed.
+- **Font data matches what the camoucat-pro-free bundle renders.** Identities
+  draw upstream's recorded Firefox font lists whole (44621ab), except the one
+  Linux list whose only family is the browser's own Twemoji Mozilla, which
+  leaves a page no text face. The essential floor a native identity claims
+  holds only names every OS version's base has (upstream's gives macOS Sonoma
+  `PingFang MO`, and Windows `Script`, which stock Firefox on Windows 11 does
+  not answer). `fonts.json` also lists the localized names of macOS's system
+  font, which render, for a caller that passes them.
   ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoucat-pro-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
 - **A context speaks its own locale's voices.** The Windows voice list is the
   display language's pack, so a context with another locale drew the launch's
@@ -448,11 +450,11 @@ with its commits; anything not listed is upstream's.
   devices. It now claims Windows through `navigator.platform` alone, so no
   limit is clamped; on a build without #82 the reading is unchanged.
   ([b0a5a03](https://github.com/coffeegrind123/camoucore/commit/b0a5a03bdbd5db22c300d0734286d18cb7de0ff4))
-- **Ubuntu 24.04 identities claim Bitstream Charter and Courier 10 Pitch.**
-  Ubuntu 24.04's desktop installs xfonts-scalable, so a 24.04 machine has
-  both families (daijro/camoufox#1148). camoucat-pro-free's `font-bundle-cf1`
-  ships the eight Type 1 faces and both render on a 159 build; they join the
-  `ubuntu2404` base only, since 26.04 no longer installs the package.
+- **Bitstream Charter and Courier 10 Pitch.** Ubuntu 24.04's desktop installs
+  xfonts-scalable, whose eight Type 1 faces camoucat-pro-free's
+  `font-bundle-cf2` ships (daijro/camoufox#1148). Both families are in the
+  `ubuntu2404` base and in `fonts.json`, so a caller may list them; no
+  recorded font list names them, so no drawn identity does.
   ([e9f309f](https://github.com/coffeegrind123/camoucore/commit/e9f309ffe28a6cca373bd3294f5fb3422770af9d))
 
 ### Build, releases and defaults
