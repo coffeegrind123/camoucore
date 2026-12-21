@@ -1,7 +1,7 @@
 """
 This fork sends no telemetry: upstream's anti-bot outcome reporter
 (camoucore.telemetry, its per-launcher hooks, antibot-rules.json and the
-api.camoufox.com endpoint) was removed outright, in Python and TypeScript.
+api.camoubrowser.com endpoint, api.camoufox.com before 2026-12-20) was removed outright, in Python and TypeScript.
 
 These checks scan both packages' sources, so a sync from upstream that brings
 any of it back fails here instead of shipping. The `telemetry` launch option
@@ -27,7 +27,7 @@ TEXT_SUFFIXES = {'.py', '.ts', '.js', '.json', '.yml', '.yaml'}
 # The env-var names are case-sensitive, so a retired `telemetry: _telemetry`
 # parameter does not match them.
 FORBIDDEN = re.compile(
-    r'(?i:api\.camoufox\.com|antibot|telemetry_enabled|telemetryEnabled|start_telemetry|startTelemetry'
+    r'(?i:api\.camou(?:fox|browser)\.com|antibot|telemetry_enabled|telemetryEnabled|start_telemetry|startTelemetry'
     r'|class Telemetry|camoucore\.telemetry|/telemetry\.js)|[A-Z]+_TELEMETRY\b|DO_NOT_TRACK'
 )
 
