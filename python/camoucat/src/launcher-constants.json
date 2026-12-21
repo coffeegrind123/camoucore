@@ -49,12 +49,36 @@
     "Yu Gothic": ["Yu Gothic Light", "Yu Gothic Medium"],
     "Yu Gothic UI": ["Yu Gothic UI Light", "Yu Gothic UI Semibold", "Yu Gothic UI Semilight"]
   },
+  "windowsOfficeFontFamilies": [
+    "Agency FB", "Algerian", "Baskerville Old Face", "Bauhaus 93", "Bell MT", "Berlin Sans FB",
+    "Berlin Sans FB Demi", "Bernard MT Condensed", "Blackadder ITC", "Bodoni MT", "Bodoni MT Black",
+    "Bodoni MT Condensed", "Bodoni MT Poster Compressed", "Book Antiqua", "Bookman Old Style",
+    "Bookshelf Symbol 7", "Bradley Hand ITC", "Britannic Bold", "Broadway", "Brush Script MT",
+    "Californian FB", "Calisto MT", "Castellar", "Centaur", "Century", "Century Gothic", "Century Schoolbook",
+    "Chiller", "Colonna MT", "Cooper Black", "Copperplate Gothic Bold", "Copperplate Gothic Light",
+    "Curlz MT", "Dubai", "Edwardian Script ITC", "Elephant", "Engravers MT", "Eras Bold ITC", "Eras Demi ITC",
+    "Eras Light ITC", "Eras Medium ITC", "Felix Titling", "Footlight MT Light", "Forte", "Franklin Gothic Book",
+    "Franklin Gothic Demi", "Franklin Gothic Demi Cond", "Franklin Gothic Heavy", "Freestyle Script",
+    "French Script MT", "Garamond", "Gigi", "Gill Sans MT", "Gill Sans MT Condensed", "Gill Sans MT Ext Condensed Bold",
+    "Gill Sans Ultra Bold", "Gill Sans Ultra Bold Condensed", "Gloucester MT Extra Condensed",
+    "Goudy Old Style", "Goudy Stout", "Haettenschweiler", "Harlow Solid Italic", "Harrington",
+    "High Tower Text", "Imprint MT Shadow", "Informal Roman", "Jokerman", "Juice ITC", "Kristen ITC",
+    "Kunstler Script", "Lucida Bright", "Lucida Calligraphy", "Lucida Fax", "Lucida Handwriting",
+    "Lucida Sans Typewriter", "MS Outlook", "MS Reference Sans Serif", "MS Reference Specialty",
+    "MT Extra", "Magneto", "Maiandra GD", "Matura MT Script Capitals", "Mistral", "Modern No. 20",
+    "Monotype Corsiva", "Niagara Engraved", "Niagara Solid", "OCR A Extended", "Old English Text MT",
+    "Onyx", "Palace Script MT", "Papyrus", "Parchment", "Perpetua", "Perpetua Titling MT", "Playbill",
+    "Poor Richard", "Pristina", "Rage Italic", "Ravie", "Rockwell", "Rockwell Condensed", "Rockwell Extra Bold",
+    "Script MT Bold", "Showcard Gothic", "Snap ITC", "Stencil", "Tempus Sans ITC", "Tw Cen MT",
+    "Tw Cen MT Condensed", "Tw Cen MT Condensed Extra Bold", "Viner Hand ITC", "Vivaldi", "Vladimir Script",
+    "Wide Latin"
+  ],
   "windowsOfficeLegacyFontFamilies": {
     "Arial": ["Arial Narrow"],
     "Franklin Gothic": ["Franklin Gothic Demi", "Franklin Gothic Demi Cond", "Franklin Gothic Heavy", "Franklin Gothic Medium Cond"]
   },
   "windows11MarkerFonts": [
-    "Sans Serif Collection", "Segoe Fluent Icons", "Segoe UI Variable",
+    "Segoe Fluent Icons", "Segoe UI Variable",
     "Segoe UI Variable Display", "Segoe UI Variable Small", "Segoe UI Variable Text"
   ],
   "plausibleCoreCounts": [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 28, 32],

@@ -278,12 +278,12 @@ class TestLegacyFontFamilies:
         config, _ = launch(WIN_UA, fonts=["Arial", "Franklin Gothic"])
         assert config["fonts"] == ["Arial", "Franklin Gothic", "Arial Black", "Franklin Gothic Medium"]
 
-    def test_a_drawn_list_is_expanded_too(self, launch, monkeypatch):
-        # The launcher's own Windows 11 list names the six Sitka sizes and not the bare family,
-        # which has to come with them as it does for a list the caller passes.
+    def test_a_drawn_list_is_presented_whole(self, launch, monkeypatch):
+        # A drawn list is one a real device reported (font-lists.json): it already holds the
+        # legacy names that device had, and any more make a list no device has.
         monkeypatch.setattr(utils, "_generate_random_font_subset", lambda *args, **kwargs: ["Arial", "Sitka Text"])
         config, _ = launch(WIN_UA)
-        assert config["fonts"] == ["Arial", "Sitka Text", "Arial Black", "Sitka"]
+        assert config["fonts"] == ["Arial", "Sitka Text"]
 
     def test_the_launcher_base_lists_do_not_hide_the_bare_sitka(self):
         # The data the draw reads: every Windows base with a Sitka size maps to the bare name.

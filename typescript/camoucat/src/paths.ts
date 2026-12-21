@@ -35,7 +35,7 @@ export const DATA_FILES: readonly string[] = [
 	"fingerprint-presets.json",
 	"fingerprint-presets-v150.json",
 	"font-bases.json",
-	"font-groups.json",
+	"font-lists.json",
 	"font-prefs.json",
 	"fonts.json",
 	"fpgen.yml",
@@ -61,6 +61,7 @@ export const loadDataFile = dataFileLoader(LOCAL_DATA);
 export interface LauncherConstants {
 	markerFonts: Record<"win" | "mac" | "lin", string[]>;
 	windowsLegacyFontFamilies: Record<string, string[]>;
+	windowsOfficeFontFamilies: string[];
 	windowsOfficeLegacyFontFamilies: Record<string, string[]>;
 	windows11MarkerFonts: string[];
 	plausibleCoreCounts: number[];

@@ -35,7 +35,7 @@ from .exceptions import (
     UnknownIPLocation,
     UnknownProperty,
 )
-from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, font_unit_families, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, core_count_note, reported_core_count, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, lift_netbook_screen, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
+from .fingerprints import BASELINE_TASKBAR_HEIGHT, RECORDED_WINDOW_CHROME, Screen, draw_screen, place_window, screen_floor, platform_to_os, from_fpgen, from_preset, generate_fingerprint, get_random_preset, _generate_random_font_subset, draw_voice_config, fix_navigator_arch, fix_hardware_concurrency, core_count_note, reported_core_count, set_cpu_default, present_window_frame, in_maximized_form, identity_salt, drop_audio_seed, identity_seed, voice_pool, voice_pool_speechd, follow_baseline_protection, clamp_screen_to_display, clamp_window_dimensions, clamp_window_position, raise_screen_to_modern_floor, lift_netbook_screen, set_media_devices_defaults, set_output_latency_default, WINDOWS_11_MARKER_FONTS, OS_KEYS, OS_NAMES
 from . import coherence
 from .humanize import HumanizeSetting, driven_channels, in_browser, normalize as normalize_humanize
 from .ip import proxy_auth_env, proxy_auth_init_script, public_ipv6, socks5_auth, validated_proxy
@@ -335,7 +335,7 @@ def _generate_fontconfig(
     #
     # The bundle stores each face ONCE, in a directory named for the set of
     # OSes that use it (L, M, W, LM, LW, MW, LMW) -- see browser/bundle/fonts/groups.json
-    # and browser/scripts/gen-font-groups.py. Storing per-OS instead meant 41% of the
+    # and docs/FONTS.md in daijro/camoucat. Storing per-OS instead meant 41% of the
     # bundle was byte-identical copies. An OS reads the four groups its letter
     # appears in, so nothing has to be hidden after the fact: a face Windows
     # must not see is simply not in a group Windows reads.
@@ -2777,9 +2777,9 @@ def launch_options(
             )
             update_fonts(config, target_os)
 
-    # After the draw, so a drawn list and a list the caller passes (a captured
-    # enumeration, a profile's bundle) expand alike.
-    if target_os == 'win':
+    # A caller's list (a captured enumeration, a profile's bundle) and a native launch's OS base
+    # expand; a drawn list is one a real device reported and already holds the names it had.
+    if target_os == 'win' and (_user_set_fonts or _host_os_key() == 'win'):
         # Windows enumerates DirectWrite's families ("Arial", "Rockwell", "Sitka Text"), and once
         # its deferred font-info loader has landed a page can also ask for the nameID 1/16 names
         # of their faces (Arial Black, Rockwell Extra Bold, the bare Sitka). The allowlist has to
@@ -2790,7 +2790,7 @@ def launch_options(
         expanded = list(config.get('fonts', []))
         presented = set(expanded)
         tables = [LAUNCHER_CONSTANTS['windowsLegacyFontFamilies']]
-        if presented & font_unit_families('win', 'office'):
+        if presented.intersection(LAUNCHER_CONSTANTS['windowsOfficeFontFamilies']):
             tables.append(LAUNCHER_CONSTANTS['windowsOfficeLegacyFontFamilies'])
         for table in tables:
             for canonical, aliases in table.items():
