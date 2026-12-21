@@ -43,6 +43,6 @@ repository.
 ## Development
 
 This package is developed in the
-[camoucore repository](https://github.com/CamouBrowser/camoucore), beside its
+[camoucore repository](https://github.com/coffeegrind123/camoucore), beside its
 TypeScript twin; its README has the commands. Each suite runs on its own, from `python/`:
 `pytest core/tests`, `pytest camoucat/tests`.

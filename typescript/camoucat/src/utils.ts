@@ -2878,9 +2878,10 @@ export interface LaunchOptions {
 	locale?: string | string[];
 	/** List of Firefox addons to use (paths to extracted addons). */
 	addons?: string[];
-	/** Fonts to load into Camoucat (in addition to the target `os`'s). */
+	/** The font families a page finds, in place of the list drawn for the target `os`. */
 	fonts?: string[];
-	/** If enabled, OS-specific system fonts will not be passed to Camoucat. */
+	/** With `fonts`: turn off Firefox's own bundled-font loading. On Linux the
+	 * claimed OS's fonts come through fontconfig and still load. */
 	custom_fonts_only?: boolean;
 	/** Default addons to exclude. */
 	exclude_addons?: DefaultAddon[];

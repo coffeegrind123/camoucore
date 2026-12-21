@@ -1899,7 +1899,7 @@ def generate_context_fingerprint(
         # The Windows voice list is the display language's pack, so the voices
         # are drawn again for the locale, as launch_options() draws them after
         # resolving its own. A Linux grid does not depend on the locale, and a
-        # second draw could pick another Ubuntu release than the fonts did,
+        # second draw could pick another Ubuntu release than the launch's,
         # so a Linux identity keeps its first draw.
         voice_os = platform_to_os(config.get('navigator.platform', ''))
         if OS_KEYS.get(voice_os) != 'lin':

@@ -13,7 +13,7 @@ hands it to the browser, which spoofs it in C++. With a proxy and `geoip=True`
 it also matches timezone, locale, geolocation and the WebRTC IP to the proxy's
 exit IP.
 
-The TypeScript launcher ([its reference](https://github.com/CamouBrowser/camoucore/blob/main/typescript/camoucat/docs/README.md)) is a port of this one
+The TypeScript launcher ([its reference](https://github.com/coffeegrind123/camoucore/blob/main/typescript/camoucat/docs/README.md)) is a port of this one
 with the same options. Notes for AI coding agents are in
 [`AGENTS.md`](https://github.com/daijro/camoucat/blob/main/AGENTS.md#using-camoucat).
 
@@ -182,7 +182,7 @@ there; contexts with other OSes, like the ones above, then need
 Text rendering belongs to the browser as well. On a host of another OS, a
 Windows or macOS launch identity sets that OS's font defaults and per-script
 fallback, codec answers and subpixel glyph positions, and for Windows its line
-metrics, GPU-decoded codecs and system colours ([docs/FONTS.md](https://github.com/daijro/camoufox/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
+metrics, GPU-decoded codecs and system colours ([docs/FONTS.md](https://github.com/coffeegrind123/camoucat-pro-free/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
 They are read once per process, so every context gets the launch's, and a
 context claiming another OS lays text out as the launch's OS does. Launch one
 browser per OS your contexts claim, with `os` set to it.
@@ -191,7 +191,7 @@ The browser's own OS also decides some things for all its contexts. A browser
 launched as Windows on a Linux or macOS host (`os="windows"`, or drawn so)
 computes `Math` as the Windows CRT does and uses Windows' keyboard shortcuts
 (on a Linux host; on macOS only the editor caret style), middle-click and
-scrollbars ([docs/HOST-PARITY.md](../docs/HOST-PARITY.md)). Its window reports
+scrollbars ([docs/HOST-PARITY.md](https://github.com/coffeegrind123/camoucat-pro-free/blob/main/docs/HOST-PARITY.md)). Its window reports
 Windows' frame at the identity's display scale, maximized as stock presents
 it when the window fills the available screen; a macOS launch on another
 host reports macOS's.
@@ -432,8 +432,8 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `gpu` | `str` or `int` | `CAMOUCAT_GPU`, or the only GPU | The card for `headless=True` on Linux (there, unset, also the one the host booted on) and `headless="virtual-gpu"`. See [The GPU display](#the-gpu-display). Not taken by `launch_options`. |
 | `require_gpu` | `bool` | `True` | With `headless="virtual-gpu"`, fail the launch when the browser does not render on the card; `False` warns. Not taken by `launch_options`. |
 | `proxy` | `dict` | none | Playwright proxy: `server`, `username`, `password`, `bypass`. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `new_context()`. The credentials may be in the URL (`socks5://user:pass@host:port`, percent-encoded; the fields win), `socks5h://` is read as `socks5://`, and a SOCKS5 server needs an explicit port: anything else raises `InvalidProxy`. A `CAMOU_PROXY_CREDENTIALS` map (`{"host:port": {"username", "password"}}`) in `env` passes through to the browser, which reads it once and clears it. |
-| `proxy_dns` | `'doh'` or `'exit'` | `'doh'` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `'doh'`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `'exit'`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `'doh'` with one raises `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md). |
-| `proxy_optimistic_data` | `bool` | `False` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `True` with a launch proxy that is not `socks5://` raises `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md#optimistic-data-the-clienthello-behind-the-connect-request). |
+| `proxy_dns` | `'doh'` or `'exit'` | `'doh'` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `'doh'`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `'exit'`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `'doh'` with one raises `ValueError`. |
+| `proxy_optimistic_data` | `bool` | `False` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `True` with a launch proxy that is not `socks5://` raises `ValueError`. |
 | `geoip` | `bool` or `str` | none | `True` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. Needs the `geoip` extra. |
 | `geoip_db` | `str` | the `camoucat set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `str` or `list[str]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"` or `["fr-FR", "en-US"]`. The first is used for `Intl`. |
@@ -441,8 +441,8 @@ passed to Playwright's `firefox.launch()` (or `launch_persistent_context()`).
 | `humanize_engine` | `str` | browser's (`'cursory'`) | The generator behind the browser's engine (`humanize=True`): `'cursory'` replays recorded human movements; `'mousecrack'` synthesizes them with a network trained on recordings. Without the browser's engine it raises `ValueError`. |
 | `screen` | `camoucat.fingerprints.Screen` | the real display when headed | Bounds the generated screen: `Screen(max_width=1920, max_height=1080)`. |
 | `window` | `(int, int)` | generated | Fixed outer window size. |
-| `fonts` | `list[str]` | none | Extra font families on top of the OS's own. |
-| `custom_fonts_only` | `bool` | `False` | Use only `fonts`, not the OS fonts. Warns: the font set no longer matches the OS. |
+| `fonts` | `list[str]` | a real device's list for the OS | The font families a page finds, in place of the drawn list. On Windows, the names Firefox also answers for a listed family (`Arial` -> `Arial Black`) are added. |
+| `custom_fonts_only` | `bool` | `False` | With `fonts`: turn off Firefox's own bundled-font loading (`gfx.bundled-fonts.activate`). On Linux the claimed OS's fonts come through fontconfig and still load. Warns: the font set no longer matches the OS. |
 | `addons` | `list[str]` | none | Paths to extracted Firefox addons (folders with a `manifest.json`). |
 | `exclude_addons` | `list[DefaultAddons \| str]` | none | Default addons to leave out. uBlock Origin blocks ads by default; `["UBO"]` turns it off. |
 | `block_images` | `bool` | `None` | Block image loading. Warns: some WAFs detect it. `None` and `False` load images; `False` also refuses `low_bandwidth=3`. |
@@ -538,8 +538,8 @@ cd python && ../.venv/bin/python -m pytest camoucat/tests
 
 That is the suite CI's `python camoucat` job runs. Without the wrapper
 installed, `python -m camoucore.camoucat <command>` is the CLI. Which suite covers which change is in
-[`AGENTS.md`](https://github.com/CamouBrowser/camoucore/blob/main/AGENTS.md).
+[`AGENTS.md`](https://github.com/coffeegrind123/camoucore/blob/main/AGENTS.md).
 
 ## Licence
 
-MIT ([`LICENSE`](https://github.com/CamouBrowser/camoucore/blob/main/python/LICENSE)). The browser itself is MPL-2.0.
+MIT ([`LICENSE`](https://github.com/coffeegrind123/camoucore/blob/main/python/LICENSE)). The browser itself is MPL-2.0.

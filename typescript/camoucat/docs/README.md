@@ -169,7 +169,7 @@ there; contexts with other OSes, like the ones above, then need
 Text rendering belongs to the browser as well. On a host of another OS, a
 Windows or macOS launch identity sets that OS's font defaults and per-script
 fallback, codec answers and subpixel glyph positions, and for Windows its line
-metrics, GPU-decoded codecs and system colours ([docs/FONTS.md](https://github.com/daijro/camoufox/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
+metrics, GPU-decoded codecs and system colours ([docs/FONTS.md](https://github.com/coffeegrind123/camoucat-pro-free/blob/main/docs/FONTS.md#another-oss-identity-on-a-linux-host)).
 They are read once per process, so every context gets the launch's, and a
 context claiming another OS lays text out as the launch's OS does. Launch one
 browser per OS your contexts claim, with `os` set to it.
@@ -178,7 +178,7 @@ The browser's own OS also decides some things for all its contexts. A browser
 launched as Windows on a Linux or macOS host (`os: "windows"`, or drawn so)
 computes `Math` as the Windows CRT does and uses Windows' keyboard shortcuts
 (on a Linux host; on macOS only the editor caret style), middle-click and
-scrollbars ([docs/HOST-PARITY.md](../docs/HOST-PARITY.md)). Its window reports
+scrollbars ([docs/HOST-PARITY.md](https://github.com/coffeegrind123/camoucat-pro-free/blob/main/docs/HOST-PARITY.md)). Its window reports
 Windows' frame at the identity's display scale, maximized as stock presents
 it when the window fills the available screen; a macOS launch on another
 host reports macOS's.
@@ -290,7 +290,7 @@ npx camoucat gpu-setup 0000:01:00.0 | sudo sh
 
 The launch checks that the browser renders on the card, and the identity claims
 that card. The Python README explains the selectors, the checks and the
-errors: [The GPU display](https://github.com/CamouBrowser/camoucore/blob/main/python/camoucat/docs/README.md#the-gpu-display).
+errors: [The GPU display](https://github.com/coffeegrind123/camoucore/blob/main/python/camoucat/docs/README.md#the-gpu-display).
 
 ### Remote server
 
@@ -329,7 +329,7 @@ window size is spoofed, and to the host's own color scheme and motion settings.
 
 `humanize: true` (or a number, the longest cursor move in seconds) is the camoucat-pro-free browser's own engine: Juggler plans each move from where the cursor is (Cursory, or mousecrack with `humanize_engine`), enters a page from the toolbar, leaves it where a curve crosses the edge, and paces presses and wheel notches as a person's. Nothing runs in the driver.
 
-An object runs engines in the driver instead, per channel, in your own process. The browser then adds no pacing of its own: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](../docs/humanize.md)).
+An object runs engines in the driver instead, per channel, in your own process. The browser then adds no pacing of its own: each Playwright call reaches the page as one native-looking event ([docs/humanize.md](https://github.com/coffeegrind123/camoucat-pro-free/blob/main/docs/humanize.md)).
 
 ```ts
 import { Camoucat, myuri, raw } from "camoucat";
@@ -412,6 +412,28 @@ What each channel drives:
 - `ElementHandle` methods, `tap`, `dragAndDrop` and `dragTo` are Playwright's own.
 - The wrappers belong to the browser `Camoucat()` launched. For a browser from `connect()`, launch it without humanize and call `attach(browser, humanize, os)` with its identity's OS. Over a network each event is a round trip, so the launcher warns. `launchServer()` refuses any engine but `raw()`.
 
+### Passthrough
+
+`passthrough: true` launches the browser as this machine's own: no fingerprint
+is drawn and nothing is injected, so pages read this machine's user agent,
+screen, GPU, fonts, timezone and languages.
+
+```ts
+import { Camoucat } from "camoucat";
+
+const browser = await Camoucat({ passthrough: true, headless: true });
+const page = await browser.newPage();
+```
+
+Behaviour options still apply: `proxy`, `headless`, `addons`, `humanize`,
+`block_*`, `main_world_eval`. Options that set an identity (`os`, `config`,
+`fingerprint`, `locale`, `geoip`, `screen`, `window`, `fonts`, `webgl_config`,
+...) throw `ValueError` with it, and so do `preset`, `os`, `ff_version` and
+`webrtc_ip` in `NewContext()` on its browser. With a proxy it warns: the
+timezone and languages stay this machine's, not the exit's. On
+`headless: "virtual"` the display is 1920x1080 unless
+`CAMOUCAT_VIRTUAL_DISPLAY_SIZE` says otherwise.
+
 ## Launch options
 
 `Camoucat()`, `NewBrowser()`, `launchServer()` and `launchOptions()` take one
@@ -426,8 +448,8 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `gpu` | `string \| number` | `CAMOUCAT_GPU`, or the only GPU | The card for `headless: true` on Linux (there, unset, also the one the host booted on) and `headless: "virtual-gpu"`. Not taken by `launchOptions()`. |
 | `require_gpu` | `boolean` | `true` | With `headless: "virtual-gpu"`, fail the launch when the browser does not render on the card; `false` warns. Not taken by `launchOptions()`. |
 | `proxy` | `{ server, username?, password?, bypass? }` | none | Playwright proxy. A `socks5://` proxy can have a username and password too (RFC 1929), which Playwright alone refuses; the same holds for `NewContext()` and `newContext()`. The credentials may be in the URL (`socks5://user:pass@host:port`, percent-encoded; the fields win), `socks5h://` is read as `socks5://`, and a SOCKS5 server needs an explicit port: anything else throws `InvalidProxy`. A `CAMOU_PROXY_CREDENTIALS` map (`{"host:port": {"username", "password"}}`) in `env` passes through to the browser, which reads it once and clears it. |
-| `proxy_dns` | `"doh"` or `"exit"` | `"doh"` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `"doh"`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `"exit"`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `"doh"` with one throws `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md). |
-| `proxy_optimistic_data` | `boolean` | `false` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `true` with a launch proxy that is not `socks5://` throws `ValueError`. See [docs/proxy-dns.md](../docs/proxy-dns.md#optimistic-data-the-clienthello-behind-the-connect-request). |
+| `proxy_dns` | `"doh"` or `"exit"` | `"doh"` behind a `socks5://` proxy | Who resolves names behind the launch proxy. `"doh"`: the browser, by DNS over HTTPS through the proxy, as a Firefox at the exit resolves its own; it then sends real ECH and uses HTTP/3 and WebTransport over the proxy's UDP ASSOCIATE. `"exit"`: the proxy is given names, and HTTP/3 is used from an origin's second connection, once its `Alt-Svc` is known. An HTTP proxy is always given names; `"doh"` with one throws `ValueError`. |
+| `proxy_optimistic_data` | `boolean` | `false` | Send each TLS connection's ClientHello behind the SOCKS5 CONNECT request, before the proxy's reply, so that the exit can send it the moment it has connected, as a Firefox at the exit would. Only for a proxy known to forward what it receives before its reply: behind one that discards it, every HTTPS navigation hangs, and nothing falls back. It applies to every SOCKS5 proxy of the browser; `true` with a launch proxy that is not `socks5://` throws `ValueError`. |
 | `geoip` | `boolean \| string` | none | `true` finds the public IP (through `proxy` if set); a string uses that IP. Sets timezone, locale, geolocation and the WebRTC IP. Without a proxy, also decides whether IPv6 stays on. |
 | `geoip_db` | `string` | the `camoucat set --geoip` choice | GeoIP database name, e.g. `"GeoIP AIO by daijro"`. |
 | `locale` | `string \| string[]` | from `geoip`, else the drawn identity's | Locale(s), e.g. `"en-US"`. The first is used for `Intl`. |
@@ -435,8 +457,8 @@ names. Any other key is passed to Playwright's `firefox.launch()` (or
 | `humanize_engine` | `string` | browser's (`"cursory"`) | The generator behind the browser's engine (`humanize: true`): `"cursory"` replays recorded human movements; `"mousecrack"` synthesizes them with a network trained on recordings. Without the browser's engine it throws `ValueError`. |
 | `screen` | `Screen \| { max_width?, max_height?, min_width?, min_height? }` | the real display when headed | Bounds the generated screen. |
 | `window` | `[number, number]` | generated | Fixed outer window size. |
-| `fonts` | `string[]` | none | Extra font families on top of the OS's own. |
-| `custom_fonts_only` | `boolean` | `false` | Use only `fonts`, not the OS fonts. Warns: the font set no longer matches the OS. |
+| `fonts` | `string[]` | a real device's list for the OS | The font families a page finds, in place of the drawn list. On Windows, the names Firefox also answers for a listed family (`Arial` -> `Arial Black`) are added. |
+| `custom_fonts_only` | `boolean` | `false` | With `fonts`: turn off Firefox's own bundled-font loading (`gfx.bundled-fonts.activate`). On Linux the claimed OS's fonts come through fontconfig and still load. Warns: the font set no longer matches the OS. |
 | `addons` | `string[]` | none | Paths to extracted Firefox addons (folders with a `manifest.json`). |
 | `exclude_addons` | `("UBO")[]` | none | Default addons to leave out. uBlock Origin blocks ads by default; `["UBO"]` turns it off. |
 | `block_images` | `boolean` | `false` | Block image loading. Warns: some WAFs detect it. |
@@ -491,7 +513,7 @@ and `from_options` (an object from `launchOptions()` to use as is).
 Each release is paired with the one browser build it was built and tested with,
 the same build as the Python release of the same version, and every launch uses
 it until `camoucat set` chooses another. The Python README explains the rules:
-[Which browser build is used](https://github.com/CamouBrowser/camoucore/blob/main/python/camoucat/docs/README.md#which-browser-build-is-used).
+[Which browser build is used](https://github.com/coffeegrind123/camoucore/blob/main/python/camoucat/docs/README.md#which-browser-build-is-used).
 
 ## Development
 
@@ -530,15 +552,15 @@ CAMOUCAT_E2E=1 CAMOUCAT_EXECUTABLE=/path/to/camoucat-bin pnpm exec vitest run --
 ```
 
 **Releases.** The npm and PyPI packages are released together by
-[`release.yml`](https://github.com/CamouBrowser/camoucore/blob/main/.github/workflows/release.yml), at the same version
-([`RELEASING.md`](https://github.com/CamouBrowser/camoucore/blob/main/RELEASING.md)). `scripts/check-pack.mjs` checks
+[`release.yml`](https://github.com/coffeegrind123/camoucore/blob/main/.github/workflows/release.yml), at the same version
+([`RELEASING.md`](https://github.com/coffeegrind123/camoucore/blob/main/RELEASING.md)). `scripts/check-pack.mjs` checks
 that the tarball carries every data file, installs into an empty project, and
 works behind a wrapper built as RELEASING.md describes.
 npm uploads use trusted publishing; no token is stored.
 
 ## Licence
 
-MIT ([`LICENSE`](https://github.com/CamouBrowser/camoucore/blob/main/typescript/LICENSE)).
+MIT ([`LICENSE`](https://github.com/coffeegrind123/camoucore/blob/main/typescript/LICENSE)).
 The browser itself is MPL-2.0. camoucore carries a port of NumPy's pairwise
 summation, with its notice, and depends on [`fpgen-js`](https://www.npmjs.com/package/fpgen-js) (Apache-2.0) and
 [`python-random`](https://www.npmjs.com/package/python-random), a bit-exact port

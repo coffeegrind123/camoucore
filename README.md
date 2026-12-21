@@ -57,8 +57,10 @@ with its commits; anything not listed is upstream's.
   API. None of it is taken: not the modules, their wiring into the launchers
   and the CLI, the `pro` extra and its npm dependencies, nor the defaults-file
   keys (`managed`, `profile`, `warm_plan`, `hardware`, `farm_gpu`). The
-  telemetry guard fails on the API's host names, the old and the new.
-  (guard [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
+  telemetry guard fails on the API's host names, the old and the new, and on
+  the client's modules and markers. The TypeScript `passthrough` option is
+  upstream's without its lease, profile and `farm_gpu` parts.
+  ([6cdb3e8](https://github.com/coffeegrind123/camoucore/commit/6cdb3e81fc3c3e2e012b99ae6af5392b72e62bfd), [5861ae5](https://github.com/coffeegrind123/camoucore/commit/5861ae5090eb7da0abec3e0d5a1e035a9fad8812), guard [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
 
 ### Kept here after upstream removed it
 
@@ -237,7 +239,7 @@ with its commits; anything not listed is upstream's.
   `PingFang MO`, and Windows `Script`, which stock Firefox on Windows 11 does
   not answer). `fonts.json` also lists the localized names of macOS's system
   font, which render, for a caller that passes them.
-  ([38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoucat-pro-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
+  ([5a6c323](https://github.com/coffeegrind123/camoucore/commit/5a6c32332a77240ca97a104b1dd75b85bc95eda9), [38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoucat-pro-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
 - **A context speaks its own locale's voices.** The Windows voice list is the
   display language's pack, so a context with another locale drew the launch's
   voices. Each context now draws voices for its own locale (Playwright's
