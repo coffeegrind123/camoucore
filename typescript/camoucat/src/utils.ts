@@ -375,6 +375,26 @@ function physicalScale(
 	return pref > 0 ? pref : Number(config["window.devicePixelRatio"] || 1);
 }
 
+/** Whether this host's monitor has the pixels of the drawn display: its CSS
+ * size times its scale. False on Windows and macOS, where the monitor's own
+ * scale is not known here (physicalScale). */
+function monitorHolds(
+	fingerprint: Record<string, any>,
+	monitor: Screen,
+): boolean {
+	if (utilsDeps.osName() !== "lin") return false;
+	const ratio = fingerprint.window?.devicePixelRatio || 1;
+	return (
+		[
+			["width", monitor.maxWidth],
+			["height", monitor.maxHeight],
+		] as const
+	).every(([axis, cap]) => {
+		const size = fingerprint.screen?.[axis];
+		return !(cap && size) || coherence.roundHalfEven(size * ratio) <= cap;
+	});
+}
+
 /** The host OS in fonts.json / target_os terms ('mac', 'win', 'lin'). */
 function hostOsKey(): TargetOS | null {
 	return (
@@ -3505,6 +3525,10 @@ async function buildLaunchOptions({
 		);
 	}
 
+	// The monitor a headful window opens on. headless='virtual' reaches here as
+	// headless=false with a 1x1 Xvfb (virtdisplay.ts), which is no real screen.
+	const monitor = headless === false && !virtual_display ? screenCons : null;
+
 	if (!usedPreset && fingerprint == null) {
 		// A Mac with a named x86 CPU is an Intel Mac, with a screen and cores
 		// one has (coherence.intelMacConditions), as NewContext draws it. The
@@ -3527,6 +3551,26 @@ async function buildLaunchOptions({
 			os: targetOsOption,
 			machine,
 		});
+		if (
+			monitor &&
+			utilsDeps.osName() === "lin" &&
+			!userSetScreenWindow &&
+			!monitorHolds(fingerprint, monitor)
+		) {
+			// The bound is in CSS pixels and fpgen takes no condition across a
+			// screen and its scale: a MacBook's 1512x982 meets a 1920x1080
+			// monitor's and needs 3024x1964. A display of that OS at 100% fits.
+			// fpgen hands a predicate casefolded keys.
+			fingerprint = await utilsDeps.generateFingerprint({
+				screen: screenCons ?? undefined,
+				window,
+				os: OS_NAMES[determineUaOs(fingerprint.navigator.userAgent)],
+				machine: {
+					...(machine ?? {}),
+					window: (w) => w?.devicepixelratio === 1,
+				},
+			});
+		}
 	}
 
 	if (!usedPreset && fingerprint != null) {
@@ -3539,31 +3583,36 @@ async function buildLaunchOptions({
 		Object.assign(config, coherence.resolveCpu(cpu, targetOs));
 	}
 
-	// fpgen.yml leaves devicePixelRatio unmapped, so the page reports the
-	// rendering scale while the screen keeps fpgen's CSS sizes. A drawn ratio no
-	// display offers is a browser zoom that shrank those sizes (1760x990 at
-	// 1.0909 is a 1920x1080 monitor at 110%): it moves to the display's scale
-	// with the geometry rescaled, so the screen is the display it was recorded
-	// on. Here, before the display clamp and the available area are derived
-	// from it.
+	// The display scale is part of the drawn identity, as its screen is: a
+	// MacBook's 1512x982 is only recorded at 2. fpgen.yml leaves it unmapped,
+	// and unmapped the page reports this host's scale. A drawn ratio no display
+	// offers is a browser zoom that shrank the CSS sizes (1760x990 at 1.0909 is
+	// a 1920x1080 monitor at 110%): it moves to the display's scale with the
+	// geometry rescaled, so the screen is the display it was recorded on. Here,
+	// before the display clamp and the available area are derived from it. A
+	// caller's layout.css.devPixelsPerPx is the scale the page renders at: a
+	// zoomed ratio moves to it and a real one gives way to it, otherwise the
+	// page reports one devicePixelRatio and matches another in
+	// matchMedia('(resolution)'). So does a real one the monitor has no room for.
 	if (
 		!usedPreset &&
 		fingerprint != null &&
 		typeof fingerprint === "object" &&
-		!userSetScreenWindow
+		!userSetScreenWindow &&
+		!("window.devicePixelRatio" in config)
 	) {
 		const drawnDpr = (fingerprint as Record<string, any>).window
 			?.devicePixelRatio;
-		if (
-			!("window.devicePixelRatio" in config) &&
-			coherence.isZoomedRatio(drawnDpr, targetOs)
-		) {
-			// A caller's layout.css.devPixelsPerPx is the scale the page renders
-			// at, so the ratio moves to that: otherwise the page reports one
-			// devicePixelRatio and matches another in matchMedia('(resolution)').
-			const callerScale = Number(
-				firefox_user_prefs["layout.css.devPixelsPerPx"] ?? -1,
-			);
+		const callerScale = Number(
+			firefox_user_prefs["layout.css.devPixelsPerPx"] ?? -1,
+		);
+		if (coherence.isDisplayRatio(drawnDpr, targetOs)) {
+			if (
+				!(callerScale > 0) &&
+				(!monitor || monitorHolds(fingerprint, monitor))
+			)
+				config["window.devicePixelRatio"] = drawnDpr;
+		} else if (coherence.isZoomedRatio(drawnDpr, targetOs)) {
 			config["window.devicePixelRatio"] = drawnDpr;
 			let scale = callerScale > 0 ? callerScale : undefined;
 			if (fitViewport && launchViewport && scale === undefined) {
@@ -3632,14 +3681,14 @@ async function buildLaunchOptions({
 		// Headful on a real monitor only: this bound exists so the window fits
 		// the screen it is drawn on. headless has no window to overflow, and
 		// headless="virtual" reaches here as headless=false with a 1x1 Xvfb.
-		if (headless === false && !virtual_display && screenCons) {
+		if (monitor) {
 			// Rounded first: 3840 / (60/34) is 2176 less a float error.
 			const fit = coherence.layoutRatio(physicalScale(config));
 			const held = (cap: number) => Math.trunc(Number((cap / fit).toFixed(6)));
 			utilsDeps.clampScreenToDisplay(
 				config,
-				(screenCons.maxWidth && held(screenCons.maxWidth)) as number,
-				(screenCons.maxHeight && held(screenCons.maxHeight)) as number,
+				(monitor.maxWidth && held(monitor.maxWidth)) as number,
+				(monitor.maxHeight && held(monitor.maxHeight)) as number,
 			);
 		}
 		utilsDeps.followBaselineProtection(config, targetOs);
@@ -4385,14 +4434,14 @@ async function buildLaunchOptions({
 	) {
 		presentWindowFrame(config, targetOs, !userSetScreenWindow);
 	}
-	if (headless === false && !virtual_display && screenCons) {
+	if (monitor) {
 		const fit = physicalScale(config, firefox_user_prefs);
 		// With a claimed frame the real window holds the content area, the outer
 		// size less that frame.
 		const frameSides = { Width: ["Left", "Right"], Height: ["Top", "Bottom"] };
 		for (const [axis, cap] of [
-			["Width", screenCons.maxWidth],
-			["Height", screenCons.maxHeight],
+			["Width", monitor.maxWidth],
+			["Height", monitor.maxHeight],
 		] as const) {
 			const outer = config[`window.outer${axis}`];
 			let size = outer;

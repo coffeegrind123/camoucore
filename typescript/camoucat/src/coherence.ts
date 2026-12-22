@@ -341,6 +341,13 @@ export function roundHalfEven(v: number): number {
 	return Math.abs(v % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
 }
 
+/** A devicePixelRatio that is a display mode the OS offers. */
+export function isDisplayRatio(dpr: unknown, targetOs: string): dpr is number {
+	return (
+		typeof dpr === "number" && Boolean(PLAUSIBLE_DPR[targetOs]?.includes(dpr))
+	);
+}
+
 /**
  * A devicePixelRatio no display mode of the OS offers: a browser zoom folded
  * into the ratio, which scaled every CSS size with it.

@@ -347,6 +347,20 @@ with its commits; anything not listed is upstream's.
   found the same in
   [71d1a99](https://github.com/lang315/camoufox/commit/71d1a99c40cc6b855b089d350804c0a9ba011239).
   ([263cb6e](https://github.com/coffeegrind123/camoucore/commit/263cb6e2a39af45e021be38bc62fe76af061b150), [7acbef8](https://github.com/coffeegrind123/camoucore/commit/7acbef8d384fb6197e9455f54ebd56c924c67f97))
+- **The drawn display scale gives way when it cannot be shown.** Upstream claims
+  the drawn `devicePixelRatio` always. Here a caller's
+  `layout.css.devPixelsPerPx` outranks it, since the page renders at that; a
+  headful launch on a Linux monitor without the pixels for the drawn display
+  draws one at 100% instead of claiming a screen no device has; and headful on
+  Windows and macOS keeps the host's scale, which the launcher does not know.
+  ([0bd4bf0](https://github.com/coffeegrind123/camoucore/commit/0bd4bf0f4614cfb2866a0fb15e120a978219ccff), `test_launch_geometry.py`, `launch.test.ts`)
+- **An unpinned launch reports the host's cores.** Upstream reports the drawn
+  count on every host and pins the browser to it by default
+  ([db9bd43](https://github.com/CamouBrowser/camoucore/commit/db9bd43ee121115270835b03861c44bb6afbf809)).
+  Pinning costs CPU and serializes launches, and without it a page timing
+  workers measures another count than it is told. Here `pin_cpu_cores` stays
+  opt-in, and without it the count is the host's.
+  ([793ff25](https://github.com/coffeegrind123/camoucore/commit/793ff25d6abc8f2c5f62773e307e8933daed8e80))
 - **The host's GPU reading outlives the process on Linux.** Reading the host
   is a browser launch of its own, twice on a host rendering on llvmpipe, so
   every first launch in a process spent about 9 s before the browser was up.

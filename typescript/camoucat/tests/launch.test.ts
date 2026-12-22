@@ -1782,14 +1782,84 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["screen.width"]).toBe(Math.round(1760 * drawn));
 		});
 
-		it("a real display scale from fpgen stays unmapped", async () => {
-			withDisplay({ maxWidth: 1920, maxHeight: 1080 });
+		it("a real display scale is the identity's", async () => {
+			// 1.25 is a scale Windows offers: the page reports it and renders at
+			// it, whatever this host's scale is (test_launch_geometry.py).
+			withDisplay({ maxWidth: 2560, maxHeight: 1440 });
 			const config = await launchConfig({
 				headless: true,
 				fingerprint: zoomedWindows(1.25),
 			});
-			expect("window.devicePixelRatio" in config).toBe(false);
+			expect(config["window.devicePixelRatio"]).toBe(1.25);
 			expect(config["screen.width"]).toBe(1760);
+		});
+
+		// A MacBook's 1512x982, which fpgen records at devicePixelRatio 2 only.
+		const macbook = () => {
+			const fp = fingerprints.generateFingerprint({ os: "macos" }) as Record<
+				string,
+				any
+			>;
+			Object.assign(fp.screen, {
+				width: 1512,
+				height: 982,
+				availWidth: 1512,
+				availHeight: 906,
+				availLeft: 0,
+				availTop: 25,
+			});
+			Object.assign(fp.window, {
+				devicePixelRatio: 2,
+				outerWidth: 1512,
+				outerHeight: 906,
+				screenX: 0,
+				screenY: 25,
+			});
+			return fp;
+		};
+
+		it("a MacBook screen reports its Retina scale", async () => {
+			// Unmapped, the page read the host's 1 (test_launch_geometry.py).
+			withDisplay(null);
+			const config = await launchConfig({
+				headless: true,
+				os: "macos",
+				fingerprint: macbook(),
+			});
+			expect(config["window.devicePixelRatio"]).toBe(2);
+			expect([config["screen.width"], config["screen.height"]]).toEqual([
+				1512, 982,
+			]);
+		});
+
+		it("a caller's render scale outranks a real drawn scale", async () => {
+			withDisplay(null);
+			const config = await launchConfig({
+				headless: true,
+				os: "macos",
+				fingerprint: macbook(),
+				firefox_user_prefs: { "layout.css.devPixelsPerPx": "1" },
+			});
+			expect(config["window.devicePixelRatio"] ?? 1).toBe(1);
+		});
+
+		it.each([
+			"macos",
+			"windows",
+			"linux",
+		])("a headful %s identity fits the monitor at its own scale", async (osName) => {
+			// 1512x982 at 2 needs 3024x1964: on a 1920x1080 monitor the clamp
+			// would halve the monitor to 960x540, a screen no Mac has.
+			withDisplay({ maxWidth: 1920, maxHeight: 1080 });
+			deps.osName = () => "lin";
+			for (let attempt = 0; attempt < 12; attempt++) {
+				const config = await launchConfig({ headless: false, os: osName });
+				const ratio = config["window.devicePixelRatio"] ?? 1;
+				const width = config["screen.width"];
+				expect(width * ratio).toBeLessThanOrEqual(1921);
+				expect(config["screen.height"] * ratio).toBeLessThanOrEqual(1081);
+				expect(width).toBeGreaterThanOrEqual(1088);
+			}
 		});
 
 		// camoucat-pro-free's css-device-size-fractional guard: a caller's 1382x864
