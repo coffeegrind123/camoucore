@@ -3681,14 +3681,14 @@ async function buildLaunchOptions({
 		// Headful on a real monitor only: this bound exists so the window fits
 		// the screen it is drawn on. headless has no window to overflow, and
 		// headless="virtual" reaches here as headless=false with a 1x1 Xvfb.
-		if (monitor) {
+		if (headless === false && !virtual_display && screenCons) {
 			// Rounded first: 3840 / (60/34) is 2176 less a float error.
 			const fit = coherence.layoutRatio(physicalScale(config));
 			const held = (cap: number) => Math.trunc(Number((cap / fit).toFixed(6)));
 			utilsDeps.clampScreenToDisplay(
 				config,
-				(monitor.maxWidth && held(monitor.maxWidth)) as number,
-				(monitor.maxHeight && held(monitor.maxHeight)) as number,
+				(screenCons.maxWidth && held(screenCons.maxWidth)) as number,
+				(screenCons.maxHeight && held(screenCons.maxHeight)) as number,
 			);
 		}
 		utilsDeps.followBaselineProtection(config, targetOs);

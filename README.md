@@ -353,7 +353,7 @@ with its commits; anything not listed is upstream's.
   headful launch on a Linux monitor without the pixels for the drawn display
   draws one at 100% instead of claiming a screen no device has; and headful on
   Windows and macOS keeps the host's scale, which the launcher does not know.
-  ([0bd4bf0](https://github.com/coffeegrind123/camoucore/commit/0bd4bf0f4614cfb2866a0fb15e120a978219ccff), `test_launch_geometry.py`, `launch.test.ts`)
+  ([0bd4bf0](https://github.com/coffeegrind123/camoucore/commit/0bd4bf0f4614cfb2866a0fb15e120a978219ccff), [d40632c](https://github.com/coffeegrind123/camoucore/commit/d40632cef1c68294a83653610cb02f46edc4c11f), `test_launch_geometry.py`, `launch.test.ts`)
 - **An unpinned launch reports the host's cores.** Upstream reports the drawn
   count on every host and pins the browser to it by default
   ([db9bd43](https://github.com/CamouBrowser/camoucore/commit/db9bd43ee121115270835b03861c44bb6afbf809)).
