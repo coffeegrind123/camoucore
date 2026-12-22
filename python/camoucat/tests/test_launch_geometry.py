@@ -185,14 +185,63 @@ def test_a_zoomed_fpgen_ratio_claims_the_display_it_was_recorded_on():
     assert config["screen.availHeight"] == 1032
 
 
-def test_a_real_display_scale_from_fpgen_stays_unmapped():
-    # 1.25 is a scale Windows offers: the identity is left as fpgen.yml maps it.
-    with host(Screen(max_width=1920, max_height=1080)):
-        config = config_of(utils.launch_options(
+def _macbook_fingerprint():
+    """A MacBook's 1512x982, which fpgen records at devicePixelRatio 2 only."""
+    from camoucore.camoucat.fingerprints import generate_fingerprint
+
+    fp = generate_fingerprint(os="macos")
+    fp["screen"].update(width=1512, height=982, availWidth=1512, availHeight=906, availLeft=0, availTop=25)
+    fp["window"].update(devicePixelRatio=2, outerWidth=1512, outerHeight=906, screenX=0, screenY=25)
+    return fp
+
+
+def test_a_real_display_scale_is_the_identity_s():
+    # 1.25 is a scale Windows offers, so the draw is a display at that scale:
+    # the page reports it and renders at it, whatever this host's scale is.
+    with host(Screen(max_width=2560, max_height=1440)):
+        opts = utils.launch_options(
             headless=True, os="windows", fingerprint=_zoomed_windows_fingerprint(1.25),
-            i_know_what_im_doing=True))
-    assert "window.devicePixelRatio" not in config
+            i_know_what_im_doing=True)
+    config = config_of(opts)
+    assert config["window.devicePixelRatio"] == 1.25
+    assert opts["firefox_user_prefs"]["layout.css.devPixelsPerPx"] == "1.25"
     assert config["screen.width"] == 1760
+
+
+def test_a_macbook_screen_reports_its_retina_scale():
+    # The ratio was left unmapped, so a page read the host's scale: 1 in
+    # headless, beside a screen only a Retina panel has.
+    with host(None):
+        opts = utils.launch_options(headless=True, os="macos", fingerprint=_macbook_fingerprint(),
+                                    i_know_what_im_doing=True)
+    config = config_of(opts)
+    assert config["window.devicePixelRatio"] == 2
+    assert opts["firefox_user_prefs"]["layout.css.devPixelsPerPx"] == "2"
+    assert (config["screen.width"], config["screen.height"]) == (1512, 982)
+
+
+def test_a_caller_s_render_scale_outranks_a_real_drawn_scale():
+    # The page renders at the caller's scale, so it may not report another.
+    with host(None):
+        opts = utils.launch_options(headless=True, os="macos", fingerprint=_macbook_fingerprint(),
+                                    firefox_user_prefs={"layout.css.devPixelsPerPx": "1"}, i_know_what_im_doing=True)
+    assert config_of(opts).get("window.devicePixelRatio") in (None, 1)
+    assert opts["firefox_user_prefs"]["layout.css.devPixelsPerPx"] == "1"
+
+
+@pytest.mark.parametrize("os_name", ["macos", "windows", "linux"])
+def test_a_headful_identity_fits_the_monitor_at_its_own_scale(os_name):
+    """A 1512x982 screen at 2 needs 3024x1964 pixels. On a 1920x1080 monitor
+    the clamp would halve the monitor to 960x540, a screen no Mac has, so a
+    display that fits at its scale is drawn instead."""
+    monitor = Screen(max_width=1920, max_height=1080)
+    with host(monitor), mock.patch.object(utils, "OS_NAME", "lin"):
+        for _ in range(12):
+            config = launch(os=os_name, headless=False)
+            ratio = config.get("window.devicePixelRatio", 1)
+            size = config["screen.width"], config["screen.height"]
+            assert size[0] * ratio <= 1921 and size[1] * ratio <= 1081, (size, ratio)
+            assert size[0] >= 1088, (size, ratio)
 
 
 def test_a_zoomed_fpgen_ratio_follows_the_caller_s_render_scale():

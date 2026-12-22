@@ -236,6 +236,19 @@ def _physical_scale(config: Dict[str, Any], prefs: Optional[Dict[str, Any]] = No
     return pref if pref > 0 else float(config.get('window.devicePixelRatio') or 1)
 
 
+def _monitor_holds(fingerprint: Dict[str, Any], monitor: Screen) -> bool:
+    """Whether this host's monitor has the pixels of the drawn display: its CSS
+    size times its scale. False on Windows and macOS, where the monitor's own
+    scale is not known here (_physical_scale)."""
+    if OS_NAME != 'lin':
+        return False
+    screen, ratio = fingerprint.get('screen') or {}, (fingerprint.get('window') or {}).get('devicePixelRatio') or 1
+    return all(
+        not (cap and screen.get(axis)) or round(screen[axis] * ratio) <= cap
+        for axis, cap in (('width', monitor.max_width), ('height', monitor.max_height))
+    )
+
+
 def _host_os_key() -> Optional[str]:
     """The host OS in fonts.json / target_os terms ('mac', 'win', 'lin')."""
     return {'Darwin': 'mac', 'Windows': 'win', 'Linux': 'lin'}.get(platform.system())
@@ -2617,6 +2630,10 @@ def launch_options(
     if fit_viewport:
         screen_cons = viewport_screen_bound(launch_viewport, os, screen_cons, window)
 
+    # The monitor a headful window opens on. headless='virtual' reaches here as
+    # headless=False with a 1x1 Xvfb (virtdisplay.py), which is no real screen.
+    monitor = screen_cons if headless is False and not virtual_display else None
+
     if not _used_preset and fingerprint is None:
         # A Mac with a named x86 CPU is an Intel Mac, with a screen and cores
         # one has (coherence.intel_mac_conditions), as NewContext draws it.
@@ -2633,6 +2650,19 @@ def launch_options(
             os=os,
             machine=machine,
         )
+        if (monitor and OS_NAME == 'lin' and not _user_set_screen_window
+                and not _monitor_holds(fingerprint, monitor)):
+            # The bound is in CSS pixels and fpgen takes no condition across a
+            # screen and its scale: a MacBook's 1512x982 meets a 1920x1080
+            # monitor's and needs 3024x1964. A display of that OS at 100% fits.
+            # fpgen hands a predicate casefolded keys.
+            drawn_os = determine_ua_os(fingerprint['navigator']['userAgent'])
+            fingerprint = generate_fingerprint(
+                screen=screen_cons,
+                window=window,
+                os=OS_NAMES[drawn_os],
+                machine={**(machine or {}), 'window': lambda w: w.get('devicepixelratio') == 1},
+            )
 
     if not _used_preset and fingerprint is not None:
         # Inject the generated fingerprint into the config
@@ -2645,22 +2675,29 @@ def launch_options(
     if cpu is not None:
         config.update(coherence.resolve_cpu(cpu, target_os))
 
-    # fpgen.yml leaves devicePixelRatio unmapped, so the page reports the
-    # rendering scale while the screen keeps fpgen's CSS sizes. A drawn ratio
-    # no display offers is a browser zoom that shrank those sizes (1760x990 at
-    # 1.0909 is a 1920x1080 monitor at 110%): it moves to the display's scale
-    # with the geometry rescaled, so the screen is the display it was recorded
-    # on. Here, before the display clamp and the available area are derived
-    # from it. A caller's layout.css.devPixelsPerPx is the scale the page
-    # renders at, so the ratio moves to that instead: otherwise the page reports
-    # one devicePixelRatio and matches another in matchMedia('(resolution)').
+    # The display scale is part of the drawn identity, as its screen is: a
+    # MacBook's 1512x982 is only recorded at 2. fpgen.yml leaves it unmapped,
+    # and unmapped the page reports this host's scale. A drawn ratio no display
+    # offers is a browser zoom that shrank the CSS sizes (1760x990 at 1.0909 is
+    # a 1920x1080 monitor at 110%): it moves to the display's scale with the
+    # geometry rescaled, so the screen is the display it was recorded on. Here,
+    # before the display clamp and the available area are derived from it. A
+    # caller's layout.css.devPixelsPerPx is the scale the page renders at: a
+    # zoomed ratio moves to it and a real one gives way to it, otherwise the
+    # page reports one devicePixelRatio and matches another in
+    # matchMedia('(resolution)'). So does a real one the monitor has no room for.
     if not _used_preset and isinstance(fingerprint, dict) and not _user_set_screen_window:
         drawn_dpr = (fingerprint.get('window') or {}).get('devicePixelRatio')
-        if 'window.devicePixelRatio' not in config and coherence.is_zoomed_ratio(drawn_dpr, target_os):
-            try:
-                caller_scale = float(firefox_user_prefs.get('layout.css.devPixelsPerPx') or -1)
-            except (TypeError, ValueError):
-                caller_scale = -1.0
+        try:
+            caller_scale = float(firefox_user_prefs.get('layout.css.devPixelsPerPx') or -1)
+        except (TypeError, ValueError):
+            caller_scale = -1.0
+        if 'window.devicePixelRatio' in config:
+            pass
+        elif coherence.is_display_ratio(drawn_dpr, target_os):
+            if caller_scale <= 0 and (not monitor or _monitor_holds(fingerprint, monitor)):
+                config['window.devicePixelRatio'] = drawn_dpr
+        elif coherence.is_zoomed_ratio(drawn_dpr, target_os):
             config['window.devicePixelRatio'] = drawn_dpr
             scale = caller_scale if caller_scale > 0 else None
             if fit_viewport and scale is None:
@@ -2709,14 +2746,12 @@ def launch_options(
         if not _used_preset:
             lift_netbook_screen(config, target_os)
         # Headful on a real monitor only: this bound exists so the window fits
-        # the screen it is drawn on. headless has no window to overflow, and
-        # headless='virtual' reaches here as headless=False (see async_api) with
-        # a 1x1 Xvfb (virtdisplay.py) that is not a real screen.
-        if headless is False and not virtual_display and screen_cons:
+        # the screen it is drawn on. headless has no window to overflow.
+        if monitor:
             # round() first: 3840 / (60/34) is 2176 less a float error.
             fit = coherence.layout_ratio(_physical_scale(config))
-            clamp_screen_to_display(config, screen_cons.max_width and int(round(screen_cons.max_width / fit, 6)),
-                                    screen_cons.max_height and int(round(screen_cons.max_height / fit, 6)))
+            clamp_screen_to_display(config, monitor.max_width and int(round(monitor.max_width / fit, 6)),
+                                    monitor.max_height and int(round(monitor.max_height / fit, 6)))
         follow_baseline_protection(config, target_os)
         clamp_window_dimensions(config)
         clamp_window_position(config)
@@ -3360,13 +3395,13 @@ def launch_options(
     # already has it.
     if target_os in ('win', 'mac') and _host_os_key() != target_os:
         present_window_frame(config, target_os, own_geometry=not _user_set_screen_window)
-    if headless is False and not virtual_display and screen_cons:
+    if monitor:
         fit = _physical_scale(config, firefox_user_prefs)
         # With the claimed OS's frame the real window holds the content area,
         # the outer size less that frame: a maximized Windows window reports
         # the borders that hang off the screen.
         frame = {'Width': ('Left', 'Right'), 'Height': ('Top', 'Bottom')}
-        for axis, cap in (('Width', screen_cons.max_width), ('Height', screen_cons.max_height)):
+        for axis, cap in (('Width', monitor.max_width), ('Height', monitor.max_height)):
             outer = config.get(f'window.outer{axis}')
             size = outer
             if size:

@@ -316,6 +316,12 @@ def _check_device_pixel_ratio(config: Dict[str, Any], target_os: str) -> Optiona
     return None
 
 
+def is_display_ratio(dpr: Any, target_os: str) -> bool:
+    """A devicePixelRatio that is a display mode the OS offers."""
+    return (isinstance(dpr, (int, float)) and not isinstance(dpr, bool)
+            and float(dpr) in {float(v) for v in PLAUSIBLE_DPR.get(target_os, ())})
+
+
 def is_zoomed_ratio(dpr: Any, target_os: str) -> bool:
     """A devicePixelRatio no display mode of the OS offers: a browser zoom
     folded into the ratio, which scaled every CSS size with it."""
