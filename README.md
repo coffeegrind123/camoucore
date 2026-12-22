@@ -240,6 +240,12 @@ with its commits; anything not listed is upstream's.
   not answer). `fonts.json` also lists the localized names of macOS's system
   font, which render, for a caller that passes them.
   ([5a6c323](https://github.com/coffeegrind123/camoucore/commit/5a6c32332a77240ca97a104b1dd75b85bc95eda9), [38deecf](https://github.com/coffeegrind123/camoucore/commit/38deecf1541174456f78014e596a394b175b43d7), [60c736e](https://github.com/coffeegrind123/camoucore/commit/60c736efdc43b1589be03b9483f404aa163894a7); from [ae1f515](https://github.com/coffeegrind123/camoucat-pro-free/commit/ae1f51504418287b2f8dbedc4650073f72e48207), [7622198](https://github.com/coffeegrind123/camoucat-pro-free/commit/7622198099d328d1d41a22d8c05d096a236763f4), with lang315)
+- **A Windows identity claims its dialog font.** Firefox draws form controls in
+  "MS Shell Dlg 2", a name every Windows maps to Tahoma and no recorded list
+  holds. The browser draws a mapped name only when the list claims it, so the
+  controls fell to the default font. The name joins every Windows list.
+  ([d9eb78f](https://github.com/coffeegrind123/camoucore/commit/d9eb78fea41bd9f6ca03d834500a0bebeaa9a6cd),
+  `test_windows_dialog_font.py`)
 - **A context speaks its own locale's voices.** The Windows voice list is the
   display language's pack, so a context with another locale drew the launch's
   voices. Each context now draws voices for its own locale (Playwright's
