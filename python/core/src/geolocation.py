@@ -318,9 +318,10 @@ def _mark_checked(config: Dict) -> None:
         os.utime(ipv4_path)
 
 
-def get_geolocation(ip: str, geoip_db: Optional[str] = None) -> Geolocation:
+def get_geolocation(ip: str, geoip_db: Optional[str] = None, seed: Optional[int] = None) -> Geolocation:
     """
-    Gets the geolocation for an IP address
+    Gets the geolocation for an IP address. The same `seed` draws the same
+    language for its country; None draws a new one each time.
     """
     import maxminddb
 
@@ -359,7 +360,7 @@ def get_geolocation(ip: str, geoip_db: Optional[str] = None) -> Geolocation:
         radius_km = _find_in(resp, paths['accuracy']) if 'accuracy' in paths else None
 
         iso_code = str(iso_code).upper()
-        locale = SELECTOR.from_region(iso_code)
+        locale = SELECTOR.from_region(iso_code, seed)
 
         return Geolocation(
             locale=locale,

@@ -81,6 +81,7 @@ import {
 	inMaximizedForm,
 	liftNetbookScreen,
 	loadOsFonts,
+	localeSeed,
 	placeWindow,
 	presentWindowFrame,
 	RECORDED_WINDOW_CHROME,
@@ -504,6 +505,7 @@ export const utilsDeps = {
 	selectedLaunchPath,
 	identitySalt,
 	identitySeed,
+	localeSeed,
 	generateFingerprint: async (
 		options: Parameters<typeof generateFingerprint>[0],
 	): Promise<Record<string, any>> => {
@@ -3973,7 +3975,11 @@ async function buildLaunchOptions({
 			}
 		}
 
-		const geolocation = await utilsDeps.getGeolocation(geoipIp, geoip_db);
+		const geolocation = await utilsDeps.getGeolocation(
+			geoipIp,
+			geoip_db,
+			utilsDeps.localeSeed(config, salt),
+		);
 		const geoConfig = geolocation.asConfig();
 		// The locale is one unit: a caller who set any of it gets none of
 		// geoip's (its script on the caller's language made a tag no Firefox
@@ -4032,7 +4038,11 @@ async function buildLaunchOptions({
 
 	// Set locale
 	if (pyTruthy(locale)) {
-		await handleLocales(locale as string | string[], config);
+		await handleLocales(
+			locale as string | string[],
+			config,
+			utilsDeps.localeSeed(config, salt),
+		);
 	}
 
 	// Select the browser's UI locale to match the Intl locale. Always set: an

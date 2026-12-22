@@ -117,7 +117,6 @@ function firstDiff(have: string, want: string): string {
 let mods: {
 	utils: typeof import("../src/utils.js");
 	fingerprints: typeof import("../src/fingerprints.js");
-	locales: typeof import("../../core/src/locales.js");
 	geolocation: typeof import("../../core/src/geolocation.js");
 	warnings: typeof import("../src/warnings.js");
 };
@@ -131,7 +130,6 @@ beforeAll(async () => {
 	mods = {
 		utils: await import("../src/utils.js"),
 		fingerprints: await import("../src/fingerprints.js"),
-		locales: await import("../../core/src/locales.js"),
 		geolocation: await import("../../core/src/geolocation.js"),
 		warnings: await import("../src/warnings.js"),
 	};
@@ -166,7 +164,6 @@ beforeAll(async () => {
 		pinned === undefined || pinned === null
 			? BigInt(HOST.fresh_salt as bigint)
 			: realSalt(pinned);
-	mods.locales.localeDeps.random = () => HOST.locale_uniform;
 	mods.geolocation.geoipDeps.openDatabase = async () => ({
 		get: (ip: string) => structuredClone(GEO_TABLE[ip] ?? null),
 	});

@@ -219,6 +219,12 @@ def identity_seed(config: Dict[str, Any], salt: int = 0) -> int:
     return zlib.crc32('|'.join(parts).encode('utf-8')) & 0xFFFFFFFF
 
 
+def locale_seed(config: Dict[str, Any], salt: int = 0) -> int:
+    """The seed of the launch's locale draw (geoip's country, or a bare region or
+    language): a pinned identity behind the same country keeps its language."""
+    return identity_seed(config, salt) ^ 0x10CA1E
+
+
 def _rng(seed: Optional[int]) -> Random:
     """Seeded generator for a draw, or the module-level one when unseeded."""
     return Random(seed) if seed is not None else Random()

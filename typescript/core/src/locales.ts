@@ -6,8 +6,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import tags from "language-tags";
+import { Random } from "python-random";
 import xml2js from "xml2js";
-import { LOCAL_DATA } from "./data.js";
+import { LOCAL_DATA, loadDataFile } from "./data.js";
 import {
 	InvalidLocale,
 	UnknownLanguage,
@@ -129,11 +130,13 @@ export function normalizeLocale(locale: string): Locale {
 }
 
 /**
- * Handles a locale input, normalizing it if necessary.
+ * Handles a locale input, normalizing it if necessary. A region or a language
+ * alone draws the rest, the same for the same `seed`.
  */
 export async function handleLocale(
 	locale: string,
 	ignoreRegion: boolean = false,
+	seed?: number,
 ): Promise<Locale> {
 	// If the caller passed `language-region` or `language-script-region`, normalize it.
 	if (locale.length > 3) {
@@ -142,7 +145,7 @@ export async function handleLocale(
 
 	// Case: caller passed a `region` and needs a full locale
 	try {
-		return await SELECTOR.fromRegion(locale);
+		return await SELECTOR.fromRegion(locale, seed);
 	} catch (e) {
 		if (!(e instanceof UnknownTerritory)) throw e;
 	}
@@ -156,7 +159,7 @@ export async function handleLocale(
 	// Case: caller passed a `language` and wants a region
 	let language: Locale | undefined;
 	try {
-		language = await SELECTOR.fromLanguage(locale);
+		language = await SELECTOR.fromLanguage(locale, seed);
 	} catch (e) {
 		if (!(e instanceof UnknownLanguage)) throw e;
 	}
@@ -170,11 +173,13 @@ export async function handleLocale(
 }
 
 /**
- * Handles a list of locales, writing them into the config.
+ * Handles a list of locales, writing them into the config. `seed` is
+ * handleLocale()'s.
  */
 export async function handleLocales(
 	locales: string | string[],
 	config: Record<string, any>,
+	seed?: number,
 ): Promise<void> {
 	const list =
 		typeof locales === "string"
@@ -182,7 +187,7 @@ export async function handleLocales(
 			: locales;
 
 	// First, handle the first locale. This will be used for the intl api.
-	const intlLocale = await handleLocale(list[0]);
+	const intlLocale = await handleLocale(list[0], false, seed);
 	// One unit: a language with no default script must not keep an older one
 	// (zh-TW after geoip's en-Latn-US became zh-Latn-TW).
 	delete config["locale:script"];
@@ -196,7 +201,7 @@ export async function handleLocales(
 	// Note: in this case, we do not need the region.
 	const resolved: string[] = [];
 	for (const locale of list) {
-		resolved.push((await handleLocale(locale, true)).asString);
+		resolved.push((await handleLocale(locale, true, seed)).asString);
 	}
 	config["locale:all"] = joinUnique(resolved);
 }
@@ -280,20 +285,34 @@ export function pairwiseSum(values: readonly number[]): number {
 }
 
 /**
- * Injection point for the selector's one random draw (tests pin it).
- * `random()` plays numpy's RandomState.random_sample().
+ * The languages Firefox ships a build in. A territory's other languages
+ * (Bavarian, Swahili) are in no stock Firefox's navigator.language or
+ * Accept-Language.
  */
-export const localeDeps = {
-	random: (): number => Math.random(),
-};
+const SHIPPED_LANGUAGES: ReadonlySet<string> = new Set(
+	loadDataFile<{ locales: string[] }>("shipped-locales.json").locales.map(
+		(tag) => tag.split("-")[0],
+	),
+);
+/** CLDR's name for a language, where Firefox's build has another. */
+const FIREFOX_LANGUAGE_NAMES: Readonly<Record<string, string>> = { fil: "tl" };
 
 /**
- * numpy.random.choice(items, p=probabilities): searchsorted(right) of one
- * uniform draw in the renormalised CDF.
+ * The language tag of the Firefox build for a CLDR language (`zh_Hant`), or
+ * null without one. Only Chinese ships in two scripts: pa_Arab is not pa-IN.
  */
-export function weightedChoice<T>(
+function shippedLanguage(cldr: string): string | null {
+	const [cldrBase, script] = cldr.split("_");
+	const base = FIREFOX_LANGUAGE_NAMES[cldrBase] ?? cldrBase;
+	if (!SHIPPED_LANGUAGES.has(base) || (script && base !== "zh")) return null;
+	return script ? `${base}-${script}` : base;
+}
+
+/** The item at `u` in [0, 1): searchsorted(right) in the renormalised CDF. */
+export function weightedItem<T>(
 	items: readonly T[],
 	p: readonly number[],
+	u: number,
 ): T {
 	const cdf: number[] = [];
 	let acc = 0;
@@ -303,10 +322,21 @@ export function weightedChoice<T>(
 	}
 	const last = cdf[cdf.length - 1];
 	for (let i = 0; i < cdf.length; i++) cdf[i] /= last;
-	const u = localeDeps.random();
 	let idx = 0;
 	while (idx < cdf.length && cdf[idx] <= u) idx++;
 	return items[Math.min(idx, items.length - 1)];
+}
+
+/**
+ * One item by weight. The same `seed` draws the same item, here and in the
+ * Python launcher; none draws a new one each time.
+ */
+function weightedChoice<T>(
+	items: readonly T[],
+	p: readonly number[],
+	seed?: number,
+): T {
+	return weightedItem(items, p, new Random(seed).random());
 }
 
 /**
@@ -316,7 +346,8 @@ export function weightedChoice<T>(
 export class StatisticalLocaleSelector {
 	/**
 	 * Calculates a random language based on the territory code, based on the
-	 * probability that a person speaks the language in the territory.
+	 * probability that a person speaks the language in the territory, among the
+	 * languages Firefox ships in. Empty when it ships in none of them.
 	 */
 	private async loadTerritoryData(
 		isoCode: string,
@@ -327,15 +358,15 @@ export class StatisticalLocaleSelector {
 			throw new UnknownTerritory(`Unknown territory: ${isoCode}`);
 		}
 
-		const langPopulations = territory.languagePopulation;
-		if (!langPopulations?.length) {
-			throw new Error(`No language data found for region: ${isoCode}`);
+		const languages: string[] = [];
+		const percentages: number[] = [];
+		for (const lang of territory.languagePopulation ?? []) {
+			const language = shippedLanguage(lang.$.type);
+			const percent = asFloat(lang.$, "populationPercent");
+			if (language === null || percent <= 0) continue;
+			languages.push(language);
+			percentages.push(percent);
 		}
-
-		const languages = langPopulations.map((lang) => lang.$.type);
-		const percentages = langPopulations.map((lang) =>
-			asFloat(lang.$, "populationPercent"),
-		);
 
 		return this.normalizeProbabilities(languages, percentages);
 	}
@@ -394,23 +425,35 @@ export class StatisticalLocaleSelector {
 	}
 
 	/**
-	 * Get a random locale based on the territory ISO code.
+	 * Get a random locale based on the territory ISO code. A territory whose
+	 * languages Firefox ships in none of (the Faroes, Laos) gets en-US, the
+	 * build used there.
 	 */
-	async fromRegion(region: string): Promise<Locale> {
+	async fromRegion(region: string, seed?: number): Promise<Locale> {
 		const [languages, probabilities] = await this.loadTerritoryData(region);
-		const language = weightedChoice(languages, probabilities).replaceAll(
-			"_",
-			"-",
-		);
-		return normalizeLocale(`${language}-${region}`);
+		if (!languages.length) return normalizeLocale("en-US");
+		const language = weightedChoice(languages, probabilities, seed);
+		try {
+			return normalizeLocale(`${language}-${region}`);
+		} catch (e) {
+			if (!(e instanceof InvalidLocale)) throw e;
+			// A region the language subtag registry lacks (Kosovo, XK), which
+			// ICU and CLDR have.
+			const subtag = tags.language(language.split("-")[0]);
+			return new Locale(
+				subtag?.format() ?? language,
+				region,
+				subtag?.script()?.format(),
+			);
+		}
 	}
 
 	/**
 	 * Get a random locale based on the language.
 	 */
-	async fromLanguage(language: string): Promise<Locale> {
+	async fromLanguage(language: string, seed?: number): Promise<Locale> {
 		const [regions, probabilities] = await this.loadLanguageData(language);
-		const region = weightedChoice(regions, probabilities);
+		const region = weightedChoice(regions, probabilities, seed);
 		return normalizeLocale(`${language}-${region}`);
 	}
 }

@@ -283,6 +283,15 @@ with its commits; anything not listed is upstream's.
   script too. Ported from lang315's
   [00f8afc8f](https://github.com/lang315/camoufox/commit/00f8afc8f586e24e40b3d0e5c0156ef6a7be6db2).
   ([ef02bfc](https://github.com/coffeegrind123/camoucore/commit/ef02bfc30177d5c5140f79c8abb7933b7fc1cca7), `test_launch_environment.py`, `launch.test.ts`)
+- **A country draws a language Firefox ships.** geoip and proxied contexts drew
+  from every language CLDR lists: 12% of German exits claimed Bavarian or Low
+  German, 88% of Kenyan ones a language with no Firefox build, and a Kosovo exit
+  raised. The draw now keeps to Firefox's own builds, falls back to en-US where
+  there is none, and follows the identity's seed. Based on lang315's
+  [0389eed](https://github.com/lang315/camoufox/commit/0389eedc825c6b6650a01d766c31bdfba9c1bd02) and
+  [159923a](https://github.com/lang315/camoufox/commit/159923a4f9e7b71e374e28a9fcb4b60d309790c8).
+  ([8ff5b78](https://github.com/coffeegrind123/camoucore/commit/8ff5b78df2eeed072456feaf9e352d8a5be3e375),
+  `test_locale_draw.py`, `locale.test.ts`)
 - **A screen bound no recorded screen fits is dropped, not fatal.** A Mac
   identity on a 1366x768 display failed to launch (`RestrictiveConstraints`,
   which the fallback missed), and several OSes raised a bare `StopIteration`;

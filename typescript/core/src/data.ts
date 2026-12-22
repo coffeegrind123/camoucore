@@ -10,6 +10,7 @@ import { parse as parseYaml } from "yaml";
 export const DATA_FILES: readonly string[] = [
 	"fpgen-model.json",
 	"geoip.yml",
+	"shipped-locales.json",
 	"territoryInfo.xml",
 	"timezones.json",
 	"launcher/warnings.yml",

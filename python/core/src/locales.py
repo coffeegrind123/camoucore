@@ -1,5 +1,7 @@
+import json
 import xml.etree.ElementTree as ET  # nosec
 from dataclasses import dataclass
+from random import Random
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import numpy as np
@@ -108,9 +110,10 @@ def normalize_locale(locale: str) -> Locale:
     )
 
 
-def handle_locale(locale: str, ignore_region: bool = False) -> Locale:
+def handle_locale(locale: str, ignore_region: bool = False, seed: Optional[int] = None) -> Locale:
     """
-    Handles a locale input, normalizing it if necessary.
+    Handles a locale input, normalizing it if necessary. A region or a language
+    alone draws the rest, the same for the same `seed`.
     """
     # If the user passed in `language-region` or `language-script-region`, normalize it.
     if len(locale) > 3:
@@ -118,7 +121,7 @@ def handle_locale(locale: str, ignore_region: bool = False) -> Locale:
 
     # Case: user passed in `region` and needs a full locale
     try:
-        return SELECTOR.from_region(locale)
+        return SELECTOR.from_region(locale, seed)
     except UnknownTerritory:
         pass
 
@@ -129,7 +132,7 @@ def handle_locale(locale: str, ignore_region: bool = False) -> Locale:
 
     # Case: user passed in `language` and wants a region
     try:
-        language = SELECTOR.from_language(locale)
+        language = SELECTOR.from_language(locale, seed)
     except UnknownLanguage:
         pass
     else:
@@ -140,15 +143,15 @@ def handle_locale(locale: str, ignore_region: bool = False) -> Locale:
     raise InvalidLocale.invalid_input(locale)
 
 
-def handle_locales(locales: Union[str, List[str]], config: Dict[str, Any]) -> None:
+def handle_locales(locales: Union[str, List[str]], config: Dict[str, Any], seed: Optional[int] = None) -> None:
     """
-    Handles a list of locales.
+    Handles a list of locales. `seed` is handle_locale()'s.
     """
     if isinstance(locales, str):
         locales = [loc.strip() for loc in locales.split(',')]
 
     # First, handle the first locale. This will be used for the intl api.
-    intl_locale = handle_locale(locales[0])
+    intl_locale = handle_locale(locales[0], seed=seed)
     # One unit: a language with no default script must not keep an older one
     # (zh-TW after geoip's en-Latn-US became zh-Latn-TW).
     config.pop('locale:script', None)
@@ -160,7 +163,7 @@ def handle_locales(locales: Union[str, List[str]], config: Dict[str, Any]) -> No
     # If additional locales were passed, validate them.
     # Note: in this case, we do not need the region.
     config['locale:all'] = _join_unique(
-        handle_locale(locale, ignore_region=True).as_string for locale in locales
+        handle_locale(locale, ignore_region=True, seed=seed).as_string for locale in locales
     )
 
 
@@ -188,6 +191,25 @@ def get_unicode_info() -> ET.Element:
     return data
 
 
+# The languages Firefox ships a build in. A territory's other languages (Bavarian,
+# Swahili) are in no stock Firefox's navigator.language or Accept-Language.
+SHIPPED_LANGUAGES = frozenset(
+    tag.split('-')[0] for tag in json.loads((LOCAL_DATA / 'shipped-locales.json').read_bytes())['locales']
+)
+# CLDR's name for a language, where Firefox's build has another.
+FIREFOX_LANGUAGE_NAMES = {'fil': 'tl'}
+
+
+def _shipped_language(cldr: str) -> Optional[str]:
+    """The language tag of the Firefox build for a CLDR language (`zh_Hant`), or
+    None without one. Only Chinese ships in two scripts: pa_Arab is not pa-IN."""
+    base, _, script = cldr.partition('_')
+    base = FIREFOX_LANGUAGE_NAMES.get(base, base)
+    if base not in SHIPPED_LANGUAGES or (script and base != 'zh'):
+        return None
+    return f'{base}-{script}' if script else base
+
+
 def _as_float(element: ET.Element, attr: str) -> float:
     """
     Converts an attribute to a float.
@@ -207,19 +229,23 @@ class StatisticalLocaleSelector:
     def _load_territory_data(self, iso_code: str) -> Tuple[np.ndarray, np.ndarray]:
         """
         Calculates a random language based on the territory code,
-        based on the probability that a person speaks the language in the territory.
+        based on the probability that a person speaks the language in the territory,
+        among the languages Firefox ships in. Empty when it ships in none of them.
         """
         territory = self.root.find(f"territory[@type='{iso_code}']")
         if territory is None:
             raise UnknownTerritory(f"Unknown territory: {iso_code}")
 
-        lang_populations = territory.findall('languagePopulation')
-        if not lang_populations:
-            raise ValueError(f"No language data found for region: {iso_code}")
-
-        languages = np.array([lang.get('type') for lang in lang_populations])
-        percentages = np.array([_as_float(lang, 'populationPercent') for lang in lang_populations])
-
+        shipped = [
+            (language, percent)
+            for lang in territory.findall('languagePopulation')
+            if (language := _shipped_language(lang.get('type', '')))
+            and (percent := _as_float(lang, 'populationPercent')) > 0
+        ]
+        languages = np.array([language for language, _ in shipped])
+        percentages = np.array([percent for _, percent in shipped])
+        if not shipped:
+            return languages, percentages
         return self.normalize_probabilities(languages, percentages)
 
     def _load_language_data(self, language: str) -> Tuple[np.ndarray, np.ndarray]:
@@ -265,22 +291,39 @@ class StatisticalLocaleSelector:
         total = np.sum(freq)
         return languages, freq / total
 
-    def from_region(self, region: str) -> Locale:
+    @staticmethod
+    def _choose(items: np.ndarray, probabilities: np.ndarray, seed: Optional[int]) -> str:
+        """One item by weight. The same `seed` draws the same item, here and in
+        the TypeScript launcher; None draws a new one each time."""
+        cdf = probabilities.cumsum()
+        at = np.searchsorted(cdf / cdf[-1], Random(seed).random(), side='right')
+        return str(items[min(int(at), len(items) - 1)])
+
+    def from_region(self, region: str, seed: Optional[int] = None) -> Locale:
         """
         Get a random locale based on the territory ISO code.
-        Returns as a Locale object.
+        Returns as a Locale object. A territory whose languages Firefox ships
+        in none of (the Faroes, Laos) gets en-US, the build used there.
         """
         languages, probabilities = self._load_territory_data(region)
-        language = np.random.choice(languages, p=probabilities).replace('_', '-')
-        return normalize_locale(f"{language}-{region}")
+        if not len(languages):
+            return normalize_locale('en-US')
+        language = self._choose(languages, probabilities, seed)
+        try:
+            return normalize_locale(f"{language}-{region}")
+        except InvalidLocale:
+            # A region the language subtag registry lacks (Kosovo, XK), which
+            # ICU and CLDR have.
+            record = tags.language(language.split('-')[0]).data['record']
+            return Locale(language=record['Subtag'], region=region, script=record.get('Suppress-Script'))
 
-    def from_language(self, language: str) -> Locale:
+    def from_language(self, language: str, seed: Optional[int] = None) -> Locale:
         """
         Get a random locale based on the language.
         Returns as a Locale object.
         """
         regions, probabilities = self._load_language_data(language)
-        region = np.random.choice(regions, p=probabilities)
+        region = self._choose(regions, probabilities, seed)
         return normalize_locale(f"{language}-{region}")
 
 
