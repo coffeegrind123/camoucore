@@ -27,7 +27,7 @@ import pytest
 from camoucore.compact_json import dumps
 
 from camoucore.camoucat import fingerprints as fp
-from camoucore.camoucat import utils
+from camoucore.camoucat import coherence, utils
 from camoucore.camoucat._warnings import LeakWarning
 
 LINUX_1366 = {'os': 'lin', 'screen': (1366, 768), 'window': {'x': 0, 'y': 0, 'width': 1366, 'height': 768}}
@@ -360,10 +360,13 @@ class TestPersistentLaunchIsDrawnAroundItsViewport:
                 options = utils.launch_options(os=os_name, headless=True, i_know_what_im_doing=True, viewport=VIEWPORT)
             config = _config(options)
             assert options['viewport'] == VIEWPORT  # the caller's, unchanged
-            assert (config['window.outerWidth'], config['window.outerHeight']) == (1000 + chrome_w, 700 + chrome_h)
+            # In the viewport's pixels: at 175% a window's are smaller (coherence.layout_ratio).
+            per_window_px = coherence.layout_per_window_px(config)
+            window = [config[f'window.{key}'] * per_window_px for key in ('outerWidth', 'outerHeight', 'screenX')]
+            assert [int(size) for size in window[:2]] == [1000 + chrome_w, 700 + chrome_h]
             assert config['screen.availWidth'] >= 1000 + chrome_w
             assert config['screen.availHeight'] >= 700 + chrome_h
-            assert config['window.screenX'] + config['window.outerWidth'] <= config['screen.width']
+            assert window[2] + window[0] <= config['screen.width'] + 1
 
     @pytest.mark.parametrize('ratio, screen, kept', [(1.2, (2133, 1333), (2048, 1280)), (1.2, (1600, 900), (1920, 1080))])
     def test_a_drawn_browser_zoom_leaves_the_window_around_the_viewport(self, ratio, screen, kept):
