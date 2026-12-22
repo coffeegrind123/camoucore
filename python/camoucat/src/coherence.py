@@ -28,6 +28,7 @@ dpr 2, "Apple M1, or similar" -- the machine is an M4, and Firefox generalises
 the renderer string itself).
 """
 
+import math
 from typing import AbstractSet, Any, Dict, List, Optional, Tuple
 
 from camoucore.launcher.coherence import (  # noqa: F401 -- part of this module's API
@@ -294,6 +295,26 @@ def _repair_touch_points(config: Dict[str, Any], target_os: str) -> None:
         config['navigator.maxTouchPoints'] = 0
 
 
+def layout_ratio(scale: float) -> float:
+    """The devicePixelRatio Firefox reports at a display scale. A device pixel
+    is a whole number of app units (60 to a CSS pixel), so 1.75 is laid out at
+    60/34; every other step in PLAUSIBLE_DPR divides 60.
+
+    Gecko uses both numbers, and a page reads both:
+
+        3840 px display at 175%   screen.width, innerWidth   3840 / (60/34) = 2176
+        maximized, 12 px borders  outerWidth, screenX/Y      3864 / 1.75    = 2208
+    """
+    return 60 / max(1, math.floor(60 / float(scale) + 0.5))
+
+
+def layout_per_window_px(config: Dict[str, Any]) -> float:
+    """Layout pixels (screen, inner sizes) per window pixel (outer size,
+    position) at the config's scale: 1, or 0.9917 at 175%."""
+    scale = float(config.get('window.devicePixelRatio') or 1)
+    return scale / layout_ratio(scale)
+
+
 def _check_device_pixel_ratio(config: Dict[str, Any], target_os: str) -> Optional[str]:
     dpr = config.get('window.devicePixelRatio')
     if dpr is None:
@@ -302,6 +323,11 @@ def _check_device_pixel_ratio(config: Dict[str, Any], target_os: str) -> Optiona
     if allowed and float(dpr) not in {float(v) for v in allowed}:
         return f'window.devicePixelRatio {dpr} is not a display mode {target_os} offers'
     return None
+
+
+# The CSS geometry Firefox divides by the display scale itself, not by the
+# ratio it reports (layout_ratio).
+WINDOW_PX_KEYS = frozenset({'window.outerWidth', 'window.outerHeight', 'window.screenX', 'window.screenY'})
 
 
 def is_zoomed_ratio(dpr: Any, target_os: str) -> bool:
@@ -329,11 +355,15 @@ def repair_device_pixel_ratio(config: Dict[str, Any], target_os: str,
     # size by it; the display behind it keeps its device pixels. Rescale to the
     # step so the screen is still that display: 1760x990 at 1.0909 is a
     # 1920x1080 monitor, so 1920x1080 at 1. Firefox rounds device / ratio.
-    scale = float(dpr) / float(step)
+    # A ratio a step reports (60/34 for 1.75) is no zoom: its window sizes were
+    # divided by the step already.
+    layout = float(dpr) / layout_ratio(step)
+    drawn_scale = next((s for s in allowed if math.isclose(layout_ratio(s), dpr, rel_tol=1e-4)), dpr)
+    window = float(drawn_scale) / float(step)
     for key in CSS_GEOMETRY_KEYS:
         value = config.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            config[key] = int(round(value * scale))
+            config[key] = int(round(value * (window if key in WINDOW_PX_KEYS else layout)))
 
 
 def _check_window_chrome(config: Dict[str, Any], target_os: str) -> Optional[str]:

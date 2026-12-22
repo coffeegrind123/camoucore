@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -963,13 +964,41 @@ def _window_frame(config: Dict[str, Any], target_os: str) -> Optional[Dict[str, 
     return table[min(table, key=lambda scale: abs(float(scale) - dpr))]
 
 
+def _outer_around_avail(config: Dict[str, Any], axis: str, *borders: int) -> int:
+    """The outer size of a window whose borders surround the available area.
+
+    Where Firefox lays pages out at another ratio than the display scale (60/34
+    at 1.75), the area is in layout pixels and the outer size is not, so both
+    go through device pixels: 2176 is 3840, and 3840 + 12 + 12 is 2208."""
+    avail = config.get(f'screen.avail{axis}') or 0
+    scale = float(config.get('window.devicePixelRatio') or 1)
+    ratio = coherence.layout_ratio(scale)
+    if ratio == scale:
+        return avail + sum(borders)
+    # The taskbar is taken off the display in device pixels (84 at 1.75), so
+    # start from the display: 1176 is 2160 - 84 = 2076, not round(1176 * 60/34).
+    screen = config.get(f'screen.{axis.lower()}') or avail
+    device = _panel_pixels(screen, ratio) - round((screen - avail) * scale)
+    if round(device / ratio) != avail:
+        device = round(avail * ratio)
+    return round((device + sum(round(border * scale) for border in borders)) / scale)
+
+
+def _panel_pixels(css: int, ratio: float) -> int:
+    """A panel's length in device pixels from its CSS length: the multiple of 8
+    that rounds to it (PanelPixels in the browser's MaskConfig.hpp)."""
+    nearest = round(css * ratio)
+    return next((px for px in range(nearest - 8, nearest + 9)
+                 if px > 0 and px % 8 == 0 and round(px / ratio) == css), nearest)
+
+
 def _maximized_geometry(config: Dict[str, Any], frame: Dict[str, int]) -> Dict[str, int]:
     """Stock's maximized window on the config's available area: its borders
     hang off the area's edges."""
-    left, top, width, height = (config.get(f'screen.avail{axis}') or 0 for axis in ('Left', 'Top', 'Width', 'Height'))
+    left, top = (config.get(f'screen.avail{axis}') or 0 for axis in ('Left', 'Top'))
     return {
-        'window.outerWidth': width + frame['left'] + frame['right'],
-        'window.outerHeight': height + frame['borderTop'] + frame['bottom'],
+        'window.outerWidth': _outer_around_avail(config, 'Width', frame['left'], frame['right']),
+        'window.outerHeight': _outer_around_avail(config, 'Height', frame['borderTop'], frame['bottom']),
         'window.screenX': left - frame['left'],
         'window.screenY': top - frame['borderTop'],
     }
@@ -2058,18 +2087,27 @@ def lift_netbook_screen(config: Dict[str, Any], target_os: str) -> None:
     floor lifted them to 1366 wide, a width no Mac reports."""
     if target_os == 'mac':
         return
+    # At a claimed scale the panel is what has to look current: 1088x612 is a
+    # 1920x1080 display at 175%, and lifted to 1366x768 it was no display.
+    ratio = coherence.layout_ratio(float(config.get('window.devicePixelRatio') or 1))
+    width, height = (config.get(f'screen.{axis}') or 0 for axis in ('width', 'height'))
+    if ratio > 1 and width * ratio >= MODERN_SCREEN_FLOOR[0] and height * ratio >= MODERN_SCREEN_FLOOR[1]:
+        return
     raise_screen_to_modern_floor(config)
 
 
 def place_window(config: Dict[str, Any], outer_width: int, outer_height: int) -> None:
     """handle_window_size() for a config: its geometry is final, where a drawn
-    fingerprint's is still rescaled when its devicePixelRatio moves."""
+    fingerprint's is still rescaled when its devicePixelRatio moves. The sizes
+    are layout pixels, as a viewport's are, rounded up so the window holds it."""
+    per_window_px = coherence.layout_per_window_px(config)
     for axis, outer, position in (('Width', outer_width, 'X'), ('Height', outer_height, 'Y')):
         inner = config.get(f'window.inner{axis}')
         if inner:
             config[f'window.inner{axis}'] = max(outer - (config.get(f'window.outer{axis}') or 0) + inner, 0)
-        config[f'window.outer{axis}'] = outer
-        config[f'window.screen{position}'] = ((config.get(f'screen.{axis.lower()}') or outer) - outer) // 2
+        position_px = ((config.get(f'screen.{axis.lower()}') or outer) - outer) // 2
+        config[f'window.outer{axis}'] = math.ceil(outer / per_window_px)
+        config[f'window.screen{position}'] = int(position_px / per_window_px)
 
 
 def generate_fingerprint(

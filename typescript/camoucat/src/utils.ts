@@ -1994,6 +1994,7 @@ export function launchGeometry(
 	const height = config["screen.height"];
 	if (!(width && height)) return null;
 	const osKey = getTargetOs(config);
+	const perWindowPx = coherence.layoutPerWindowPx(config);
 	const sides = [
 		["Width", "X", "Left", "Right"],
 		["Height", "Y", "BorderTop", "Bottom"],
@@ -2012,6 +2013,10 @@ export function launchGeometry(
 			at += hang;
 			outer -= hang + (config[`window.frame${far}`] || 0);
 		}
+		// The screen is in layout pixels, and at 175% the window is not: the
+		// 2194 of a 2208 wide window on a 2176 wide screen are those 2176.
+		at = coherence.roundHalfEven(at * perWindowPx);
+		outer = outer && coherence.roundHalfEven(outer * perWindowPx);
 		size.push(inner ? inner + RECORDED_WINDOW_CHROME[osKey][i] : outer);
 		place.push(at);
 	});
@@ -3577,7 +3582,8 @@ async function buildLaunchOptions({
 					const holds = (["width", "height"] as const).every(
 						(axis, at) =>
 							coherence.roundHalfEven(
-								(config[`screen.${axis}`] * drawnDpr) / step,
+								(config[`screen.${axis}`] * drawnDpr) /
+									coherence.layoutRatio(step),
 							) >= floor[at],
 					);
 					if (
@@ -3630,13 +3636,13 @@ async function buildLaunchOptions({
 		// the screen it is drawn on. headless has no window to overflow, and
 		// headless="virtual" reaches here as headless=false with a 1x1 Xvfb.
 		if (headless === false && !virtual_display && screenCons) {
-			const fit = physicalScale(config);
+			// Rounded first: 3840 / (60/34) is 2176 less a float error.
+			const fit = coherence.layoutRatio(physicalScale(config));
+			const held = (cap: number) => Math.trunc(Number((cap / fit).toFixed(6)));
 			utilsDeps.clampScreenToDisplay(
 				config,
-				(screenCons.maxWidth &&
-					Math.trunc(screenCons.maxWidth / fit)) as number,
-				(screenCons.maxHeight &&
-					Math.trunc(screenCons.maxHeight / fit)) as number,
+				(screenCons.maxWidth && held(screenCons.maxWidth)) as number,
+				(screenCons.maxHeight && held(screenCons.maxHeight)) as number,
 			);
 		}
 		utilsDeps.followBaselineProtection(config, targetOs);

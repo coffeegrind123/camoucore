@@ -1465,6 +1465,7 @@ def launch_geometry(from_options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     os_key = get_target_os(config)
     size, place = [], []
+    per_window_px = coherence.layout_per_window_px(config)
     sides = (('Width', 'X', 'Left', 'Right'), ('Height', 'Y', 'BorderTop', 'Bottom'))
     for (axis, position, near, far), chrome in zip(sides, RECORDED_WINDOW_CHROME[os_key]):
         inner = config.get(f'window.inner{axis}')
@@ -1476,6 +1477,10 @@ def launch_geometry(from_options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             # the rest of it, the available area, not the whole outer size.
             hang = config.get(f'window.frame{near}') or 0
             at, outer = at + hang, outer - hang - (config.get(f'window.frame{far}') or 0)
+        # The screen is in layout pixels, and at 175% the window is not: the
+        # 2194 of a 2208 wide window on a 2176 wide screen are those 2176.
+        at = round(at * per_window_px)
+        outer = outer and round(outer * per_window_px)
         size.append(inner + chrome if inner else outer)
         place.append(at)
     window = None
@@ -2672,7 +2677,7 @@ def launch_options(
                 )
                 holding = [
                     step for step in coherence.PLAUSIBLE_DPR[target_os]
-                    if all(round(config[f'screen.{axis}'] * drawn_dpr / step) >= least
+                    if all(round(config[f'screen.{axis}'] * drawn_dpr / coherence.layout_ratio(step)) >= least
                            for axis, least in zip(('width', 'height'), floor))
                 ]
                 scale = min(holding, key=lambda step: abs(step - drawn_dpr), default=None)
@@ -2713,9 +2718,10 @@ def launch_options(
         # headless='virtual' reaches here as headless=False (see async_api) with
         # a 1x1 Xvfb (virtdisplay.py) that is not a real screen.
         if headless is False and not virtual_display and screen_cons:
-            fit = _physical_scale(config)
-            clamp_screen_to_display(config, screen_cons.max_width and int(screen_cons.max_width / fit),
-                                    screen_cons.max_height and int(screen_cons.max_height / fit))
+            # round() first: 3840 / (60/34) is 2176 less a float error.
+            fit = coherence.layout_ratio(_physical_scale(config))
+            clamp_screen_to_display(config, screen_cons.max_width and int(round(screen_cons.max_width / fit, 6)),
+                                    screen_cons.max_height and int(round(screen_cons.max_height / fit, 6)))
         follow_baseline_protection(config, target_os)
         clamp_window_dimensions(config)
         clamp_window_position(config)

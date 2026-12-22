@@ -34,6 +34,7 @@ import {
 	normalizePresetVoices,
 	PLAUSIBLE_CORE_COUNTS,
 	type Preset,
+	placeWindow,
 	presentWindowFrame,
 	Screen,
 	setMediaDevicesDefaults,
@@ -321,6 +322,55 @@ describe("presentWindowFrame", () => {
 			expect([c["window.outerWidth"], c["window.outerHeight"]]).toEqual(outer);
 			expect(frameOf(c)).toEqual(frame);
 		}
+	});
+	it("a maximized window at 175% is the recorded one", () => {
+		// Recorded devices: outer is the display plus a 12 device px border a
+		// side, divided by 1.75, where screen sizes divide by 60/34.
+		for (const [screen, avail, outer] of [
+			[
+				[2176, 1224],
+				[2176, 1176],
+				[2208, 1200],
+			],
+			[
+				[1632, 1020],
+				[1632, 972],
+				[1659, 994],
+			],
+			[
+				[1088, 612],
+				[1088, 612],
+				[1111, 631],
+			],
+		] as const) {
+			for (const own of [true, false]) {
+				const c = {
+					...windowAt(
+						own ? [...avail] : [...outer],
+						own ? [0, 0] : [-7, -7],
+						1.75,
+						[...avail],
+					),
+					"screen.width": screen[0],
+					"screen.height": screen[1],
+				} as Record<string, number>;
+				presentWindowFrame(c, "win", own);
+				expect([c["window.outerWidth"], c["window.outerHeight"]]).toEqual(
+					outer,
+				);
+				expect([c["window.screenX"], c["window.screenY"]]).toEqual([-7, -7]);
+				expect(c["window.maximized"]).toBe(true);
+			}
+		}
+	});
+	it("a viewport's window at 175% holds it", () => {
+		const c = {
+			"window.devicePixelRatio": 1.75,
+			"screen.width": 2176,
+			"screen.height": 1224,
+		} as Record<string, number>;
+		placeWindow(c, 1298, 850);
+		expect(c["window.outerWidth"]).toBe(1309);
 	});
 	it("geometry already in stock's maximized form is maximized", () => {
 		// fpgen's maximized record as given, or a caller's: pinning any

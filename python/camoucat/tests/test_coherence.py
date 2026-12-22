@@ -212,6 +212,33 @@ class TestRules:
             "device-pixel-ratio"
         ]
 
+    @pytest.mark.parametrize("screen, avail, outer, inner", [
+        ((2176, 1224), (2176, 1176), (2208, 1200), (2176, 1051)),
+        ((1632, 1020), (1632, 972), (1659, 1042), (1632, 907)),
+        ((1088, 612), (1088, 612), (1111, 631), (1088, 528)),
+    ])
+    def test_a_recorded_175_percent_display_keeps_its_sizes(self, screen, avail, outer, inner):
+        # Recorded Windows devices at 175%. Firefox lays pages out in whole app
+        # units per device pixel, so 1.75 reports as 60/34 and the screen and
+        # inner sizes divide by that; outer sizes divide by 1.75 itself. Taken
+        # for a zoomed ratio, 2176 became 2194, a width no display gives.
+        config = {"window.devicePixelRatio": 60 / 34,
+                  "screen.width": screen[0], "screen.height": screen[1],
+                  "screen.availWidth": avail[0], "screen.availHeight": avail[1],
+                  "window.outerWidth": outer[0], "window.outerHeight": outer[1],
+                  "window.innerWidth": inner[0], "window.innerHeight": inner[1],
+                  "window.screenX": -7, "window.screenY": -7}
+        recorded = dict(config)
+        coherence.apply(config, "win")
+        assert config == {**recorded, "window.devicePixelRatio": 1.75}
+
+    def test_a_zoomed_ratio_repaired_to_175_percent_is_the_display_behind_it(self):
+        # A 3840x2160 display at 60/33 is laid out 2112 wide; at 175% it is
+        # 2176, as every recorded 3840 display there, not 3840 / 1.75 = 2194.
+        config = {"window.devicePixelRatio": 60 / 33, "screen.width": 2112, "screen.height": 1188}
+        coherence.apply(config, "win")
+        assert config == {"window.devicePixelRatio": 1.75, "screen.width": 2176, "screen.height": 1224}
+
     def test_repairing_the_ratio_keeps_the_physical_display(self):
         # fpgen's 1920x1080 monitor recorded at a 110% browser zoom: the zoom is
         # folded into the ratio (1.0909) and shrinks every CSS size by it. The

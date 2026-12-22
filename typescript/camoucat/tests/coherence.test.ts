@@ -246,6 +246,40 @@ describe("rules", () => {
 		]);
 	});
 
+	it("a recorded 175% display keeps its sizes", () => {
+		// 1.75 reports as 60/34: screen and inner sizes divide by that, outer
+		// sizes by 1.75. Taken for a zoom, 2176 became 2194.
+		const recorded = {
+			"screen.width": 2176,
+			"screen.height": 1224,
+			"screen.availWidth": 2176,
+			"screen.availHeight": 1176,
+			"window.outerWidth": 2208,
+			"window.outerHeight": 1200,
+			"window.innerWidth": 2176,
+			"window.innerHeight": 1051,
+			"window.screenX": -7,
+			"window.screenY": -7,
+		};
+		const config = { "window.devicePixelRatio": 60 / 34, ...recorded };
+		coherence.apply(config, "win");
+		expect(config).toEqual({ "window.devicePixelRatio": 1.75, ...recorded });
+	});
+
+	it("a zoomed ratio repaired to 175% is the display behind it", () => {
+		const config = {
+			"window.devicePixelRatio": 60 / 33,
+			"screen.width": 2112,
+			"screen.height": 1188,
+		};
+		coherence.apply(config, "win");
+		expect(config).toEqual({
+			"window.devicePixelRatio": 1.75,
+			"screen.width": 2176,
+			"screen.height": 1224,
+		});
+	});
+
 	it("repairing the ratio keeps the physical display", () => {
 		// fpgen's 1920x1080 monitor recorded at a 110% browser zoom: the zoom is
 		// folded into the ratio (1.0909) and shrinks every CSS size by it. The

@@ -308,6 +308,36 @@ function repairTouchPoints(config: Config, targetOs: string): void {
 	}
 }
 
+/**
+ * The devicePixelRatio Firefox reports at a display scale. A device pixel is a
+ * whole number of app units (60 to a CSS pixel), so 1.75 is laid out at 60/34:
+ * screen and inner sizes divide by that, outer sizes and the position by 1.75
+ * (layout_ratio in python/camoucat/src/coherence.py has the worked example).
+ */
+export function layoutRatio(scale: number): number {
+	return 60 / Math.max(1, Math.floor(60 / scale + 0.5));
+}
+
+/**
+ * Layout pixels (screen, inner sizes) per window pixel (outer size, position)
+ * at the config's scale: 1, or 0.9917 at 175%.
+ */
+export function layoutPerWindowPx(config: Config): number {
+	const scale = Number(config["window.devicePixelRatio"]) || 1;
+	return scale / layoutRatio(scale);
+}
+
+/**
+ * The CSS geometry Firefox divides by the display scale itself, not by the
+ * ratio it reports (layoutRatio).
+ */
+const WINDOW_PX_KEYS: ReadonlySet<string> = new Set([
+	"window.outerWidth",
+	"window.outerHeight",
+	"window.screenX",
+	"window.screenY",
+]);
+
 function checkDevicePixelRatio(
 	config: Config,
 	targetOs: string,
@@ -362,11 +392,21 @@ export function repairDevicePixelRatio(
 	// size by it; the display behind it keeps its device pixels. Rescale to the
 	// step so the screen is still that display: 1760x990 at 1.0909 is a
 	// 1920x1080 monitor, so 1920x1080 at 1. Firefox rounds device / ratio.
-	const scale = x / best;
+	// A ratio a step reports (60/34 for 1.75) is no zoom: its window sizes were
+	// divided by the step already.
+	const layout = x / layoutRatio(best);
+	const drawnScale =
+		allowed.find((v) => {
+			const ratio = layoutRatio(v);
+			return Math.abs(ratio - x) <= 1e-4 * Math.max(ratio, x);
+		}) ?? x;
+	const window = drawnScale / best;
 	for (const key of CSS_GEOMETRY_KEYS) {
 		const value = config[key];
 		if (typeof value === "number") {
-			config[key] = roundHalfEven(value * scale);
+			config[key] = roundHalfEven(
+				value * (WINDOW_PX_KEYS.has(key) ? window : layout),
+			);
 		}
 	}
 }

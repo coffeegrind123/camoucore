@@ -320,6 +320,13 @@ with its commits; anything not listed is upstream's.
   Chromium launcher only, by snapping to a list without those sizes.
   ([556157f](https://github.com/coffeegrind123/camoucore/commit/556157f46707318af787539df66e71beec4d650c),
   `test_launch_geometry.py`, `webgl.test.ts`)
+- **A display at 175% is claimed as devices report it.** Firefox divides screen
+  and inner sizes by 60/34 there and outer sizes by 1.75. The recorded 60/34 was
+  taken for a browser zoom, so a 3840 px display was claimed 2194 wide, where
+  every recorded one says 2176, and a 1920x1080 one (1088x612) was lifted to
+  1366x768 as a netbook. The maximized window is worked out in device pixels.
+  camoucat-pro-free's browser presents it so from the release after cg.23.
+  ([263cb6e](https://github.com/coffeegrind123/camoucore/commit/263cb6e2a39af45e021be38bc62fe76af061b150))
 - **The host's GPU reading outlives the process on Linux.** Reading the host
   is a browser launch of its own, twice on a host rendering on llvmpipe, so
   every first launch in a process spent about 9 s before the browser was up.
