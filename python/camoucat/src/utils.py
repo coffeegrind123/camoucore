@@ -2746,12 +2746,14 @@ def launch_options(
         if not _used_preset:
             lift_netbook_screen(config, target_os)
         # Headful on a real monitor only: this bound exists so the window fits
-        # the screen it is drawn on. headless has no window to overflow.
-        if monitor:
+        # the screen it is drawn on. headless has no window to overflow, and
+        # headless='virtual' reaches here as headless=False (see async_api) with
+        # a 1x1 Xvfb (virtdisplay.py) that is not a real screen.
+        if headless is False and not virtual_display and screen_cons:
             # round() first: 3840 / (60/34) is 2176 less a float error.
             fit = coherence.layout_ratio(_physical_scale(config))
-            clamp_screen_to_display(config, monitor.max_width and int(round(monitor.max_width / fit, 6)),
-                                    monitor.max_height and int(round(monitor.max_height / fit, 6)))
+            clamp_screen_to_display(config, screen_cons.max_width and int(round(screen_cons.max_width / fit, 6)),
+                                    screen_cons.max_height and int(round(screen_cons.max_height / fit, 6)))
         follow_baseline_protection(config, target_os)
         clamp_window_dimensions(config)
         clamp_window_position(config)
