@@ -339,6 +339,21 @@ def _generate_random_font_subset(
     return list(lists[-1]['fonts'])
 
 
+# The dialog font, which Firefox asks for by this name to draw every button,
+# input and select on Windows. Each Windows maps it to Tahoma in its registry
+# (FontSubstitutes), so no recorded list, which holds installed families, has it.
+WINDOWS_DIALOG_FONT = 'MS Shell Dlg 2'
+
+
+def claim_dialog_font(config: Dict[str, Any], target_os: str) -> None:
+    """Add WINDOWS_DIALOG_FONT to a Windows identity's font list. The browser
+    draws a mapped name only when the list claims it, and drew form controls in
+    the default font without it."""
+    fonts = config.get('fonts')
+    if target_os == 'win' and fonts and WINDOWS_DIALOG_FONT not in fonts:
+        config['fonts'] = [*fonts, WINDOWS_DIALOG_FONT]
+
+
 # Real Firefox speechSynthesis URI prefixes per backend.
 #   macOS NSSpeechSynthesizer -> "urn:moz-tts:osx:<dotted-slug>"
 #   Windows SAPI              -> "urn:moz-tts:sapi:<dotted-slug>"
@@ -1925,6 +1940,8 @@ def generate_context_fingerprint(
         config_overrides = dict(config_overrides)
         drop_audio_seed(config_overrides)
         config.update(config_overrides)
+
+    claim_dialog_font(config, _target_os(config))
 
     # Build the values dict for the init script (works for both paths)
     init_values: Dict[str, Any] = {

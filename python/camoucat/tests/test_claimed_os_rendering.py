@@ -238,13 +238,14 @@ class TestLegacyFontFamilies:
         config, _ = launch(WIN_UA, fonts=["Arial", "Calibri", "Franklin Gothic"])
         assert config["fonts"] == [
             "Arial", "Calibri", "Franklin Gothic", "Arial Black", "Calibri Light", "Franklin Gothic Medium",
+            "MS Shell Dlg 2",
         ]
 
     def test_segoe_ui_variable_exposes_its_bare_family(self, launch):
         # Windows 11 25H2 answers the bare `Segoe UI Variable` name; the font
         # enumerator lists only its three optical-size families.
         config, _ = launch(WIN_UA, fonts=["Segoe UI Variable Text"])
-        assert config["fonts"] == ["Segoe UI Variable Text", "Segoe UI Variable"]
+        assert config["fonts"] == ["Segoe UI Variable Text", "Segoe UI Variable", "MS Shell Dlg 2"]
 
     def test_faces_named_by_their_own_family_are_exposed(self, launch):
         # A list in DirectWrite's namespace (a captured Windows enumeration) names Rockwell and
@@ -254,6 +255,7 @@ class TestLegacyFontFamilies:
         config, _ = launch(WIN_UA, fonts=["Rockwell", "Sitka Text", "Sitka Small"])
         assert config["fonts"] == [
             "Rockwell", "Sitka Text", "Sitka Small", "Rockwell Condensed", "Rockwell Extra Bold", "Sitka",
+            "MS Shell Dlg 2",
         ]
 
     def test_light_faces_are_exposed_with_their_family(self, launch):
@@ -262,7 +264,7 @@ class TestLegacyFontFamilies:
         config, _ = launch(WIN_UA, fonts=["Candara", "Corbel", "Leelawadee UI", "Nirmala UI", "Nirmala Text"])
         assert config["fonts"][5:] == [
             "Candara Light", "Corbel Light", "Leelawadee UI Semilight", "Nirmala Text Semilight",
-            "Nirmala UI Semilight",
+            "Nirmala UI Semilight", "MS Shell Dlg 2",
         ]
 
     def test_office_faces_of_os_families_need_an_office_family(self, launch):
@@ -273,17 +275,19 @@ class TestLegacyFontFamilies:
         assert config["fonts"] == [
             "Arial", "Franklin Gothic", "Agency FB", "Arial Black", "Franklin Gothic Medium",
             "Arial Narrow", "Franklin Gothic Demi", "Franklin Gothic Demi Cond", "Franklin Gothic Heavy",
-            "Franklin Gothic Medium Cond",
+            "Franklin Gothic Medium Cond", "MS Shell Dlg 2",
         ]
         config, _ = launch(WIN_UA, fonts=["Arial", "Franklin Gothic"])
-        assert config["fonts"] == ["Arial", "Franklin Gothic", "Arial Black", "Franklin Gothic Medium"]
+        assert config["fonts"] == ["Arial", "Franklin Gothic", "Arial Black", "Franklin Gothic Medium",
+                                   "MS Shell Dlg 2"]
 
     def test_a_drawn_list_is_presented_whole(self, launch, monkeypatch):
         # A drawn list is one a real device reported (font-lists.json): it already holds the
-        # legacy names that device had, and any more make a list no device has.
+        # legacy names that device had, and any more make a list no device has. The dialog font
+        # is no family but a name every Windows maps (test_windows_dialog_font.py).
         monkeypatch.setattr(utils, "_generate_random_font_subset", lambda *args, **kwargs: ["Arial", "Sitka Text"])
         config, _ = launch(WIN_UA)
-        assert config["fonts"] == ["Arial", "Sitka Text"]
+        assert config["fonts"] == ["Arial", "Sitka Text", "MS Shell Dlg 2"]
 
     def test_the_launcher_base_lists_do_not_hide_the_bare_sitka(self):
         # The data the draw reads: every Windows base with a Sitka size maps to the bare name.
