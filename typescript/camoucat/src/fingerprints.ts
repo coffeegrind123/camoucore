@@ -302,6 +302,14 @@ export function identitySeed(
 }
 
 /**
+ * The seed of the launch's locale draw (geoip's country, or a bare region or
+ * language): a pinned identity behind the same country keeps its language.
+ */
+export function localeSeed(config: Config, salt: number | bigint = 0): number {
+	return (identitySeed(config, salt) ^ 0x10ca1e) >>> 0;
+}
+
+/**
  * audio:seed is gone: the browser renders audio as stock Firefox does. A
  * caller's seed is dropped with a warning rather than sent to a browser that
  * would noise with it (a released one) or ignore it (this one).

@@ -475,11 +475,13 @@ function markChecked(config: GeoIPRepo): void {
 }
 
 /**
- * Gets the geolocation for an IP address.
+ * Gets the geolocation for an IP address. The same `seed` draws the same
+ * language for its country.
  */
 export async function getGeolocation(
 	ip: string,
 	geoipDb?: string,
+	seed?: number,
 ): Promise<Geolocation> {
 	validateIP(ip);
 	const ipVersion = ip.includes(":") ? "ipv6" : "ipv4";
@@ -521,7 +523,7 @@ export async function getGeolocation(
 		const radiusKm = "accuracy" in paths ? findIn(resp, paths.accuracy) : null;
 
 		const iso = String(isoCode ?? "None").toUpperCase();
-		const locale = await SELECTOR.fromRegion(iso);
+		const locale = await SELECTOR.fromRegion(iso, seed);
 
 		return new Geolocation(
 			locale,

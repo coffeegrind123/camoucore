@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { loadDataFile } from "../src/data.js";
 import { InvalidLocale } from "../src/exceptions.js";
 import {
 	handleLocale,
 	handleLocales,
 	normalizeLocale,
+	SELECTOR,
 } from "../src/locales.js";
 
 describe("normalizeLocale", () => {
@@ -107,17 +109,72 @@ describe("StatisticalLocaleSelector (numpy parity)", () => {
 	});
 
 	it("picks by searchsorted(right) of one uniform draw", async () => {
-		const { localeDeps, weightedChoice } = await import("../src/locales.js");
-		const before = localeDeps.random;
-		try {
-			localeDeps.random = () => 0.5;
-			expect(weightedChoice(["a", "b", "c"], [0.25, 0.25, 0.5])).toBe("c");
-			localeDeps.random = () => 0.49;
-			expect(weightedChoice(["a", "b", "c"], [0.25, 0.25, 0.5])).toBe("b");
-			localeDeps.random = () => 0;
-			expect(weightedChoice(["a", "b"], [0, 1])).toBe("b");
-		} finally {
-			localeDeps.random = before;
+		const { weightedItem } = await import("../src/locales.js");
+		expect(weightedItem(["a", "b", "c"], [0.25, 0.25, 0.5], 0.5)).toBe("c");
+		expect(weightedItem(["a", "b", "c"], [0.25, 0.25, 0.5], 0.49)).toBe("b");
+		expect(weightedItem(["a", "b"], [0, 1], 0)).toBe("b");
+	});
+});
+
+// python/core/tests/test_locale_draw.py
+const PYTHON_DRAWS: [string, number, string][] = [
+	["CH", 1, "de-CH"],
+	["CH", 2, "it-CH"],
+	["CH", 3, "de-CH"],
+	["CH", 4, "de-CH"],
+	["BE", 1, "en-BE"],
+	["BE", 2, "de-BE"],
+	["BE", 3, "en-BE"],
+	["BE", 4, "en-BE"],
+	["CA", 1, "en-CA"],
+	["CA", 2, "fa-CA"],
+	["CA", 3, "en-CA"],
+	["CA", 4, "en-CA"],
+	["XK", 1, "sq-XK"],
+	["XK", 2, "sr-XK"],
+	["XK", 3, "sq-XK"],
+	["XK", 4, "sq-XK"],
+	["PH", 1, "en-PH"],
+	["PH", 2, "es-PH"],
+	["PH", 3, "en-PH"],
+	["PH", 4, "en-PH"],
+];
+
+describe("a territory's language", () => {
+	const shipped = new Set(
+		loadDataFile<{ locales: string[] }>("shipped-locales.json").locales.map(
+			(tag) => tag.split("-")[0],
+		),
+	);
+
+	it("is one Firefox ships", async () => {
+		for (const region of ["DE", "CH", "KE", "NG", "PH", "PK", "ID", "XK"]) {
+			for (let seed = 0; seed < 100; seed++) {
+				const locale = await SELECTOR.fromRegion(region, seed);
+				expect(
+					shipped.has(locale.language),
+					`${region} ${locale.language}`,
+				).toBe(true);
+				expect(locale.region).toBe(region);
+			}
 		}
+	});
+
+	it("is en-US where Firefox ships in none", async () => {
+		for (const region of ["FO", "LA", "AQ"]) {
+			expect((await SELECTOR.fromRegion(region)).asString).toBe("en-US");
+		}
+	});
+
+	it("follows the seed, as in Python", async () => {
+		// SELECTOR.from_region(region, seed).as_string in the Python launcher.
+		expect(
+			await Promise.all(
+				PYTHON_DRAWS.map(
+					async ([region, seed]) =>
+						(await SELECTOR.fromRegion(region, seed)).asString,
+				),
+			),
+		).toEqual(PYTHON_DRAWS.map(([, , drawn]) => drawn));
 	});
 });

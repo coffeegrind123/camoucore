@@ -86,11 +86,10 @@ class _FakeReader:
 _fake_mmdb.open_database = lambda path: _FakeReader(path)
 sys.modules['maxminddb'] = _fake_mmdb
 
-import numpy as np  # noqa: E402
 import orjson  # noqa: E402
 
 import camoucore.camoucat.fingerprints as fingerprints  # noqa: E402
-from camoucore import geolocation, locales  # noqa: E402
+from camoucore import geolocation  # noqa: E402
 from camoucore.camoucat import utils  # noqa: E402
 from camoucore.camoucat.addons import DefaultAddons  # noqa: E402
 from camoucore.camoucat.fingerprints import Screen  # noqa: E402
@@ -115,7 +114,6 @@ HOST = {
     'public_ip': '81.2.69.160',
     # Neither this host nor a proxy's exit has IPv6.
     'public_ipv6': None,
-    'locale_uniform': 0.5,
     'fresh_salt': 1234567890123456789,
 }
 
@@ -138,15 +136,6 @@ utils.public_ipv6 = lambda proxy=None: HOST['public_ipv6']
 _real_salt = utils.identity_salt
 utils.identity_salt = lambda pinned=None: _real_salt(pinned) if pinned is not None else HOST['fresh_salt']
 
-
-def _fixed_choice(a, p=None):
-    # numpy.random.RandomState.choice(a, p=p), with the uniform draw pinned.
-    cdf = np.cumsum(p)
-    cdf /= cdf[-1]
-    return a[int(cdf.searchsorted(HOST['locale_uniform'], side='right'))]
-
-
-locales.np.random.choice = _fixed_choice
 
 # ------------------------------------------------------------------ inputs
 FPGEN_KEYS = ('navigator', 'screen', 'window', 'headers')
