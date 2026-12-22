@@ -141,10 +141,11 @@ def _repair_apple_silicon_cores(config: Dict[str, Any], target_os: str) -> None:
     cores = config.get('navigator.hardwareConcurrency')
     if not isinstance(cores, int):
         return
-    # Snap UP to the nearest count Apple ships: a machine claiming an M-series
-    # GPU has at least 8 cores, and a page timing workers can see how many.
-    config['navigator.hardwareConcurrency'] = min(
-        (c for c in sorted(APPLE_SILICON_CORES) if c >= cores), default=max(APPLE_SILICON_CORES)
+    # Snap DOWN to a count Apple ships: a page timing workers measures the cores
+    # there are, and the browser can be held to fewer than the host's, never to
+    # more. An 18-core host claimed 20. Below 8 there is no lower Apple count.
+    config['navigator.hardwareConcurrency'] = max(
+        (c for c in APPLE_SILICON_CORES if c <= cores), default=min(APPLE_SILICON_CORES)
     )
 
 
@@ -554,7 +555,11 @@ def hardware_cpu(config: Dict[str, Any], target_os: str) -> Tuple[Optional[str],
     arch, makers = gpu_cpu(_renderer(config), target_os)
     if arch == 'arm':
         return arch, makers[0] if len(makers) == 1 else None
-    vendor = (makers[0] if makers else None) or cores_cpu_vendor(config.get('navigator.hardwareConcurrency'))
+    vendor = makers[0] if makers else None
+    # The counts only Intel's x86 CPUs report say nothing of a claimed ARM one,
+    # which 18 cores turned into an x86 Intel.
+    if not vendor and config.get('cpu:arch') != 'arm':
+        vendor = cores_cpu_vendor(config.get('navigator.hardwareConcurrency'))
     return ('x86' if vendor or arch else None), vendor
 
 

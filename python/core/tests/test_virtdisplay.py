@@ -22,6 +22,8 @@ from typing import List, Set
 
 import pytest
 
+from camoucore import virtdisplay
+from camoucore.exceptions import CannotExecuteXvfb
 from camoucore.virtdisplay import VirtualDisplay
 from conftest import PRODUCT
 
@@ -180,3 +182,29 @@ def test_xvfb_dies_with_the_process_that_started_it():
     assert not alive, f"Xvfb {xvfb} outlived the process that started it"
     assert not os.path.exists(f"/tmp/.X{display}-lock")
     assert not os.path.exists(f"/tmp/.X11-unix/X{display}")
+
+
+def _server(tmp_path, script: str) -> VirtualDisplay:
+    """A VirtualDisplay whose server is a shell script."""
+    path = tmp_path / "server"
+    path.write_text(f"#!/bin/bash\n{script}\n")
+    path.chmod(0o755)
+    vd = VirtualDisplay(PRODUCT)
+    vd._command = lambda: [str(path)]  # type: ignore[method-assign]
+    return vd
+
+
+def test_a_server_that_exits_early_names_its_exit_code(tmp_path):
+    # It raised AttributeError: kill() had dropped the process the message read.
+    with pytest.raises(CannotExecuteXvfb, match="exit=3"):
+        _server(tmp_path, "exit 3").get()
+
+
+def test_a_server_that_never_reports_gets_to_clean_up(tmp_path, monkeypatch):
+    # Its display is unknown, so only the server can remove its socket and lock.
+    monkeypatch.setattr(virtdisplay, "DISPLAYFD_READ_TIMEOUT_S", 1.0)
+    cleaned = tmp_path / "cleaned"
+    vd = _server(tmp_path, f"trap 'touch {cleaned}; exit 0' TERM\nwhile :; do sleep 0.1; done")
+    with pytest.raises(CannotExecuteXvfb, match="did not report a display within"):
+        vd.get()
+    assert cleaned.exists() and vd.proc is None

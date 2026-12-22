@@ -284,3 +284,15 @@ describe.runIf(process.platform === "linux")(
 		});
 	},
 );
+
+describe.skipIf(process.platform !== "linux")("a server that fails", () => {
+	it("names its exit code when it exits early", async () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "display-"));
+		const server = path.join(dir, "server");
+		fs.writeFileSync(server, "#!/bin/bash\nexit 3\n", { mode: 0o755 });
+		const display = new VirtualDisplay(PRODUCT);
+		(display as any).command = () => [server];
+		await expect(display.get()).rejects.toThrow(/exit=3/);
+		fs.rmSync(dir, { recursive: true });
+	});
+});

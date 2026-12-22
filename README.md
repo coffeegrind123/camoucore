@@ -292,6 +292,17 @@ with its commits; anything not listed is upstream's.
   [159923a](https://github.com/lang315/camoufox/commit/159923a4f9e7b71e374e28a9fcb4b60d309790c8).
   ([8ff5b78](https://github.com/coffeegrind123/camoucore/commit/8ff5b78df2eeed072456feaf9e352d8a5be3e375),
   `test_locale_draw.py`, `locale.test.ts`)
+- **No more cores than the machine has.** An Apple Silicon identity on an
+  18-core host claimed 20, and a page timing workers measures fewer; it now
+  snaps down to a count Apple ships. A Linux identity asked for an ARM CPU on 10,
+  14, 18, 22 or 28 cores no longer comes out as an x86 Intel. Ported from lang315's
+  [bbaf82a](https://github.com/lang315/camoufox/commit/bbaf82ac85321f62f6c43e4f3043989968a3ee0a).
+  ([272f2c3](https://github.com/coffeegrind123/camoucore/commit/272f2c343817efedbc8337ea184c9b91ad018c77))
+- **A virtual display that fails says why.** An Xvfb that died at start raised
+  `AttributeError`; the error now names its exit code. One that never reports
+  its display is asked to stop first, so it leaves no socket behind. Ported from
+  lang315's [485859e](https://github.com/lang315/camoufox/commit/485859e121db367aecf80da3b984edaca4b38902).
+  ([b5fc128](https://github.com/coffeegrind123/camoucore/commit/b5fc12887caf779545b0ded690e88b3b76b51b38), `test_virtdisplay.py`)
 - **A screen bound no recorded screen fits is dropped, not fatal.** A Mac
   identity on a 1366x768 display failed to launch (`RestrictiveConstraints`,
   which the fallback missed), and several OSes raised a bare `StopIteration`;

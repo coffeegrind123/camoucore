@@ -113,9 +113,13 @@ function repairAppleSiliconCores(config: Config, _targetOs: string): void {
 	const cores = config["navigator.hardwareConcurrency"];
 	if (!isPyInt(cores)) return;
 	const n = Number(cores);
-	const sorted = [...APPLE_SILICON_CORES].sort((a, b) => a - b);
-	config["navigator.hardwareConcurrency"] =
-		sorted.find((c) => c >= n) ?? Math.max(...sorted);
+	// Snap DOWN to a count Apple ships: a page timing workers measures the cores
+	// there are, and the browser can be held to fewer than the host's, never to
+	// more. Below 8 there is no lower Apple count.
+	const held = [...APPLE_SILICON_CORES].filter((c) => c <= n);
+	config["navigator.hardwareConcurrency"] = held.length
+		? Math.max(...held)
+		: Math.min(...APPLE_SILICON_CORES);
 }
 
 /**
@@ -661,9 +665,11 @@ export function hardwareCpu(
 ): [CpuArch | null, string | null] {
 	const [arch, makers] = gpuCpu(renderer(config), targetOs);
 	if (arch === "arm") return [arch, makers.length === 1 ? makers[0] : null];
-	const vendor =
-		(makers.length ? makers[0] : null) ||
-		coresCpuVendor(config["navigator.hardwareConcurrency"]);
+	let vendor = makers.length ? makers[0] : null;
+	// The counts only Intel's x86 CPUs report say nothing of a claimed ARM one,
+	// which 18 cores turned into an x86 Intel.
+	if (!vendor && config["cpu:arch"] !== "arm")
+		vendor = coresCpuVendor(config["navigator.hardwareConcurrency"]);
 	return [vendor || arch ? "x86" : null, vendor];
 }
 

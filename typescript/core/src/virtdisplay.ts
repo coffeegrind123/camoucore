@@ -20,6 +20,9 @@ import type { Product } from "./product.js";
  */
 const DISPLAYFD_READ_TIMEOUT_MS = 30_000;
 
+/** How long a stopped server gets to exit. */
+const STOP_TIMEOUT_MS = 5_000;
+
 /**
  * Xvfb's screen for headless="virtual" comes from the engine (Product.engine)
  * until the launcher fits it to the identity. <LAUNCHER>_VIRTUAL_DISPLAY_SIZE=
@@ -247,6 +250,25 @@ export class VirtualDisplay {
 		return `:${this._display}`;
 	}
 
+	/** How the server ended, waiting a bounded time for it to. */
+	private exitStatus(): Promise<string> {
+		const proc = this.proc;
+		const status = () =>
+			proc?.signalCode ? `signal=${proc.signalCode}` : `exit=${proc?.exitCode}`;
+		if (!proc || proc.exitCode !== null || proc.signalCode !== null)
+			return Promise.resolve(status());
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => resolve("still running"), STOP_TIMEOUT_MS);
+			// A spawn that failed never exits; its 'error' ends the wait.
+			for (const event of ["exit", "error"]) {
+				proc.once(event, () => {
+					clearTimeout(timer);
+					resolve(status());
+				});
+			}
+		});
+	}
+
 	private readDisplayNumber(stream: NodeJS.ReadableStream): Promise<string> {
 		return new Promise<string>((resolve, reject) => {
 			let buf = "";
@@ -295,13 +317,15 @@ export class VirtualDisplay {
 						resolve(buf);
 						return;
 					}
-					const exit = this.proc?.exitCode;
-					this.kill();
-					reject(
-						this.error(
-							`${this.serverName} did not report a display (got '${buf}', exit=${exit})`,
-						),
-					);
+					// The pipe can close a moment before the exit.
+					void this.exitStatus().then((status) => {
+						this.kill();
+						reject(
+							this.error(
+								`${this.serverName} did not report a display (got '${buf}', ${status})`,
+							),
+						);
+					});
 				});
 			});
 			stream.on("error", (error) => {
@@ -328,7 +352,15 @@ export class VirtualDisplay {
 				console.log("Terminating virtual display:", this._display);
 			}
 			try {
-				this.proc.kill("SIGKILL");
+				if (this._display === null) {
+					// Nobody can name the files of a server that has not reported its
+					// display, so it gets to remove them itself first.
+					const { proc } = this;
+					proc.kill("SIGTERM");
+					setTimeout(() => proc.kill("SIGKILL"), STOP_TIMEOUT_MS).unref();
+				} else {
+					this.proc.kill("SIGKILL");
+				}
 			} catch {
 				// Already gone.
 			}
