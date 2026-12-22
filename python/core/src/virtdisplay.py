@@ -18,6 +18,8 @@ from .product import Product
 # Xvfb on a fresh host took 0.6-8.4 s to report, so 10 s
 # failed launches that would have succeeded.
 DISPLAYFD_READ_TIMEOUT_S = 30.0
+# How long a stopped server gets to exit.
+STOP_TIMEOUT_S = 5.0
 
 # The Composite extension stays disabled (Xvfb's `-extension COMPOSITE`); the
 # launcher's <NAME>_VIRTUAL_DISPLAY_COMPOSITE=1 enables it.
@@ -179,11 +181,14 @@ class VirtualDisplay:
                         continue
                     chunk = os.read(read_fd, 64)
                     if not chunk:
+                        # The pipe can close a moment before the exit, and kill()
+                        # drops the process, so its status is read here.
+                        try:
+                            status = f"exit={self.proc.wait(timeout=STOP_TIMEOUT_S)}"
+                        except subprocess.TimeoutExpired:
+                            status = "still running"
                         self.kill()
-                        raise self._error(
-                            f"{self._name} did not report a display "
-                            f"(got {buf!r}, exit={self.proc.poll()})"
-                        )
+                        raise self._error(f"{self._name} did not report a display (got {buf!r}, {status})")
                     buf += chunk
             finally:
                 os.close(read_fd)
@@ -212,6 +217,9 @@ class VirtualDisplay:
         behind. Those accumulate, and because -displayfd scans upward for a free
         number, every stranded socket pushes the next display higher until a
         long-running host stops being able to allocate one.
+
+        A server that has not reported its display yet leaves files nobody can
+        name, so it gets SIGTERM first and removes them itself.
         """
         if not self.proc:
             return
@@ -220,8 +228,14 @@ class VirtualDisplay:
             if self.debug:
                 print("Terminating virtual display:", self._display)
             try:
+                if self._display is None:
+                    self.proc.terminate()
+                    try:
+                        self.proc.wait(timeout=STOP_TIMEOUT_S)
+                    except subprocess.TimeoutExpired:
+                        pass
                 self.proc.send_signal(signal.SIGKILL)
-                self.proc.wait(timeout=5)
+                self.proc.wait(timeout=STOP_TIMEOUT_S)
             except Exception:
                 pass
         elif self.debug:
