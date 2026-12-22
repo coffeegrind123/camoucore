@@ -537,7 +537,7 @@ def record_coherence():
             'screen.colorDepth': rng.choice([24, 30, 32, 16, 48, True, '24']),
             'navigator.maxTouchPoints': rng.choice([0, 1, 2, 5, 10, 11, 40, 256, -1, 1.5, True, '5']),
             'window.devicePixelRatio': rng.choice([1, 1.25, 1.5, 1.75, 2, 2.5, 3, 1.125, 1.1, 1.818181818181818,
-                                                   1.09, 3.5, 0.9, 2.25, 1.625, 2.75, '2']),
+                                                   1.09, 3.5, 0.9, 2.25, 1.625, 2.75, 60 / 34, '2']),
             'screen.pixelDepth': rng.choice([24, 30, 32]),
             'navigator.userAgent': rng.choice(UAS),
             'navigator.platform': rng.choice(PLATFORMS),
