@@ -44,7 +44,6 @@ const { InvalidPropertyType, UnknownIPLocation } = await import(
 const cpuAffinity = await import("../../core/src/cpu_affinity.js");
 const webgl = await import("../src/webgl.js");
 const { attachDriverDefaults } = await import("../src/driver_defaults.js");
-const { layoutPerWindowPx } = await import("../src/coherence.js");
 const paths = await import("../src/paths.js");
 
 // Imported after launch-host, which has to set the cache directory first.
@@ -1910,16 +1909,10 @@ describe.skipIf(!MODEL.ok)(
 				// stock's do (test_launch_geometry.py).
 				const frame = (side: string) =>
 					Number(config[`window.frame${side}`] ?? 0);
-				// In the pixels the screen is claimed in, which at 175% are
-				// larger than the window's (coherence.layoutRatio).
-				const layoutPx = (size: number) =>
-					Math.round(size * layoutPerWindowPx(config));
-				const contentWidth = layoutPx(
-					config["window.outerWidth"] - frame("Left") - frame("Right"),
-				);
-				const contentHeight = layoutPx(
-					config["window.outerHeight"] - frame("Top") - frame("Bottom"),
-				);
+				const contentWidth =
+					config["window.outerWidth"] - frame("Left") - frame("Right");
+				const contentHeight =
+					config["window.outerHeight"] - frame("Top") - frame("Bottom");
 				expect(config["screen.width"]).toBeLessThanOrEqual(1280);
 				expect(config["screen.height"]).toBeLessThanOrEqual(720);
 				expect(contentWidth).toBeLessThanOrEqual(1280);

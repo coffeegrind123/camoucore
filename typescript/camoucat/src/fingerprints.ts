@@ -1158,45 +1158,6 @@ function windowFrame(config: Config, targetOs: string) {
 }
 
 /**
- * A panel's length in device pixels from its CSS length: the multiple of 8
- * that rounds to it (PanelPixels in the browser's MaskConfig.hpp).
- */
-function panelPixels(css: number, ratio: number): number {
-	const nearest = coherence.roundHalfEven(css * ratio);
-	for (let px = nearest - 8; px <= nearest + 8; px++) {
-		if (px > 0 && px % 8 === 0 && coherence.roundHalfEven(px / ratio) === css)
-			return px;
-	}
-	return nearest;
-}
-
-/**
- * The outer size of a window whose borders surround the available area. At
- * 175% the area is in layout pixels and the outer size is not, so both go
- * through device pixels: 2176 is 3840, and 3840 + 12 + 12 is 2208
- * (_outer_around_avail in python/camoucat/src/fingerprints.py).
- */
-function outerAroundAvail(
-	config: Config,
-	axis: "Width" | "Height",
-	...borders: number[]
-): number {
-	const avail = num(config[`screen.avail${axis}`] ?? 0);
-	const scale = Number(config["window.devicePixelRatio"]) || 1;
-	const ratio = coherence.layoutRatio(scale);
-	if (ratio === scale) return borders.reduce((sum, b) => sum + b, avail);
-	// The taskbar is taken off the display in device pixels (84 at 1.75), so
-	// start from the display: 1176 is 2160 - 84 = 2076.
-	const screen = num(config[`screen.${axis.toLowerCase()}`] || avail);
-	const round = coherence.roundHalfEven;
-	let device = panelPixels(screen, ratio) - round((screen - avail) * scale);
-	if (round(device / ratio) !== avail) device = round(avail * ratio);
-	return round(
-		borders.reduce((sum, b) => sum + round(b * scale), device) / scale,
-	);
-}
-
-/**
  * Stock's maximized window on the config's available area: its borders hang
  * off the area's edges.
  */
@@ -1206,19 +1167,11 @@ function maximizedGeometry(
 ): Record<string, number> {
 	const left = num(config["screen.availLeft"] ?? 0);
 	const top = num(config["screen.availTop"] ?? 0);
+	const width = num(config["screen.availWidth"] ?? 0);
+	const height = num(config["screen.availHeight"] ?? 0);
 	return {
-		"window.outerWidth": outerAroundAvail(
-			config,
-			"Width",
-			frame.left,
-			frame.right,
-		),
-		"window.outerHeight": outerAroundAvail(
-			config,
-			"Height",
-			frame.borderTop,
-			frame.bottom,
-		),
+		"window.outerWidth": width + frame.left + frame.right,
+		"window.outerHeight": height + frame.borderTop + frame.bottom,
 		"window.screenX": left - frame.left,
 		"window.screenY": top - frame.borderTop,
 	};
@@ -2541,15 +2494,13 @@ export function liftNetbookScreen(config: Config, targetOs: string): void {
 
 /**
  * handleWindowSize() for a config: its geometry is final, where a drawn
- * fingerprint's is still rescaled when its devicePixelRatio moves. The sizes
- * are layout pixels, as a viewport's are, rounded up so the window holds it.
+ * fingerprint's is still rescaled when its devicePixelRatio moves.
  */
 export function placeWindow(
 	config: Config,
 	outerWidth: number,
 	outerHeight: number,
 ): void {
-	const perWindowPx = coherence.layoutPerWindowPx(config);
 	for (const [axis, outer, position] of [
 		["Width", outerWidth, "X"],
 		["Height", outerHeight, "Y"],
@@ -2561,11 +2512,10 @@ export function placeWindow(
 				0,
 			);
 		}
-		const positionPx = Math.floor(
+		config[`window.outer${axis}`] = outer;
+		config[`window.screen${position}`] = Math.floor(
 			((config[`screen.${axis.toLowerCase()}`] || outer) - outer) / 2,
 		);
-		config[`window.outer${axis}`] = Math.ceil(outer / perWindowPx);
-		config[`window.screen${position}`] = Math.trunc(positionPx / perWindowPx);
 	}
 }
 

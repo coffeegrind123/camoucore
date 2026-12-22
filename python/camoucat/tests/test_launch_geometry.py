@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 from camoucore.camoucat.fingerprints import Screen
 
-from camoucore.camoucat import coherence, fingerprints, utils
+from camoucore.camoucat import utils
 
 # What get_screen_cons() reports under the Xvfb that headless='virtual' starts:
 # virtdisplay.py sizes it "1x1x24", and launch_options mutates os.environ's
@@ -95,12 +95,6 @@ BOUNDED_BY = {
 }
 
 
-def in_layout_px(config, size):
-    """A window size in the pixels the screen is claimed in, which at 175% are
-    larger than the window's (coherence.layout_ratio)."""
-    return round(size * coherence.layout_per_window_px(config))
-
-
 class TestHeadfulFitsOnDisplay:
     """The generator drops a screen constraint it cannot satisfy, so assert the
     outcome rather than trusting the constraint to have been honoured."""
@@ -118,8 +112,6 @@ class TestHeadfulFitsOnDisplay:
         for key, bound in BOUNDED_BY.items():
             limit = getattr(SCALED_DISPLAY, bound)
             size = config[key] - sum(config.get(f"window.frame{side}", 0) for side in frame.get(key, ()))
-            if key in frame:
-                size = in_layout_px(config, size)
             assert size <= limit, f"{key}={config[key]} holds {size}, exceeds {limit}"
 
     def test_geometry_stays_internally_consistent(self):
@@ -134,8 +126,8 @@ class TestHeadfulFitsOnDisplay:
         frame = {side: config.get(f"window.frame{side}", 0) for side in ("Left", "Top", "Right", "Bottom")}
         width = config["window.outerWidth"] - frame["Left"] - frame["Right"]
         height = config["window.outerHeight"] - frame["Top"] - frame["Bottom"]
-        assert in_layout_px(config, width) <= config["screen.availWidth"]
-        assert in_layout_px(config, height) <= config["screen.availHeight"]
+        assert width <= config["screen.availWidth"]
+        assert height <= config["screen.availHeight"]
         if config.get("window.screenX", 0) >= 0 and config.get("window.screenY", 0) >= 0:
             assert config["window.outerWidth"] <= config["screen.availWidth"]
             assert config["window.outerHeight"] <= config["screen.availHeight"]
@@ -283,14 +275,16 @@ def test_a_maximized_window_keeps_its_hanging_position():
 
 
 @pytest.mark.parametrize("screen, avail, drawn_outer, outer", [
-    ((2176, 1224), (2176, 1176), (2208, 1200), (2208, 1200)),
-    ((1632, 1020), (1632, 972), (1659, 1042), (1659, 994)),
-    ((1088, 612), (1088, 564), (1111, 631), (1111, 583)),
+    ((2176, 1224), (2176, 1176), (2208, 1200), (2190, 1190)),
+    ((1632, 1020), (1632, 972), (1659, 1042), (1646, 986)),
+    ((1088, 612), (1088, 564), (1111, 631), (1102, 578)),
 ])
-def test_a_display_at_175_percent_launches_as_recorded(screen, avail, drawn_outer, outer):
+def test_a_display_at_175_percent_launches_as_firefox_reports_it(screen, avail, drawn_outer, outer):
     """Recorded devices at 175%: the page reports 60/34 and a 3840 px display
-    as 2176, and the launch claimed 2194. The window is maximized, on the screen
-    it claims, so no context draws a larger one for it. A 1920x1080 panel is
+    as 2176, and the launch claimed 2194. The records' maximized outer sizes are
+    those of Firefox 146 and older, divided by 1.75; from 147 they divide by 60/34
+    too (coherence.layout_ratio), 3864 px to 2190. The window is on the screen it
+    claims, so no context draws a larger one for it. A 1920x1080 panel is
     1088 wide there, not a netbook to lift to 1366."""
     from camoucore.camoucat.fingerprints import generate_fingerprint
 
@@ -311,15 +305,6 @@ def test_a_display_at_175_percent_launches_as_recorded(screen, avail, drawn_oute
     geometry = utils.launch_geometry(options)
     assert geometry["window"]["width"] <= avail[0] and geometry["window"]["height"] <= avail[1]
     assert utils.fit_context_screen(geometry, {"noViewport": True}) is None
-
-
-def test_a_viewport_s_window_at_175_percent_holds_it():
-    # The viewport is in layout pixels and the window it is placed in is not:
-    # 1298 of the first are 1309 of the second.
-    config = {"window.devicePixelRatio": 1.75, "screen.width": 2176, "screen.height": 1224}
-    fingerprints.place_window(config, 1298, 850)
-    assert config["window.outerWidth"] * 1.75 >= 1298 * 60 / 34
-    assert config["window.outerWidth"] == 1309
 
 
 # fpgen's Firefox-on-macOS screens under the 1366x768 floor (about 3% of Mac

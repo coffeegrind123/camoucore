@@ -235,8 +235,7 @@ class TestRules:
     ])
     def test_a_recorded_175_percent_display_keeps_its_sizes(self, screen, avail, outer, inner):
         # Recorded Windows devices at 175%. Firefox lays pages out in whole app
-        # units per device pixel, so 1.75 reports as 60/34 and the screen and
-        # inner sizes divide by that; outer sizes divide by 1.75 itself. Taken
+        # units per device pixel, so 1.75 reports as 60/34, which is no zoom. Taken
         # for a zoomed ratio, 2176 became 2194, a width no display gives.
         config = {"window.devicePixelRatio": 60 / 34,
                   "screen.width": screen[0], "screen.height": screen[1],
