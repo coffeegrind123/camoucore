@@ -227,6 +227,35 @@ describe("rules", () => {
 		]);
 	});
 
+	it("Apple Silicon never claims more cores than there are", () => {
+		for (const [host, claimed] of [
+			[9, 8],
+			[18, 16],
+			[22, 20],
+			[64, 32],
+		]) {
+			const config = {
+				"webGl:renderer": "Apple M1, or similar",
+				"navigator.hardwareConcurrency": host,
+			};
+			coherence.apply(config, "mac");
+			expect(config["navigator.hardwareConcurrency"]).toBe(claimed);
+		}
+	});
+
+	it("a core count never turns an ARM CPU into x86", () => {
+		for (const cores of [10, 14, 18, 22, 28]) {
+			const config: Record<string, unknown> = {
+				"cpu:arch": "arm",
+				"navigator.hardwareConcurrency": cores,
+			};
+			expect(coherence.hardwareCpu(config, "lin")).toEqual([null, null]);
+			coherence.apply(config, "lin");
+			expect(config["cpu:arch"]).toBe("arm");
+			expect(config["cpu:manufacturer"]).not.toBe("intel");
+		}
+	});
+
 	it("devicePixelRatio is a real display mode", () => {
 		const config = { "window.devicePixelRatio": 1.8181818181818181 };
 		expect(rules(config, "win")).toEqual(["device-pixel-ratio"]);

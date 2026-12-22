@@ -75,6 +75,22 @@ class TestRules:
         assert coherence.apply(config, "mac") == []
         assert config["navigator.hardwareConcurrency"] == 8
 
+    @pytest.mark.parametrize("host, claimed", [(9, 8), (18, 16), (22, 20), (64, 32)])
+    def test_apple_silicon_never_claims_more_cores_than_there_are(self, host, claimed):
+        # A page times workers; the browser can be held to fewer cores, never to more.
+        # 18 went to 20 and 22 to 24.
+        config = {"webGl:renderer": "Apple M1, or similar", "navigator.hardwareConcurrency": host}
+        coherence.apply(config, "mac")
+        assert config["navigator.hardwareConcurrency"] == claimed
+
+    @pytest.mark.parametrize("cores", [10, 14, 18, 22, 28])
+    def test_a_core_count_never_turns_an_arm_cpu_into_x86(self, cores):
+        # Only Intel's x86 CPUs report these counts, but ARM ones do too.
+        config = {"cpu:arch": "arm", "navigator.hardwareConcurrency": cores}
+        assert coherence.hardware_cpu(config, "lin") == (None, None)
+        coherence.apply(config, "lin")
+        assert config["cpu:arch"] == "arm" and config.get("cpu:manufacturer") != "intel"
+
     def test_the_bucket_port_agrees_with_firefoxs_own_mac_cases(self):
         # dom/canvas/gtest/TestSanitizeRenderer.cpp, FIREFOX_152_0_4_RELEASE.
         assert _firefox_bucket("AMD Radeon Pro 5300M OpenGL Engine") == "Radeon R9 200 Series, or similar"
