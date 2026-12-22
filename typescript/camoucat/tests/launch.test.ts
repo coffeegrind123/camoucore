@@ -755,6 +755,7 @@ describe("test_launch_environment: prefs", () => {
 				"Arial Black",
 				"Calibri Light",
 				"Franklin Gothic Medium",
+				"MS Shell Dlg 2",
 			]);
 		});
 		it("exposes the faces a family names on their own", async () => {
@@ -766,6 +767,7 @@ describe("test_launch_environment: prefs", () => {
 					"Rockwell Condensed",
 					"Rockwell Extra Bold",
 					"Sitka",
+					"MS Shell Dlg 2",
 				],
 			);
 		});
@@ -782,6 +784,7 @@ describe("test_launch_environment: prefs", () => {
 					"Franklin Gothic Demi Cond",
 					"Franklin Gothic Heavy",
 					"Franklin Gothic Medium Cond",
+					"MS Shell Dlg 2",
 				],
 			);
 			expect(await fontsFor(["Arial", "Franklin Gothic"])).toEqual([
@@ -789,6 +792,14 @@ describe("test_launch_environment: prefs", () => {
 				"Franklin Gothic",
 				"Arial Black",
 				"Franklin Gothic Medium",
+				"MS Shell Dlg 2",
+			]);
+		});
+		it("claims the dialog font once", async () => {
+			// Form controls are drawn in it (test_windows_dialog_font.py).
+			expect(await fontsFor(["MS Shell Dlg 2", "Tahoma"])).toEqual([
+				"MS Shell Dlg 2",
+				"Tahoma",
 			]);
 		});
 		it("adds no alias without its canonical family", async () => {

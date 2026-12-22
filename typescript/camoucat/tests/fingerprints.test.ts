@@ -1136,6 +1136,14 @@ describe.skipIf(!MODEL.ok)("fpgen generation (needs the model)", () => {
 		expect(() => generateFingerprint({ os: "plan9" })).toThrow(/Unknown OS/);
 	});
 
+	it("a Windows context claims the dialog font its form controls use", () => {
+		// test_windows_dialog_font.py
+		const fonts = (os: string) =>
+			generateContextFingerprint({ os }).config.fonts;
+		expect(fonts("windows")).toContain("MS Shell Dlg 2");
+		expect(fonts("macos")).not.toContain("MS Shell Dlg 2");
+	});
+
 	it("builds a context fingerprint from fpgen and from a preset", () => {
 		const gen = generateContextFingerprint({ os: "windows", locale: "de-DE" });
 		expect(gen.config.fonts.length).toBeGreaterThan(0);

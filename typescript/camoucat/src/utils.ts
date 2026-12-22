@@ -60,6 +60,7 @@ import {
 import {
 	BASELINE_TASKBAR_HEIGHT,
 	type Box,
+	claimDialogFont,
 	clampScreenToDisplay,
 	clampWindowDimensions,
 	clampWindowPosition,
@@ -3786,6 +3787,7 @@ async function buildLaunchOptions({
 		}
 		config.fonts = expanded;
 	}
+	claimDialogFont(config, targetOs);
 
 	// Draw the identity's media devices unless the caller set any mediaDevices:
 	// key. An empty enumerateDevices() list is a headless tell; a wrong label

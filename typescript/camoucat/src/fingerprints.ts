@@ -454,6 +454,28 @@ export function generateRandomFontSubset(
 	return [...lists[lists.length - 1].fonts];
 }
 
+/** The dialog font, which Firefox asks for by this name to draw every button,
+ * input and select on Windows. Each Windows maps it to Tahoma in its registry
+ * (FontSubstitutes), so no recorded list, which holds installed families, has it. */
+const WINDOWS_DIALOG_FONT = "MS Shell Dlg 2";
+
+/** Add WINDOWS_DIALOG_FONT to a Windows identity's font list. The browser draws
+ * a mapped name only when the list claims it, and drew form controls in the
+ * default font without it. */
+export function claimDialogFont(
+	config: Record<string, any>,
+	targetOs: string,
+): void {
+	const fonts: string[] | undefined = config.fonts;
+	if (
+		targetOs === "win" &&
+		fonts?.length &&
+		!fonts.includes(WINDOWS_DIALOG_FONT)
+	) {
+		config.fonts = [...fonts, WINDOWS_DIALOG_FONT];
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Voices
 // ---------------------------------------------------------------------------
@@ -2318,6 +2340,8 @@ export function generateContextFingerprint({
 		dropAudioSeed(overrides);
 		Object.assign(config, overrides);
 	}
+
+	claimDialogFont(config, targetOsFor(config));
 
 	const initValues: InitValues = {
 		navigatorPlatform: nav.platform,
