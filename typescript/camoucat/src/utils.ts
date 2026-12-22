@@ -1996,7 +1996,6 @@ export function launchGeometry(
 	const height = config["screen.height"];
 	if (!(width && height)) return null;
 	const osKey = getTargetOs(config);
-	const perWindowPx = coherence.layoutPerWindowPx(config);
 	const sides = [
 		["Width", "X", "Left", "Right"],
 		["Height", "Y", "BorderTop", "Bottom"],
@@ -2015,10 +2014,6 @@ export function launchGeometry(
 			at += hang;
 			outer -= hang + (config[`window.frame${far}`] || 0);
 		}
-		// The screen is in layout pixels, and at 175% the window is not: the
-		// 2194 of a 2208 wide window on a 2176 wide screen are those 2176.
-		at = coherence.roundHalfEven(at * perWindowPx);
-		outer = outer && coherence.roundHalfEven(outer * perWindowPx);
 		size.push(inner ? inner + RECORDED_WINDOW_CHROME[osKey][i] : outer);
 		place.push(at);
 	});

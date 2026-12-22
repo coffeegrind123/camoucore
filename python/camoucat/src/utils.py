@@ -1465,7 +1465,6 @@ def launch_geometry(from_options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     os_key = get_target_os(config)
     size, place = [], []
-    per_window_px = coherence.layout_per_window_px(config)
     sides = (('Width', 'X', 'Left', 'Right'), ('Height', 'Y', 'BorderTop', 'Bottom'))
     for (axis, position, near, far), chrome in zip(sides, RECORDED_WINDOW_CHROME[os_key]):
         inner = config.get(f'window.inner{axis}')
@@ -1477,10 +1476,6 @@ def launch_geometry(from_options: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             # the rest of it, the available area, not the whole outer size.
             hang = config.get(f'window.frame{near}') or 0
             at, outer = at + hang, outer - hang - (config.get(f'window.frame{far}') or 0)
-        # The screen is in layout pixels, and at 175% the window is not: the
-        # 2194 of a 2208 wide window on a 2176 wide screen are those 2176.
-        at = round(at * per_window_px)
-        outer = outer and round(outer * per_window_px)
         size.append(inner + chrome if inner else outer)
         place.append(at)
     window = None

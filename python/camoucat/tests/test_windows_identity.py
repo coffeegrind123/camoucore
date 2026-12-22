@@ -263,6 +263,8 @@ def test_a_windows_window_filling_the_available_area_is_maximized():
 @pytest.mark.parametrize("dpr, outer, frame", [
     (1.25, (1934, 1046), (7, 92, 7, 7)),
     (1.5, (1935, 1047), (7, 92, 8, 8)),
+    # 12 device px a side and 149 of toolbars, over 60/34.
+    (1.75, (1934, 1046), (7, 91, 7, 7)),
     (2, (1933, 1045), (7, 91, 6, 6)),
 ])
 def test_a_maximized_windows_window_follows_the_display_scale(dpr, outer, frame):
@@ -270,26 +272,6 @@ def test_a_maximized_windows_window_follows_the_display_scale(dpr, outer, frame)
     fingerprints.present_window_frame(config, "win", own_geometry=True)
     assert (config["window.outerWidth"], config["window.outerHeight"]) == outer
     assert frame_of(config) == frame
-
-
-@pytest.mark.parametrize("own_geometry", [True, False])
-@pytest.mark.parametrize("screen, avail, outer", [
-    ((2176, 1224), (2176, 1176), (2208, 1200)),  # 3840x2160
-    ((1632, 1020), (1632, 972), (1659, 994)),    # 2880x1800
-    ((1088, 612), (1088, 612), (1111, 631)),     # 1920x1080, taskbar hidden
-])
-def test_a_maximized_window_at_175_percent_is_the_recorded_one(own_geometry, screen, avail, outer):
-    # The available area is in layout pixels (device / (60/34)), the window in
-    # widget ones (device / 1.75): recorded devices report the display plus a
-    # 12 device px border a side, divided by 1.75. So outer - avail is 32, 27
-    # or 23 wide, never one frame.
-    config = _window(avail if own_geometry else outer, avail=avail, dpr=1.75,
-                     position=(0, 0) if own_geometry else (-7, -7))
-    config.update({"screen.width": screen[0], "screen.height": screen[1]})
-    fingerprints.present_window_frame(config, "win", own_geometry=own_geometry)
-    assert (config["window.outerWidth"], config["window.outerHeight"]) == outer
-    assert (config["window.screenX"], config["window.screenY"]) == (-7, -7)
-    assert config["window.maximized"] is True
 
 
 @pytest.mark.parametrize("own_geometry", [True, False])

@@ -276,8 +276,7 @@ describe("rules", () => {
 	});
 
 	it("a recorded 175% display keeps its sizes", () => {
-		// 1.75 reports as 60/34: screen and inner sizes divide by that, outer
-		// sizes by 1.75. Taken for a zoom, 2176 became 2194.
+		// 1.75 reports as 60/34. Taken for a zoom, 2176 became 2194.
 		const recorded = {
 			"screen.width": 2176,
 			"screen.height": 1224,
