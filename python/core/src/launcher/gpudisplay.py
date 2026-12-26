@@ -468,6 +468,10 @@ class GpuDisplay(VirtualDisplay):
                 )
         return CannotExecuteXorg(message)
 
+    def _socket_dir_unwritable(self) -> bool:
+        # Only Xvfb is known to run on its abstract socket alone.
+        return False
+
     def __init__(self, gpu: GpuDevice, debug: bool = False, require_gpu: bool = True) -> None:
         super().__init__(self.virtual_gpu.product, debug=debug)
         if not self.fixed:

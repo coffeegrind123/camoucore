@@ -29,6 +29,11 @@ COMPOSITE_KEY = "VIRTUAL_DISPLAY_COMPOSITE"
 # launcher fit()s it to the identity.
 SCREEN_KEY = "VIRTUAL_DISPLAY_SIZE"
 
+SOCKET_DIR = "/tmp/.X11-unix"
+# The numbers tried where SOCKET_DIR cannot be written. They start above the ones
+# desktops use: a server on :0 would answer for WSLg's own display.
+ABSTRACT_DISPLAYS = range(99, 200)
+
 
 def _resolve_screen(product: Product) -> str:
     """Screen geometry for Xvfb's -screen argument."""
@@ -44,6 +49,13 @@ def _resolve_screen(product: Product) -> str:
     if len(parts) == 2:
         parts.append("24")
     return "x".join(parts)
+
+
+def _display_taken(number: int) -> bool:
+    if os.path.exists(f"/tmp/.X{number}-lock") or os.path.exists(f"{SOCKET_DIR}/X{number}"):
+        return True
+    with open("/proc/net/unix", encoding="utf-8", errors="replace") as sockets:
+        return any(line.endswith(f"@{SOCKET_DIR}/X{number}\n") for line in sockets)
 
 
 class VirtualDisplay:
@@ -144,65 +156,96 @@ class VirtualDisplay:
         self._assert_linux()
 
         if self.proc is None:
-            # Launch the server with -displayfd so it picks a free display
-            # number atomically and reports it back. Avoids userspace races.
-            # subprocess.Popen's pass_fds keeps an fd at its parent number in
-            # the child (unlike Node's `stdio: [..., 'pipe']` which renumbers
-            # to 3), so we tell the server that exact number.
-            program, *args = self._command()
-            read_fd, write_fd = os.pipe()
-            cmd = [*self._wrapper(), program, "-displayfd", str(write_fd), *args]
-            if self.debug:
-                print("Starting virtual display:", " ".join(cmd))
-            self.proc = subprocess.Popen(  # nosec
-                cmd,
-                stdin=subprocess.DEVNULL,
-                stdout=None if self.debug else subprocess.DEVNULL,
-                stderr=None if self.debug else subprocess.DEVNULL,
-                start_new_session=True,
-                pass_fds=(write_fd,),
-                env=self._server_env(),
-            )
-            os.close(write_fd)  # so the read end EOFs when the server closes its end
-
-            buf = b""
-            deadline = time.monotonic() + DISPLAYFD_READ_TIMEOUT_S
-            try:
-                while b"\n" not in buf:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        self.kill()
-                        raise self._error(
-                            f"{self._name} did not report a display within "
-                            f"{int(DISPLAYFD_READ_TIMEOUT_S * 1000)}ms"
-                        )
-                    if not select.select([read_fd], [], [], min(remaining, 0.1))[0]:
-                        self._starting()
-                        continue
-                    chunk = os.read(read_fd, 64)
-                    if not chunk:
-                        # The pipe can close a moment before the exit, and kill()
-                        # drops the process, so its status is read here.
-                        try:
-                            status = f"exit={self.proc.wait(timeout=STOP_TIMEOUT_S)}"
-                        except subprocess.TimeoutExpired:
-                            status = "still running"
-                        self.kill()
-                        raise self._error(f"{self._name} did not report a display (got {buf!r}, {status})")
-                    buf += chunk
-            finally:
-                os.close(read_fd)
-
-            try:
-                self._display = int(buf.strip())
-            except ValueError:
-                self.kill()
-                raise self._error(f"{self._name} wrote non-integer display: {buf!r}")
+            if self._socket_dir_unwritable():
+                self._start_abstract()
+            else:
+                self._start()
             self._ready()
         elif self.debug:
             print(f"Using virtual display: {self._display}")
 
         return f":{self._display}"
+
+    def _socket_dir_unwritable(self) -> bool:
+        """Whether Xvfb cannot make its socket: WSLg mounts the folder read-only."""
+        return os.path.isdir(SOCKET_DIR) and not os.access(SOCKET_DIR, os.W_OK)
+
+    def _start_abstract(self) -> None:
+        """Start on the abstract socket alone, which needs no file, on the first
+        free number: with -displayfd choosing, the server fails on every one.
+        Ported from lang315/camoufox 31039f40 (#838)."""
+        for number in ABSTRACT_DISPLAYS:
+            if _display_taken(number):
+                continue
+            try:
+                return self._start(number)
+            except CannotExecuteXvfb:
+                # Another launch can have taken it since.
+                if not _display_taken(number):
+                    raise
+        raise self._error(
+            f"{self._name} found no free display from :{ABSTRACT_DISPLAYS[0]} to :{ABSTRACT_DISPLAYS[-1]}, "
+            f"and cannot write {SOCKET_DIR}"
+        )
+
+    def _start(self, number: Optional[int] = None) -> None:
+        """Start the server on `number`'s abstract socket, or by default on the display it picks."""
+        # Launch the server with -displayfd so it picks a free display
+        # number atomically and reports it back. Avoids userspace races.
+        # subprocess.Popen's pass_fds keeps an fd at its parent number in
+        # the child (unlike Node's `stdio: [..., 'pipe']` which renumbers
+        # to 3), so we tell the server that exact number.
+        program, *args = self._command()
+        read_fd, write_fd = os.pipe()
+        cmd = [*self._wrapper(), program, "-displayfd", str(write_fd), *args]
+        if number is not None:
+            cmd += [f":{number}", "-nolisten", "unix"]
+        if self.debug:
+            print("Starting virtual display:", " ".join(cmd))
+        self.proc = subprocess.Popen(  # nosec
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=None if self.debug else subprocess.DEVNULL,
+            stderr=None if self.debug else subprocess.DEVNULL,
+            start_new_session=True,
+            pass_fds=(write_fd,),
+            env=self._server_env(),
+        )
+        os.close(write_fd)  # so the read end EOFs when the server closes its end
+
+        buf = b""
+        deadline = time.monotonic() + DISPLAYFD_READ_TIMEOUT_S
+        try:
+            while b"\n" not in buf:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self.kill()
+                    raise self._error(
+                        f"{self._name} did not report a display within "
+                        f"{int(DISPLAYFD_READ_TIMEOUT_S * 1000)}ms"
+                    )
+                if not select.select([read_fd], [], [], min(remaining, 0.1))[0]:
+                    self._starting()
+                    continue
+                chunk = os.read(read_fd, 64)
+                if not chunk:
+                    # The pipe can close a moment before the exit, and kill()
+                    # drops the process, so its status is read here.
+                    try:
+                        status = f"exit={self.proc.wait(timeout=STOP_TIMEOUT_S)}"
+                    except subprocess.TimeoutExpired:
+                        status = "still running"
+                    self.kill()
+                    raise self._error(f"{self._name} did not report a display (got {buf!r}, {status})")
+                buf += chunk
+        finally:
+            os.close(read_fd)
+
+        try:
+            self._display = int(buf.strip())
+        except ValueError:
+            self.kill()
+            raise self._error(f"{self._name} wrote non-integer display: {buf!r}")
 
     def kill(self) -> None:
         """Stop Xvfb if it is running, and remove its lock and socket either way.
@@ -243,7 +286,7 @@ class VirtualDisplay:
 
         for path in (
             f"/tmp/.X{self._display}-lock",
-            f"/tmp/.X11-unix/X{self._display}",
+            f"{SOCKET_DIR}/X{self._display}",
         ):
             try:
                 os.remove(path)

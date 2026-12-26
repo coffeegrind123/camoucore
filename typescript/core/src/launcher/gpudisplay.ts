@@ -596,6 +596,11 @@ export class GpuDisplay extends VirtualDisplay {
 		}
 	}
 
+	/** Only Xvfb is known to run on its abstract socket alone. */
+	protected override socketDirUnwritable(): boolean {
+		return false;
+	}
+
 	/** A failed start, with what the machine is missing when that is why. */
 	protected error(message: string): Error {
 		if (process.getuid?.() !== 0) {
