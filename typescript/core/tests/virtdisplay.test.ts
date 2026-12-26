@@ -173,6 +173,26 @@ describe.skipIf(
 		expect(proc?.exitCode !== null || proc?.signalCode !== null).toBe(true);
 	});
 
+	it("a socket folder it cannot write gets an abstract socket (WSLg)", async () => {
+		class ReadOnly extends VirtualDisplay {
+			protected override socketDirUnwritable(): boolean {
+				return true;
+			}
+		}
+		const vds = [new ReadOnly(PRODUCT), new ReadOnly(PRODUCT)].map(track);
+		const numbers: number[] = [];
+		for (const vd of vds) numbers.push(Number((await vd.get()).slice(1)));
+		expect(new Set(numbers).size).toBe(2);
+		expect(Math.min(...numbers)).toBeGreaterThanOrEqual(99);
+		const sockets = fs.readFileSync("/proc/net/unix", "utf-8");
+		for (const number of numbers) {
+			expect(sockets).toContain(`@/tmp/.X11-unix/X${number}\n`);
+			expect(fs.existsSync(`/tmp/.X11-unix/X${number}`)).toBe(false);
+		}
+		vds[0].kill();
+		expect(fs.existsSync(`/tmp/.X${numbers[0]}-lock`)).toBe(false);
+	});
+
 	it("get() is idempotent within one VirtualDisplay", async () => {
 		const vd = track(new VirtualDisplay(PRODUCT));
 		expect(await vd.get()).toBe(await vd.get());

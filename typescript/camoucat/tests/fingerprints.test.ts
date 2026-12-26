@@ -1175,6 +1175,20 @@ describe.skipIf(!MODEL.ok)("fpgen generation (needs the model)", () => {
 		expect(fromP.config["navigator.platform"]).toBe("MacIntel");
 	});
 
+	it.each([
+		{ timezone: "Europe/Paris" },
+		{ config_overrides: { timezone: "Europe/Paris" } },
+	])("a caller's timezone replaces the preset's everywhere (%o)", (caller) => {
+		const preset = {
+			...getRandomPreset("macos", "150"),
+			timezone: "America/New_York",
+		};
+		const context = generateContextFingerprint({ preset, ...caller } as any);
+		expect(context.context_options.timezoneId).toBe("Europe/Paris");
+		expect(context.init_script).toContain("Europe/Paris");
+		expect(context.init_script).not.toContain("America/New_York");
+	});
+
 	it("a context's voices are drawn for its locale and registered", () => {
 		// A German Windows reports the German OneCore pack first, as a launch
 		// with locale "de-DE" does. A context's list only selects among the

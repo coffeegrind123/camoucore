@@ -784,3 +784,43 @@ class TestNoIntelMacOnACoreCountNoneHas:
 
     def test_a_count_an_intel_mac_has_still_draws_one(self, monkeypatch, isolated_launch_dependencies):
         assert self._drawn_os(monkeypatch, 16, os="macos") == "macos"
+
+
+class TestCallersPositionIsOneUnit:
+    """A caller's coordinates replace the exit's place, accuracy included.
+
+    One coordinate alone was paired with the exit's other one, a point in
+    neither place. Ported from lang315/camoufox 911871f8 (#793).
+    """
+
+    UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:152.0) Gecko/20100101 Firefox/152.0"
+    EXIT = {"geolocation:latitude": 41.8, "geolocation:longitude": -87.6, "geolocation:accuracy": 20.0}
+
+    def _launch(self, monkeypatch, looked_up, config):
+        class Location:
+            def as_config(_self):
+                return {**self.EXIT, "timezone": "America/Chicago"}
+
+        sent = {}
+        monkeypatch.setattr(utils, "geoip_allowed", lambda: None)
+        monkeypatch.setattr(utils, "get_geolocation", lambda ip, **kw: looked_up.append(ip) or Location())
+        monkeypatch.setattr(utils, "public_ipv6", lambda: None)
+        monkeypatch.setattr(utils, "get_env_vars", lambda config, *args, **kw: sent.update(config) or {})
+        utils.launch_options(
+            config={"navigator.userAgent": self.UA, **config}, geoip="203.0.113.7", i_know_what_im_doing=True
+        )
+        return {key: value for key, value in sent.items() if key.startswith("geolocation:")}
+
+    def test_both_coordinates_replace_the_exits_place(self, monkeypatch, isolated_launch_dependencies):
+        mine = {"geolocation:latitude": 10.0, "geolocation:longitude": 20.0}
+        assert self._launch(monkeypatch, [], mine) == mine
+
+    @pytest.mark.parametrize("key", ["geolocation:latitude", "geolocation:longitude"])
+    def test_one_alone_is_refused_before_the_lookup(self, monkeypatch, isolated_launch_dependencies, key):
+        looked_up = []
+        with pytest.raises(ValueError, match="geolocation:latitude and geolocation:longitude"):
+            self._launch(monkeypatch, looked_up, {key: 10.0})
+        assert not looked_up
+
+    def test_without_the_callers_the_exits_place_is_used(self, monkeypatch, isolated_launch_dependencies):
+        assert self._launch(monkeypatch, [], {}) == self.EXIT

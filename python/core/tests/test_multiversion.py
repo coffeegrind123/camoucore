@@ -5,10 +5,13 @@ itself, in either archive layout."""
 import hashlib
 import io
 import json
+import threading
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 
+from camoucore.exceptions import BrowserNotInstalled
 from camoucore.launcher.pkgman import AvailableVersion
 
 
@@ -114,3 +117,86 @@ def test_install_puts_the_build_directly_in_its_folder(launcher, monkeypatch, ca
     out = capsys.readouterr().out
     assert f"Extracting {launcher.product.title}: " in out
     assert f"{launcher.product.title} v152.0.4-beta.30 installed." in out
+
+
+def test_a_reader_never_sees_half_a_config(launcher):
+    mv = launcher.multiversion
+    config = {"channel": "official/stable", "pinned": "x" * 5000}
+    mv.save_config(config)
+    stop = threading.Event()
+
+    def write():
+        while not stop.is_set():
+            mv.save_config(config)
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    try:
+        assert all(mv.load_config() == config for _ in range(3000))
+    finally:
+        stop.set()
+        writer.join()
+
+
+def test_two_launches_changing_the_config_keep_both_changes(launcher):
+    mv = launcher.multiversion
+
+    def change(name):
+        for i in range(25):
+            mv.update_config(lambda config: config.update({f"{name}{i}": i}))
+
+    threads = [threading.Thread(target=change, args=(name,)) for name in "ab"]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(mv.load_config()) == 50
+    assert not list(mv.install_dir.glob(".config.*"))
+
+
+def test_a_killed_holders_lock_is_taken_over(launcher, monkeypatch):
+    from camoucore.launcher import cache_files
+
+    mv = launcher.multiversion
+    monkeypatch.setattr(cache_files, "STALE_S", 0.1)
+    mv.save_config({})
+    (mv.install_dir / cache_files.LOCK_NAME).write_text("a process that was killed")
+    mv.set_active("browsers/official/1.0-beta.1")
+    assert mv.load_config() == {"active_version": "browsers/official/1.0-beta.1"}
+
+
+def test_a_choice_made_before_the_first_install_is_kept(launcher):
+    mv = launcher.multiversion
+    mv.save_config({"channel": "official/stable"})
+    mv.remove_incompatible_data()  # what every launch does first
+    assert mv.load_config() == {"channel": "official/stable"}
+    # No build is there yet: that is not an outdated one.
+    with pytest.raises(BrowserNotInstalled):
+        launcher.pkgman.browser_path(download_if_missing=False)
+
+
+def test_a_second_launch_during_the_first_install_keeps_it(launcher):
+    mv = launcher.multiversion
+    seen = []
+
+    def interrupted(_file, _url):
+        [folder] = (mv.browsers_dir / "official").iterdir()
+        mv.remove_incompatible_data()
+        seen.append(folder.is_dir())
+        raise RuntimeError("enough")
+
+    fetcher = SimpleNamespace(
+        github_repo="owner/browser", version="1.0", build="beta.1", verstr="1.0-beta.1",
+        url="https://example.invalid/x.zip", _selected_version=None, download_file=interrupted,
+    )
+    with pytest.raises(RuntimeError, match="enough"):
+        mv.install_versioned(fetcher)
+    assert seen == [True]
+
+
+def test_a_cache_from_before_the_versioned_layout_is_deleted(launcher):
+    mv = launcher.multiversion
+    mv.install_dir.mkdir(parents=True)
+    (mv.install_dir / "version.json").write_text("{}")
+    mv.remove_incompatible_data()
+    assert not mv.install_dir.exists()
