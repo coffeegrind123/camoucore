@@ -4015,6 +4015,17 @@ async function buildLaunchOptions({
 		geoip = true;
 	}
 
+	// A caller's position is one unit: half of it with the exit's other half is
+	// a point in neither place.
+	const ownPosition = ["geolocation:latitude", "geolocation:longitude"].filter(
+		(key) => key in config,
+	);
+	if (ownPosition.length === 1) {
+		throw new Error(
+			`geolocation:latitude and geolocation:longitude go together; the config sets only ${ownPosition[0]}.`,
+		);
+	}
+
 	// Set geolocation
 	if (pyTruthy(geoip)) {
 		geoipAllowed(); // Assert that geoip is allowed
@@ -4054,6 +4065,7 @@ async function buildLaunchOptions({
 		].some((key) => key in config);
 		for (const [key, value] of Object.entries(geoConfig)) {
 			if (ownLocale && key.startsWith("locale:")) continue;
+			if (ownPosition.length && key.startsWith("geolocation:")) continue;
 			setInto(config, key, value);
 		}
 

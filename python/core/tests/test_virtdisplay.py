@@ -208,3 +208,21 @@ def test_a_server_that_never_reports_gets_to_clean_up(tmp_path, monkeypatch):
     with pytest.raises(CannotExecuteXvfb, match="did not report a display within"):
         vd.get()
     assert cleaned.exists() and vd.proc is None
+
+
+def test_a_socket_folder_it_cannot_write_gets_an_abstract_socket(tracked):
+    """WSLg mounts /tmp/.X11-unix read-only: Xvfb could make no socket there on any number."""
+
+    class ReadOnly(VirtualDisplay):
+        def _socket_dir_unwritable(self):
+            return True
+
+    first, second = (_track(tracked, ReadOnly(PRODUCT)) for _ in range(2))
+    numbers = [int(vd.get()[1:]) for vd in (first, second)]
+    assert len(set(numbers)) == 2 and min(numbers) >= 99
+    sockets = open("/proc/net/unix").read()
+    for number in numbers:
+        assert f"@/tmp/.X11-unix/X{number}\n" in sockets
+        assert not os.path.exists(f"/tmp/.X11-unix/X{number}")
+    first.kill()
+    assert not os.path.exists(f"/tmp/.X{numbers[0]}-lock")

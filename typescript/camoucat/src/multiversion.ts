@@ -33,6 +33,7 @@ export const {
 	loadConfig,
 	getDefaultChannel,
 	saveConfig,
+	updateConfig,
 	loadRepoCache,
 	saveRepoCache,
 	listInstalled,

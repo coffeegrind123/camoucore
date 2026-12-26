@@ -1018,7 +1018,11 @@ export class Pkgman {
 		}
 
 		const installDir = this.installDir;
-		if (!fs.existsSync(installDir) || fs.readdirSync(installDir).length === 0) {
+		// config.json or an unfinished install can be there without any build.
+		if (
+			!fs.existsSync(path.join(installDir, "version.json")) &&
+			multiversion.listInstalled().length === 0
+		) {
 			if (!downloadIfMissing) throw this.notInstalledError();
 		} else if (this.rootInstallSupported()) {
 			return installDir;

@@ -411,12 +411,8 @@ class Cli:
         Set to track a channel (fetches latest on fetch)
         """
         mv = self.multiversion
-        config = mv.load_config()
-        config["channel"] = f"{repo_name}/{channel_type}"
-        config.pop("pinned", None)
-        config.pop("pinned_sha", None)
-
         # Check if latest for this channel is already installed
+        latest = None
         is_pre = channel_type == "prerelease"
         cache = mv.load_repo_cache()
         for repo_data in cache.get("repos", []):
@@ -426,43 +422,50 @@ class Cli:
             candidates = [v for v in versions if v.get("is_prerelease", False) == is_pre]
             if candidates:
                 latest_build = candidates[0]["build"]
-                for inst in mv.list_installed():
-                    if inst.version.build == latest_build and inst.repo_name == repo_name.lower():
-                        config["active_version"] = inst.relative_path
-                        mv.save_config(config)
-                        click.secho(
-                            f"Channel: {repo_name.lower()}/{channel_type}", fg="cyan", bold=True
-                        )
-                        click.secho(f"Using latest: {inst.channel_path} (installed)", fg="green")
-                        return
+                latest = next(
+                    (
+                        inst for inst in mv.list_installed()
+                        if inst.version.build == latest_build and inst.repo_name == repo_name.lower()
+                    ),
+                    None,
+                )
             break
 
-        config.pop("active_version", None)
-        mv.save_config(config)
+        def track(config: dict) -> None:
+            config["channel"] = f"{repo_name}/{channel_type}"
+            for key in ("pinned", "pinned_sha", "active_version"):
+                config.pop(key, None)
+            if latest:
+                config["active_version"] = latest.relative_path
+
+        mv.update_config(track)
         click.secho(f"Channel: {repo_name.lower()}/{channel_type}", fg="cyan", bold=True)
-        click.secho(f"Run '{self.product.name} fetch' to install latest.", fg="yellow")
+        if latest:
+            click.secho(f"Using latest: {latest.channel_path} (installed)", fg="green")
+        else:
+            click.secho(f"Run '{self.product.name} fetch' to install latest.", fg="yellow")
 
     def set_pinned(self, repo_name: str, channel_type: str, ver_data: dict, inst, sha: Optional[str] = None):
         """
         Pin a version-build, optionally to a specific dated asset by sha
         """
-        mv = self.multiversion
-        config = mv.load_config()
-        config["channel"] = f"{repo_name.lower()}/{channel_type}"
-        config["pinned"] = f"{ver_data['version']}-{ver_data['build']}"
-        if sha:
-            config["pinned_sha"] = sha
-        else:
-            config.pop("pinned_sha", None)
+
+        def pin(config: dict) -> None:
+            config["channel"] = f"{repo_name.lower()}/{channel_type}"
+            config["pinned"] = f"{ver_data['version']}-{ver_data['build']}"
+            for key in ("pinned_sha", "active_version"):
+                config.pop(key, None)
+            if sha:
+                config["pinned_sha"] = sha
+            if inst:
+                config["active_version"] = inst.relative_path
+
+        self.multiversion.update_config(pin)
         tag = f" ({sha[:8]})" if sha else ""
         display = f"{repo_name.lower()}/{channel_type}/{ver_data['version']}-{ver_data['build']}{tag}"
         if inst:
-            config["active_version"] = inst.relative_path
-            mv.save_config(config)
             click.secho(f"Pinned: {display} (installed)", fg="green")
         else:
-            config.pop("active_version", None)
-            mv.save_config(config)
             click.secho(f"Pinned: {display}", fg="cyan", bold=True)
             click.secho(f"Run '{self.product.name} fetch' to install.", fg="yellow")
 
@@ -773,10 +776,12 @@ class Cli:
             if pin is None:
                 rprint(f"This {name} is a development copy; it pairs with no particular browser.", fg="yellow")
                 return
-            config = mv.load_config()
-            for key in ("channel", "pinned", "pinned_sha", "active_version"):
-                config.pop(key, None)
-            mv.save_config(config)
+
+            def forget(config: dict) -> None:
+                for key in ("channel", "pinned", "pinned_sha", "active_version"):
+                    config.pop(key, None)
+
+            mv.update_config(forget)
             click.secho(f"Using the paired browser: {pin.repo_name} {pin.spec} ({pin.tag})", fg="green")
             click.secho(f"Run '{name} fetch' if it is not installed.", fg="yellow")
             return

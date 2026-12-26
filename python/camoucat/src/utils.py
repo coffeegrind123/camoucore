@@ -380,7 +380,7 @@ def _generate_fontconfig(
 
     fonts_conf_src = os.path.join(fontconfig_path, "fonts.conf")
 
-    with open(fonts_conf_src, 'r') as f:
+    with open(fonts_conf_src, 'r', encoding='utf-8') as f:
         conf_content = f.read()
 
     conf_content = conf_content.replace(
@@ -395,7 +395,7 @@ def _generate_fontconfig(
     content_hash = hashlib.sha256(conf_content.encode()).hexdigest()[:12]
     runtime_conf = os.path.join(cache_dir, f'fonts-{content_hash}.conf')
     if not os.path.exists(runtime_conf):
-        with open(runtime_conf, 'w') as f:
+        with open(runtime_conf, 'w', encoding='utf-8') as f:
             f.write(conf_content)
 
     return runtime_conf
@@ -3090,6 +3090,14 @@ def launch_options(
     ):
         geoip = True
 
+    # A caller's position is one unit: half of it with the exit's other half
+    # is a point in neither place.
+    own_position = {key for key in ('geolocation:latitude', 'geolocation:longitude') if key in config}
+    if len(own_position) == 1:
+        raise ValueError(
+            f'geolocation:latitude and geolocation:longitude go together; the config sets only {own_position.pop()}.'
+        )
+
     # Set geolocation
     if geoip:
         geoip_allowed()  # Assert that geoip is allowed
@@ -3115,6 +3123,8 @@ def launch_options(
         own_locale = any(key in config for key in ('locale:language', 'locale:region', 'locale:script'))
         for key, value in geo_config.items():
             if own_locale and key.startswith('locale:'):
+                continue
+            if own_position and key.startswith('geolocation:'):
                 continue
             config.setdefault(key, value)
 

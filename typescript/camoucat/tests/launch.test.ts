@@ -425,6 +425,45 @@ describe("test_launch_environment: prefs", () => {
 			return { sent, warned, prefs };
 		}
 
+		describe("a caller's position is one unit (lang315/camoufox#793)", () => {
+			const EXIT = {
+				"geolocation:latitude": 41.8,
+				"geolocation:longitude": -87.6,
+				"geolocation:accuracy": 20,
+			};
+			const place = async (config: Record<string, number>) => {
+				PLACES["203.0.113.8"] = { timezone: "America/Chicago", ...EXIT } as any;
+				const { sent } = await launchWith(null, {
+					config,
+					geoip: "203.0.113.8",
+					i_know_what_im_doing: true,
+				});
+				return Object.fromEntries(
+					Object.entries(sent).filter(([key]) =>
+						key.startsWith("geolocation:"),
+					),
+				);
+			};
+
+			it("both coordinates replace the exit's place", async () => {
+				const mine = {
+					"geolocation:latitude": 10,
+					"geolocation:longitude": 20,
+				};
+				expect(await place(mine)).toEqual(mine);
+				expect(await place({})).toEqual(EXIT);
+			});
+
+			it.each([
+				"geolocation:latitude",
+				"geolocation:longitude",
+			])("%s alone is refused", async (key) => {
+				await expect(place({ [key]: 10 })).rejects.toThrow(
+					"geolocation:latitude and geolocation:longitude",
+				);
+			});
+		});
+
 		describe("a caller's locale is one unit (lang315/camoufox#557)", () => {
 			// geoip's US draw carries locale:script Latn; a caller's zh-TW kept it
 			// and asked for zh-Latn-TW, a tag no Firefox reports.

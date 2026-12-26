@@ -37,6 +37,23 @@ export const SCREEN_KEY = "VIRTUAL_DISPLAY_SIZE";
  */
 export const COMPOSITE_KEY = "VIRTUAL_DISPLAY_COMPOSITE";
 
+const SOCKET_DIR = "/tmp/.X11-unix";
+/**
+ * The first and last number tried where SOCKET_DIR cannot be written. They start
+ * above the ones desktops use: a server on :0 would answer for WSLg's own display.
+ */
+const ABSTRACT_DISPLAYS = [99, 199] as const;
+
+function displayTaken(number: number): boolean {
+	return (
+		fs.existsSync(`/tmp/.X${number}-lock`) ||
+		fs.existsSync(`${SOCKET_DIR}/X${number}`) ||
+		fs
+			.readFileSync("/proc/net/unix", "utf-8")
+			.includes(`@${SOCKET_DIR}/X${number}\n`)
+	);
+}
+
 /** Screen geometry for Xvfb's -screen argument. */
 function resolveScreen(product: Product): string {
 	const value = (product.getenv(SCREEN_KEY) ?? "").trim();
@@ -205,49 +222,92 @@ export class VirtualDisplay {
 		VirtualDisplay.assertLinux();
 
 		if (this.proc === null) {
-			const [program, ...args] = this.command();
-			const cmd = [...this.wrapper(), program, "-displayfd", "3", ...args];
-			if (this.debug) {
-				console.log("Starting virtual display:", cmd.join(" "));
+			if (this.socketDirUnwritable()) {
+				await this.startAbstract();
+			} else {
+				await this.start();
 			}
-			this.proc = spawn(cmd[0], cmd.slice(1), {
-				stdio: [
-					"ignore",
-					this.debug ? "inherit" : "ignore",
-					this.debug ? "inherit" : "ignore",
-					"pipe",
-				],
-				detached: true,
-				env: this.serverEnv(),
-			});
-
-			// A spawn that fails after spawn() returns (EACCES, ENOEXEC, a noexec
-			// mount) is an 'error' event on the child; with no listener Node
-			// treats it as uncaught and exits. readDisplayNumber() turns it into
-			// this.error(); this keeps any later one from killing the process.
-			this.proc.on("error", () => {});
-
-			const displayFd = this.proc.stdio[3] as NodeJS.ReadableStream | null;
-			if (!displayFd) {
-				this.kill();
-				throw this.error(`Could not open ${this.serverName}'s -displayfd pipe`);
-			}
-
-			const raw = await this.readDisplayNumber(displayFd);
-			const parsed = Number.parseInt(raw.trim(), 10);
-			if (Number.isNaN(parsed)) {
-				this.kill();
-				throw this.error(
-					`${this.serverName} wrote non-integer display: '${raw}'`,
-				);
-			}
-			this._display = parsed;
 			await this.ready();
 		} else if (this.debug) {
 			console.log(`Using virtual display: ${this._display}`);
 		}
 
 		return `:${this._display}`;
+	}
+
+	/** Whether Xvfb cannot make its socket: WSLg mounts the folder read-only. */
+	protected socketDirUnwritable(): boolean {
+		if (!fs.existsSync(SOCKET_DIR)) return false;
+		try {
+			fs.accessSync(SOCKET_DIR, fs.constants.W_OK);
+			return false;
+		} catch {
+			return true;
+		}
+	}
+
+	/**
+	 * Start on the abstract socket alone, which needs no file, on the first free
+	 * number: with -displayfd choosing, the server fails on every one. Ported
+	 * from lang315/camoufox 31039f40 (#838).
+	 */
+	private async startAbstract(): Promise<void> {
+		const [first, last] = ABSTRACT_DISPLAYS;
+		for (let number = first; number <= last; number++) {
+			if (displayTaken(number)) continue;
+			try {
+				await this.start(number);
+				return;
+			} catch (error) {
+				// Another launch can have taken it since.
+				if (!displayTaken(number)) throw error;
+			}
+		}
+		throw this.error(
+			`${this.serverName} found no free display from :${first} to :${last}, and cannot write ${SOCKET_DIR}`,
+		);
+	}
+
+	/** Start the server on `number`'s abstract socket, or by default on the display it picks. */
+	private async start(number?: number): Promise<void> {
+		const [program, ...args] = this.command();
+		const cmd = [...this.wrapper(), program, "-displayfd", "3", ...args];
+		if (number !== undefined) cmd.push(`:${number}`, "-nolisten", "unix");
+		if (this.debug) {
+			console.log("Starting virtual display:", cmd.join(" "));
+		}
+		this.proc = spawn(cmd[0], cmd.slice(1), {
+			stdio: [
+				"ignore",
+				this.debug ? "inherit" : "ignore",
+				this.debug ? "inherit" : "ignore",
+				"pipe",
+			],
+			detached: true,
+			env: this.serverEnv(),
+		});
+
+		// A spawn that fails after spawn() returns (EACCES, ENOEXEC, a noexec
+		// mount) is an 'error' event on the child; with no listener Node
+		// treats it as uncaught and exits. readDisplayNumber() turns it into
+		// this.error(); this keeps any later one from killing the process.
+		this.proc.on("error", () => {});
+
+		const displayFd = this.proc.stdio[3] as NodeJS.ReadableStream | null;
+		if (!displayFd) {
+			this.kill();
+			throw this.error(`Could not open ${this.serverName}'s -displayfd pipe`);
+		}
+
+		const raw = await this.readDisplayNumber(displayFd);
+		const parsed = Number.parseInt(raw.trim(), 10);
+		if (Number.isNaN(parsed)) {
+			this.kill();
+			throw this.error(
+				`${this.serverName} wrote non-integer display: '${raw}'`,
+			);
+		}
+		this._display = parsed;
 	}
 
 	/** How the server ended, waiting a bounded time for it to. */
@@ -370,7 +430,7 @@ export class VirtualDisplay {
 
 		for (const stale of [
 			`/tmp/.X${this._display}-lock`,
-			`/tmp/.X11-unix/X${this._display}`,
+			`${SOCKET_DIR}/X${this._display}`,
 		]) {
 			try {
 				fs.unlinkSync(stale);

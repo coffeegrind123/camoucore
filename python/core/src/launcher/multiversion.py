@@ -15,12 +15,13 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 
 import rich_click as click
 
 from camoucore.compact_json import dumps
 from ..download import flatten_single_root, rprint, unzip, verify_sha256
+from .cache_files import cache_lock, read_json, write_json
 
 if TYPE_CHECKING:
     from .pkgman import AvailableVersion, BrowserFetcher, Pkgman, Version
@@ -184,16 +185,20 @@ class Multiversion:
             rprint("Cleaning old data...", fg="yellow")
             shutil.rmtree(install_dir)
 
+    def _mark_compatible(self) -> None:
+        """
+        Write the compat flag. Without it the next launch deletes a directory
+        that holds anything, so it goes in before anything else
+        """
+        self.install_dir.mkdir(parents=True, exist_ok=True)
+        if not self.compat_flag.exists():
+            self.compat_flag.touch()
+
     def load_config(self) -> Dict:
         """
         Load user config from disk, or return empty dict
         """
-        if self.config_file.exists():
-            try:
-                return json.loads(self.config_file.read_bytes())
-            except ValueError:
-                pass
-        return {}
+        return read_json(self.config_file)
 
     def get_default_channel(self) -> str:
         """
@@ -203,28 +208,37 @@ class Multiversion:
 
     def save_config(self, config: Dict) -> None:
         """
-        Save user config to disk
+        Save user config to disk, whatever it holds now (update_config changes it)
         """
-        self.install_dir.mkdir(parents=True, exist_ok=True)
-        self.config_file.write_bytes(json.dumps(config, indent=2, ensure_ascii=False).encode('utf-8'))
+        self._mark_compatible()
+        with cache_lock(self.install_dir):
+            write_json(self.config_file, config)
+
+    def update_config(self, edit: Callable[[Dict], Optional[bool]]) -> None:
+        """
+        Load the user config, change it with `edit` and save it, with no other
+        launch in between. Nothing is saved when `edit` returns False. It runs
+        under the lock: no download, no prompt, no other save.
+        """
+        self._mark_compatible()
+        with cache_lock(self.install_dir):
+            config = self.load_config()
+            if edit(config) is not False:
+                write_json(self.config_file, config)
 
     def load_repo_cache(self) -> Dict:
         """
         Load cached repo data from disk
         """
-        if self.repo_cache_file.exists():
-            try:
-                return json.loads(self.repo_cache_file.read_bytes())
-            except ValueError:
-                pass
-        return {}
+        return read_json(self.repo_cache_file)
 
     def save_repo_cache(self, cache: Dict) -> None:
         """
         Save repo cache to disk
         """
-        self.install_dir.mkdir(parents=True, exist_ok=True)
-        self.repo_cache_file.write_bytes(json.dumps(cache, indent=2, ensure_ascii=False).encode('utf-8'))
+        self._mark_compatible()
+        with cache_lock(self.install_dir):
+            write_json(self.repo_cache_file, cache)
 
     def get_repo_name(self, github_repo: str) -> str:
         """
@@ -298,9 +312,24 @@ class Multiversion:
         """
         Get path to active version, or None if no version is active
         """
+        path, changed = self._choose_active(self.load_config())
+        if changed:
+            # Decided again on the config that is saved: the user may have
+            # chosen another build since.
+            def choose(config: Dict) -> bool:
+                nonlocal path
+                path, changed = self._choose_active(config)
+                return changed
+
+            self.update_config(choose)
+        return path
+
+    def _choose_active(self, config: Dict) -> Tuple[Optional[Path], bool]:
+        """
+        The build a launch runs, and whether config['active_version'] was changed to it
+        """
         from .browser_pin import matches
 
-        config = self.load_config()
         active = config.get('active_version')
 
         # A released library launches the build it was released with, whatever
@@ -309,34 +338,29 @@ class Multiversion:
         if pin:
             for inst in self.list_installed():
                 if matches(pin, inst.repo_name, inst.version.version or '', inst.version.build):
-                    if active != inst.relative_path:
-                        config['active_version'] = inst.relative_path
-                        self.save_config(config)
-                    return inst.path
-            return None
+                    config['active_version'] = inst.relative_path
+                    return inst.path, active != inst.relative_path
+            return None, False
 
         if active:
             path = self.install_dir / active
             if path.exists() and (path / 'version.json').exists():
-                return path
+                return path, False
 
         # Only auto-select if user didnt set a channel or pin
         if not config.get('channel') and not config.get('pinned'):
             installed = self.list_installed()
             if installed:
                 config['active_version'] = installed[0].relative_path
-                self.save_config(config)
-                return installed[0].path
+                return installed[0].path, True
 
-        return None
+        return None, False
 
     def set_active(self, relative_path: str) -> None:
         """
         Set the active version by its relative path
         """
-        config = self.load_config()
-        config['active_version'] = relative_path
-        self.save_config(config)
+        self.update_config(lambda config: config.update(active_version=relative_path))
 
     def find_installed_version(self, specifier: str) -> Optional[Path]:
         """
@@ -398,6 +422,7 @@ class Multiversion:
             shutil.rmtree(install_path)
 
         try:
+            self._mark_compatible()
             install_path.mkdir(parents=True, exist_ok=True)
 
             with tempfile.NamedTemporaryFile() as temp_file:
@@ -434,9 +459,6 @@ class Multiversion:
 
             self.set_active(f"browsers/{repo_name}/{version_folder}")
 
-            # Mark the install dir as compatible with this version
-            self.compat_flag.touch()
-
             rprint(f'\n{title} v{fetcher.verstr} installed.', fg="green")
             rprint(f'Path: {install_path}', fg="green")
             return True
@@ -464,16 +486,19 @@ class Multiversion:
         if browsers_dir.exists() and not any(browsers_dir.iterdir()):
             browsers_dir.rmdir()
 
-        config = self.load_config()
         try:
-            rel_path = str(path.relative_to(self.install_dir))
-            if config.get('active_version') == rel_path:
-                remaining = self.list_installed()
-                config['active_version'] = remaining[0].relative_path if remaining else None
-                self.save_config(config)
+            rel_path = path.relative_to(self.install_dir).as_posix()
         except ValueError:
-            pass  # Path not relative to the install directory
+            return True  # Path not relative to the install directory
 
+        def activate_another(config: Dict) -> bool:
+            if config.get('active_version') != rel_path:
+                return False
+            remaining = self.list_installed()
+            config['active_version'] = remaining[0].relative_path if remaining else None
+            return True
+
+        self.update_config(activate_another)
         return True
 
     def print_tree(self, show_header: bool = True, show_paths: bool = False) -> None:

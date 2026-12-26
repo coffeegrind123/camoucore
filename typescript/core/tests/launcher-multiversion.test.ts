@@ -5,6 +5,7 @@
  * bookkeeping, and the install itself. Twin of
  * python/core/tests/test_multiversion.py.
  */
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -142,6 +143,84 @@ describe.each(ENGINES)("%s", (name, engine) => {
 		expect(fs.existsSync(mv.browsersDir)).toBe(false);
 		expect(mv.loadConfig().active_version).toBeNull();
 		expect(mv.removeVersion(a)).toBe(false);
+	});
+
+	it("replaces config.json whole, so a reader never sees half of it", () => {
+		const mv = l.multiversion;
+		mv.saveConfig({ channel: "official/stable" });
+		const reader = fs.openSync(mv.configFile, "r");
+		mv.saveConfig({ channel: "x" });
+		expect(fs.readFileSync(reader, "utf-8")).toContain("official/stable");
+		fs.closeSync(reader);
+		expect(mv.loadConfig()).toEqual({ channel: "x" });
+	});
+
+	it("waits for the lock another process holds, then changes what that one saved", async () => {
+		const { LOCK_NAME } = await import("../src/launcher/cache-files.js");
+		const mv = l.multiversion;
+		mv.saveConfig({});
+		const lock = path.join(mv.installDir, LOCK_NAME);
+		fs.writeFileSync(lock, "another process");
+		const other = spawn(process.execPath, [
+			"-e",
+			`setTimeout(() => {
+				const fs = require("node:fs");
+				fs.writeFileSync(${JSON.stringify(mv.configFile)}, '{"pinned":"x"}');
+				fs.unlinkSync(${JSON.stringify(lock)});
+			}, 200)`,
+		]);
+		mv.setActive("browsers/official/1.0-beta.1");
+		other.kill();
+		expect(mv.loadConfig()).toEqual({
+			pinned: "x",
+			active_version: "browsers/official/1.0-beta.1",
+		});
+		expect(fs.readdirSync(mv.installDir).sort()).toEqual([
+			".0.5_FLAG",
+			"config.json",
+		]);
+	});
+
+	it("keeps a choice made before the first install", () => {
+		const mv = l.multiversion;
+		mv.saveConfig({ channel: "official/stable" });
+		mv.removeIncompatibleData(); // what every launch does first
+		expect(mv.loadConfig()).toEqual({ channel: "official/stable" });
+		// No build is there yet: that is not an outdated one.
+		expect(() => l.pkgman.browserPath()).toThrow("is not installed");
+	});
+
+	it("a second launch during the first install keeps it", async () => {
+		const mv = l.multiversion;
+		const folder = path.join(mv.browsersDir, "example", "152.0.4-beta.99");
+		const seen: boolean[] = [];
+		class Interrupted extends l.Fetcher {
+			static override async downloadFile(): Promise<void> {
+				mv.removeIncompatibleData();
+				seen.push(fs.existsSync(folder));
+				throw new Error("enough");
+			}
+		}
+		const fetcher = Object.create(Interrupted.prototype);
+		const own = (value: unknown) => ({ value, configurable: true });
+		Object.defineProperties(fetcher, {
+			githubRepo: own("example/browser"),
+			version: own("152.0.4"),
+			build: own("beta.99"),
+			verstr: own("152.0.4-beta.99"),
+			url: own("https://example.invalid/browser.zip"),
+			_selectedVersion: own(null),
+		});
+		await expect(mv.installVersioned(fetcher)).rejects.toThrow("enough");
+		expect(seen).toEqual([true]);
+	});
+
+	it("deletes a cache from before the versioned layout", () => {
+		const mv = l.multiversion;
+		fs.mkdirSync(mv.installDir, { recursive: true });
+		fs.writeFileSync(path.join(mv.installDir, "version.json"), "{}");
+		mv.removeIncompatibleData();
+		expect(fs.existsSync(mv.installDir)).toBe(false);
 	});
 
 	it("finds a catalog item's install, legacy folders included", () => {
