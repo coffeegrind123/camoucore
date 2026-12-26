@@ -8,6 +8,7 @@ These guard the headless / impossible-geometry tells a generated fingerprint
 can carry. typescript/camoucat/tests/fingerprints.test.ts mirrors them.
 """
 
+import pytest
 
 from camoucore.camoucat.fingerprints import (
     clamp_screen_to_display,
@@ -232,6 +233,15 @@ class TestClampWindowPosition:
 
 
 class TestSetMediaDevicesDefaults:
+    @pytest.mark.parametrize("os_key", ["win", "mac", "lin"])
+    def test_camera_draws_a_machine_that_has_one(self, os_key):
+        from camoucore.camoucat.fingerprints import draw_media_devices
+
+        drawn = [draw_media_devices(os_key, seed, True) for seed in range(200)]
+        assert all(d["mediaDevices:webcams"] >= 1 for d in drawn)
+        if os_key != "mac":
+            assert any(not draw_media_devices(os_key, seed)["mediaDevices:webcams"] for seed in range(200))
+
     def test_draws_common_desktop_devices(self):
         # A pre-permission page only sees "has a mic" / "has a camera"; the draw
         # is seeded by the identity and follows the common desktop population.

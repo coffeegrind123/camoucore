@@ -103,8 +103,10 @@ def test_every_recorded_list_has_a_text_font(os_name):
 def test_essential_fonts_are_in_every_base(os_name):
     """A native identity claims the essential floor, so a name only some OS versions
     have would erase the versions identified by its absence."""
+    # A base holds installed families; every Windows maps this name to Tahoma in its registry.
+    mapped = {'MS Shell Dlg 2'}
     for base in BASES[OS_KEYS[os_name]]:
-        missing = sorted(set(ESSENTIAL[OS_KEYS[os_name]]) - set(base['fonts']))
+        missing = sorted(set(ESSENTIAL[OS_KEYS[os_name]]) - set(base['fonts']) - mapped)
         assert not missing, f'{os_name}: essential names base {base["id"]} lacks: {missing}'
 
 
@@ -116,3 +118,11 @@ def test_no_windows_list_claims_what_real_windows_lacks():
               'Segoe UI Variable Display', 'Segoe UI Variable Small'}
     for entry in LISTS['win']:
         assert not absent & set(entry['fonts'])
+
+
+def test_every_windows_list_has_the_dialog_font(samples):
+    """"MS Shell Dlg 2" is the computed font of every Windows button, input and select. The browser
+    draws an alias only when the list holds it, so without it form controls come out the wrong size."""
+    for i, fonts in enumerate(samples['windows']):
+        assert 'MS Shell Dlg 2' in fonts, f'windows draw #{i}'
+    assert 'MS Shell Dlg 2' in draw('windows', seed=1, native=True)

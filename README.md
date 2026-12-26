@@ -59,7 +59,11 @@ with its commits; anything not listed is upstream's.
   keys (`managed`, `profile`, `warm_plan`, `hardware`, `farm_gpu`). The
   telemetry guard fails on the API's host names, the old and the new, and on
   the client's modules and markers. The TypeScript `passthrough` option is
-  upstream's without its lease, profile and `farm_gpu` parts.
+  upstream's without its lease, profile and `farm_gpu` parts. Upstream's 0.9.4
+  adds `camera(page)`, which plays a video as a page's camera
+  ([36ee2bd](https://github.com/CamouBrowser/camoucore/commit/36ee2bd70a0cf37b638b676a6436228a8b91b2eb)). It works only in a Pro build, which
+  takes the setting out of the page's init scripts, so it is not taken; the
+  `camera=True` option, which draws an identity that has a webcam, is.
   ([6cdb3e8](https://github.com/coffeegrind123/camoucore/commit/6cdb3e81fc3c3e2e012b99ae6af5392b72e62bfd), [5861ae5](https://github.com/coffeegrind123/camoucore/commit/5861ae5090eb7da0abec3e0d5a1e035a9fad8812), guard [test_no_telemetry.py](python/core/tests/test_no_telemetry.py))
 
 ### Kept here after upstream removed it
@@ -244,6 +248,9 @@ with its commits; anything not listed is upstream's.
   "MS Shell Dlg 2", a name every Windows maps to Tahoma and no recorded list
   holds. The browser draws a mapped name only when the list claims it, so the
   controls fell to the default font. The name joins every Windows list.
+  Upstream's 0.9.4 puts it in its recorded lists
+  ([682e1e5](https://github.com/CamouBrowser/camoucore/commit/682e1e583ef9c1d7864b4ac60a6bd614e79abe1a)), taken here; this fork also adds it to a
+  list the caller passes in `fonts`.
   ([d9eb78f](https://github.com/coffeegrind123/camoucore/commit/d9eb78fea41bd9f6ca03d834500a0bebeaa9a6cd),
   `test_windows_dialog_font.py`)
 - **A context speaks its own locale's voices.** The Windows voice list is the

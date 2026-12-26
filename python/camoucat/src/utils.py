@@ -1289,11 +1289,16 @@ def launch_cores(from_options: Dict[str, Any]) -> Optional[int]:
     return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
 
 
+def launch_config(from_options: Dict[str, Any]) -> Dict[str, Any]:
+    """The CAMOU_CONFIG these launch options carry."""
+    blob = _camou_config_blob(from_options)
+    return json.loads(blob) if blob else {}
+
+
 def launch_os(from_options: Dict[str, Any]) -> str:
     """The OS ('macos', 'windows' or 'linux') of the identity these launch
     options claim, the host's when they claim no user agent."""
-    blob = _camou_config_blob(from_options)
-    return OS_NAMES[get_target_os(json.loads(blob) if blob else {})]
+    return OS_NAMES[get_target_os(launch_config(from_options))]
 
 
 def pinned_core_count(from_options: Dict[str, Any]) -> Optional[int]:
@@ -2249,6 +2254,7 @@ def launch_options(
     canvas_noise: Optional[bool] = DEFAULT_CANVAS_NOISE,
     gpu_passthrough: bool = False,
     display_profile: DisplayProfileOption = None,
+    camera: Optional[bool] = None,
     passthrough: Optional[bool] = None,
     **launch_options: Dict[str, Any],
 ) -> Dict[str, Any]:
@@ -2385,6 +2391,10 @@ def launch_options(
             keeps the browser's own (built-in sRGB on a host without one). Default: an
             identity of another OS draws one from display-profiles.json for its OS and
             screen; an identity of the host's OS uses the host display's, as stock does.
+        camera (Optional[bool]):
+            Draw an identity of a machine that has a webcam, for pages that need one.
+            Default (None or False): some have one and some have none, as real machines
+            do. Grants nothing: a page still has to be allowed it.
         passthrough (Optional[bool]):
             Launch the browser as this machine's own: no identity is drawn or sent,
             so pages read this machine's user agent, screen, GPU, fonts, timezone and
@@ -2451,6 +2461,8 @@ def launch_options(
         })
         if display_profile not in (None, False):
             raise ValueError('passthrough=True keeps the display\'s own colour profile: pass no display_profile.')
+        if camera:
+            raise ValueError('passthrough=True keeps this machine\'s own cameras: pass no camera.')
     # The launch fills these in, so it works on copies: a caller's mapping
     # reused for a second launch would otherwise carry the first identity's
     # values in, as if the caller had set them.
@@ -2845,7 +2857,7 @@ def launch_options(
     # mediaDevices: key. An empty enumerateDevices() list is a headless tell;
     # a wrong label after a grant is a spoof tell.
     if not _user_set_media_devices:
-        set_media_devices_defaults(config, _identity_salt)
+        set_media_devices_defaults(config, _identity_salt, camera=bool(camera))
 
     # The output device's AudioContext.outputLatency, for an identity of
     # another OS (audio-output-latency.json).

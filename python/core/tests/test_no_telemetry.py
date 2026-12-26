@@ -10,7 +10,9 @@ written to turn it off keeps working.
 
 Nor is upstream's Camoucat Pro client taken (0.9.0): it mints leases from the
 same API and, for host profiles, sends the machine's hardware and what a page
-reads of it there. Its modules and their markers fail here too.
+reads of it there. Its modules and their markers fail here too, page_camera
+(0.9.4) among them: only a Pro build takes its setting out of the page's init
+scripts.
 """
 
 import re
@@ -34,7 +36,7 @@ FORBIDDEN = re.compile(
 # Upstream's Pro client: its key and API variables, its key prefix, the lease
 # file a Pro build reads, and its release signing keys.
 PRO_MARKERS = re.compile(r'PRO_API|PRO_KEY|cfp_live_|CAMOU_LEASE_FILE|pro-release-public-keys')
-PRO_MODULES = re.compile(r'^(pro|pro[-_].+|managed|proxy_session|host_machine)\.(py|ts)$')
+PRO_MODULES = re.compile(r'^(pro|pro[-_].+|managed|proxy_session|host_machine|page_camera)\.(py|ts)$')
 
 
 def source_files():

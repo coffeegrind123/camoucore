@@ -1,6 +1,6 @@
 {
   "name": "camoucore",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "The Camoucat (formerly Camoufox) launcher and the core it is built on",
   "type": "module",
   "main": "dist/core/src/index.js",

@@ -165,6 +165,11 @@
     "about": "Linux and Windows: pin the browser to as many cores as navigator.hardwareConcurrency claims. Costs CPU and serializes concurrent launches.",
     "examples": [true]
   },
+  "camera": {
+    "default": null,
+    "about": "true draws an identity of a machine that has a webcam. null or false: some have one and some have none, as real machines do. Grants no page the camera.",
+    "examples": [true]
+  },
   "display_profile": {
     "default": null,
     "about": "The display's ICC colour profile, as a path. false keeps the browser's own. null draws one for an identity of another OS, and uses this display's for the host's OS.",

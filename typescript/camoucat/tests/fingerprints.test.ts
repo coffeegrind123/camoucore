@@ -425,6 +425,17 @@ describe("media devices", () => {
 		expect(cams / 400).toBeLessThan(0.95);
 	});
 
+	it.each([
+		"win",
+		"mac",
+		"lin",
+	])("camera: true draws a %s machine that has one", (osKey) => {
+		for (let seed = 0; seed < 200; seed++)
+			expect(
+				drawMediaDevices(osKey, seed, true)["mediaDevices:webcams"],
+			).toBeGreaterThanOrEqual(1);
+	});
+
 	it("labels devices in each OS's style", () => {
 		const mac = drawMediaDevices("mac", 7);
 		expect(
@@ -846,7 +857,9 @@ describe("font distribution (test_font_distribution.py)", () => {
 		const key = OS_KEYS[os];
 		it(`${os}: the essential floor is in every base`, () => {
 			for (const base of BASES[key]) {
-				const fonts = new Set<string>(base.fonts);
+				// A base holds installed families; every Windows maps this name to
+				// Tahoma in its registry.
+				const fonts = new Set<string>([...base.fonts, "MS Shell Dlg 2"]);
 				expect(
 					ESSENTIAL[key].filter((font: string) => !fonts.has(font)),
 					`base ${base.id}`,
