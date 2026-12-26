@@ -857,7 +857,9 @@ describe("font distribution (test_font_distribution.py)", () => {
 		const key = OS_KEYS[os];
 		it(`${os}: the essential floor is in every base`, () => {
 			for (const base of BASES[key]) {
-				const fonts = new Set<string>(base.fonts);
+				// A base holds installed families; every Windows maps this name to
+				// Tahoma in its registry.
+				const fonts = new Set<string>([...base.fonts, "MS Shell Dlg 2"]);
 				expect(
 					ESSENTIAL[key].filter((font: string) => !fonts.has(font)),
 					`base ${base.id}`,
