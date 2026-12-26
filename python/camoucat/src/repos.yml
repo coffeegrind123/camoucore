@@ -7,8 +7,8 @@ default:
 
 # Browser repositories
 browsers:
-  # Fallback to camoucat org
-  - repo: daijro/camoufox, daijro/camoucat, camoufox/camoufox
+  # The official repository, under its old name and its new one
+  - repo: daijro/camoufox, daijro/camoucat
     name: Official
     pattern: "{name}-{version}-{build}-{os}.{arch}.zip"
     versions:

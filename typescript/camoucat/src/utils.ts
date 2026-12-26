@@ -1861,11 +1861,18 @@ export function camouConfigBlob(fromOptions: Record<string, any>): string {
 		.join("");
 }
 
+/** The CAMOU_CONFIG these launch options carry. */
+export function launchConfig(
+	fromOptions: Record<string, any>,
+): Record<string, any> {
+	const blob = camouConfigBlob(fromOptions);
+	return blob ? JSON.parse(blob) : {};
+}
+
 /** The OS of the identity these launch options claim, the host's when they
  * claim no user agent. */
 export function launchOs(fromOptions: Record<string, any>): OsName {
-	const blob = camouConfigBlob(fromOptions);
-	return OS_NAMES[getTargetOs(blob ? JSON.parse(blob) : {})];
+	return OS_NAMES[getTargetOs(launchConfig(fromOptions))];
 }
 
 /**
@@ -2995,6 +3002,10 @@ export interface LaunchOptions {
 	 * for its OS and screen; an identity of the host's OS uses the host
 	 * display's, as stock does. */
 	display_profile?: DisplayProfileOption;
+	/** Draw an identity of a machine that has a webcam, for pages that need one.
+	 * Default (undefined or false): some have one and some have none, as real
+	 * machines do. Grants nothing: a page still has to be allowed it. */
+	camera?: boolean;
 	/** Launch the browser as this machine's own: no identity is drawn or sent, so
 	 * pages read this machine's user agent, screen, GPU, fonts, timezone and
 	 * languages. Behaviour options (proxy, headless, addons, humanize, block_*)
@@ -3236,6 +3247,7 @@ async function buildLaunchOptions({
 	canvas_noise = false,
 	gpu_passthrough,
 	display_profile,
+	camera,
 	passthrough: hostFingerprint,
 	...passthrough
 }: LaunchOptions): Promise<Record<string, any>> {
@@ -3270,6 +3282,11 @@ async function buildLaunchOptions({
 		if (display_profile != null && display_profile !== false) {
 			throw new ValueError(
 				"passthrough=True keeps the display's own colour profile: pass no display_profile.",
+			);
+		}
+		if (camera) {
+			throw new ValueError(
+				"passthrough=True keeps this machine's own cameras: pass no camera.",
 			);
 		}
 	}
@@ -3793,7 +3810,7 @@ async function buildLaunchOptions({
 	// key. An empty enumerateDevices() list is a headless tell; a wrong label
 	// after a grant is a spoof tell.
 	if (!userSetMediaDevices) {
-		await utilsDeps.setMediaDevicesDefaults(config, salt);
+		await utilsDeps.setMediaDevicesDefaults(config, salt, camera ?? false);
 	}
 
 	// The output device's AudioContext.outputLatency, for an identity of
