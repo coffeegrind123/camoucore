@@ -296,6 +296,37 @@ with its commits; anything not listed is upstream's.
   script too. Ported from lang315's
   [00f8afc8f](https://github.com/lang315/camoufox/commit/00f8afc8f586e24e40b3d0e5c0156ef6a7be6db2).
   ([ef02bfc](https://github.com/coffeegrind123/camoucore/commit/ef02bfc30177d5c5140f79c8abb7933b7fc1cca7), `test_launch_environment.py`, `launch.test.ts`)
+- **Two launches at once keep each other's settings.** Launchers wrote
+  `config.json` in place and read a half-written one as empty, so a launch
+  beside another lost the user's channel or pinned build. The file is now
+  replaced in one step and changed under a lock file that Python and Node
+  launchers share. A second launch during the first install no longer deletes
+  it, and a channel chosen before the first install is kept. Based on lang315's
+  [d410713f1](https://github.com/lang315/camoufox/commit/d410713f1bf0d6bd5e9ed5d85479efa4a2b2f798) and
+  [e7eee85d0](https://github.com/lang315/camoufox/commit/e7eee85d0a88c2c94ede227c8a9fd1080758527c).
+  ([7fda4d7](https://github.com/coffeegrind123/camoucore/commit/7fda4d7828c175daa5f2dd6f71064f4d3632b338), `test_multiversion.py`, `launcher-multiversion.test.ts`)
+- **Threads refresh a database safely.** Two threads writing the same file shared
+  one temporary name, which raised `FileNotFoundError` or installed half a
+  file. Found by lang315's
+  [0a7a1d211](https://github.com/lang315/camoufox/commit/0a7a1d2119f18e330b6293349a2f06e4ebd7a699).
+  ([c6cdcf1](https://github.com/coffeegrind123/camoucore/commit/c6cdcf1d1cc7cb0d216c6bdd580b0d1551f1d6d8), `test_write_atomic.py`)
+- **`headless="virtual"` starts under WSLg.** WSLg mounts `/tmp/.X11-unix`
+  read-only, where Xvfb can create no socket. It now starts on its abstract
+  socket alone, from `:99` up. Ported from lang315's
+  [31039f404](https://github.com/lang315/camoufox/commit/31039f404cef4ebdd60a2d177ab511fa0d559b41).
+  ([ffb3672](https://github.com/coffeegrind123/camoucore/commit/ffb36724c3d46007ec5e8285f7a3a8eb8443bb5d), `test_virtdisplay.py`, `virtdisplay.test.ts`)
+- **A caller's timezone and position win whole.** A context's init script took a
+  preset's timezone over the caller's. One caller coordinate was paired with
+  the proxy exit's other one; it is now refused, and both replace the exit's
+  place, its accuracy included. Ported from lang315's
+  [b82aa75c4](https://github.com/lang315/camoufox/commit/b82aa75c48adb1db9cb0dc9e9de2d3857349fbe6) and
+  [911871f82](https://github.com/lang315/camoufox/commit/911871f82374851f6a4addc5ba81c28c13969f27).
+  ([47c1c3c](https://github.com/coffeegrind123/camoucore/commit/47c1c3c118532de7eec1e55fc30244686b7bf6ff), `test_context_presets.py`,
+  `test_launch_environment.py`, `fingerprints.test.ts`, `launch.test.ts`)
+- **Presets load in any locale.** They were read in the locale's encoding, which
+  raised `UnicodeDecodeError` in an ASCII one. Ported from lang315's
+  [2c4b1230b](https://github.com/lang315/camoufox/commit/2c4b1230b3dc62cd07ff5b4f07ebeac048dc4c29).
+  ([b7354bf](https://github.com/coffeegrind123/camoucore/commit/b7354bf96fe49728d8cd4ebe35bf773552995f14), `test_context_presets.py`)
 - **A country draws a language Firefox ships.** geoip and proxied contexts drew
   from every language CLDR lists: 12% of German exits claimed Bavarian or Low
   German, 88% of Kenyan ones a language with no Firefox build, and a Kosovo exit
