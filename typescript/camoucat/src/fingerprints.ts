@@ -2371,10 +2371,7 @@ export function generateContextFingerprint({
 		screenAvailWidth: config["screen.availWidth"],
 		screenAvailHeight: config["screen.availHeight"],
 		screenColorDepth: screen.colorDepth,
-		timezone:
-			typeof resolvedPreset.timezone === "string"
-				? resolvedPreset.timezone
-				: config.timezone,
+		timezone: config.timezone || resolvedPreset.timezone,
 		fontList: config.fonts,
 		speechVoices:
 			"voices:speechd" in config

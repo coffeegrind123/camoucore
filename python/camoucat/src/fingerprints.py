@@ -1965,7 +1965,7 @@ def generate_context_fingerprint(
         'screenAvailWidth': config.get('screen.availWidth'),
         'screenAvailHeight': config.get('screen.availHeight'),
         'screenColorDepth': screen.get('colorDepth'),
-        'timezone': preset.get('timezone') if isinstance(preset.get('timezone'), str) else config.get('timezone'),
+        'timezone': config.get('timezone') or preset.get('timezone'),
         'fontList': config.get('fonts'),
         'speechVoices': (
             {'speechd': config['voices:speechd']} if 'voices:speechd' in config else config.get('voices')

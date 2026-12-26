@@ -454,14 +454,14 @@ describe("test_launch_environment: prefs", () => {
 				expect(await place({})).toEqual(EXIT);
 			});
 
-			it.each(["geolocation:latitude", "geolocation:longitude"])(
-				"%s alone is refused",
-				async (key) => {
-					await expect(place({ [key]: 10 })).rejects.toThrow(
-						"geolocation:latitude and geolocation:longitude",
-					);
-				},
-			);
+			it.each([
+				"geolocation:latitude",
+				"geolocation:longitude",
+			])("%s alone is refused", async (key) => {
+				await expect(place({ [key]: 10 })).rejects.toThrow(
+					"geolocation:latitude and geolocation:longitude",
+				);
+			});
 		});
 
 		describe("a caller's locale is one unit (lang315/camoufox#557)", () => {

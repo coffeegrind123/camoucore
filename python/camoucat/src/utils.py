@@ -3090,6 +3090,14 @@ def launch_options(
     ):
         geoip = True
 
+    # A caller's position is one unit: half of it with the exit's other half
+    # is a point in neither place.
+    own_position = {key for key in ('geolocation:latitude', 'geolocation:longitude') if key in config}
+    if len(own_position) == 1:
+        raise ValueError(
+            f'geolocation:latitude and geolocation:longitude go together; the config sets only {own_position.pop()}.'
+        )
+
     # Set geolocation
     if geoip:
         geoip_allowed()  # Assert that geoip is allowed
@@ -3115,6 +3123,8 @@ def launch_options(
         own_locale = any(key in config for key in ('locale:language', 'locale:region', 'locale:script'))
         for key, value in geo_config.items():
             if own_locale and key.startswith('locale:'):
+                continue
+            if own_position and key.startswith('geolocation:'):
                 continue
             config.setdefault(key, value)
 
