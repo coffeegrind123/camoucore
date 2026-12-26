@@ -6,6 +6,7 @@ import hashlib
 import os
 import tempfile
 import time
+import uuid
 from io import BufferedWriter, BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
@@ -147,7 +148,7 @@ def write_atomic(dest: Path, data: bytes, mtime: Optional[float] = None) -> None
     Python 3.13 that directory is private on Windows, and a file moved out of it
     keeps an owner-only ACL, so another account or elevation level cannot read it.
     """
-    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.tmp")
+    tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex}.tmp")
     try:
         tmp.write_bytes(data)
         if mtime is not None:
