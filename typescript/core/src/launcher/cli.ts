@@ -525,12 +525,8 @@ export class Cli {
 	/** Set to track a channel (fetches the latest on fetch). */
 	setChannel = (repoName: string, channelType: string): void => {
 		const mv = this.multiversion;
-		const config = mv.loadConfig();
-		config.channel = `${repoName}/${channelType}`;
-		delete config.pinned;
-		delete config.pinned_sha;
-
 		// Check if the latest for this channel is already installed
+		let latest: InstalledVersion | undefined;
 		const isPre = channelType === "prerelease";
 		const cache = mv.loadRepoCache();
 		for (const repo of cache.repos ?? []) {
@@ -540,36 +536,35 @@ export class Cli {
 			);
 			if (candidates.length) {
 				const latestBuild = candidates[0].build;
-				for (const inst of mv.listInstalled()) {
-					if (
-						inst.version.build === latestBuild &&
-						inst.repoName === repoName.toLowerCase()
-					) {
-						config.active_version = inst.relativePath;
-						mv.saveConfig(config);
-						secho(`Channel: ${repoName.toLowerCase()}/${channelType}`, {
-							fg: "cyan",
-							bold: true,
-						});
-						secho(`Using latest: ${inst.channelPath} (installed)`, {
-							fg: "green",
-						});
-						return;
-					}
-				}
+				latest = mv
+					.listInstalled()
+					.find(
+						(inst) =>
+							inst.version.build === latestBuild &&
+							inst.repoName === repoName.toLowerCase(),
+					);
 			}
 			break;
 		}
 
-		delete config.active_version;
-		mv.saveConfig(config);
+		mv.updateConfig((config) => {
+			config.channel = `${repoName}/${channelType}`;
+			delete config.pinned;
+			delete config.pinned_sha;
+			delete config.active_version;
+			if (latest) config.active_version = latest.relativePath;
+		});
 		secho(`Channel: ${repoName.toLowerCase()}/${channelType}`, {
 			fg: "cyan",
 			bold: true,
 		});
-		secho(`Run '${this.product.name} fetch' to install latest.`, {
-			fg: "yellow",
-		});
+		if (latest) {
+			secho(`Using latest: ${latest.channelPath} (installed)`, { fg: "green" });
+		} else {
+			secho(`Run '${this.product.name} fetch' to install latest.`, {
+				fg: "yellow",
+			});
+		}
 	};
 
 	/** Pin a version-build, optionally to a specific dated asset by sha. */
@@ -580,24 +575,19 @@ export class Cli {
 		inst: InstalledVersion | null,
 		sha?: string | null,
 	): void => {
-		const mv = this.multiversion;
-		const config = mv.loadConfig();
-		config.channel = `${repoName.toLowerCase()}/${channelType}`;
-		config.pinned = `${verData.version}-${verData.build}`;
-		if (sha) {
-			config.pinned_sha = sha;
-		} else {
+		this.multiversion.updateConfig((config) => {
+			config.channel = `${repoName.toLowerCase()}/${channelType}`;
+			config.pinned = `${verData.version}-${verData.build}`;
 			delete config.pinned_sha;
-		}
+			delete config.active_version;
+			if (sha) config.pinned_sha = sha;
+			if (inst) config.active_version = inst.relativePath;
+		});
 		const tag = sha ? ` (${sha.slice(0, 8)})` : "";
 		const display = `${repoName.toLowerCase()}/${channelType}/${verData.version}-${verData.build}${tag}`;
 		if (inst) {
-			config.active_version = inst.relativePath;
-			mv.saveConfig(config);
 			secho(`Pinned: ${display} (installed)`, { fg: "green" });
 		} else {
-			delete config.active_version;
-			mv.saveConfig(config);
 			secho(`Pinned: ${display}`, { fg: "cyan", bold: true });
 			secho(`Run '${this.product.name} fetch' to install.`, { fg: "yellow" });
 		}
@@ -802,12 +792,12 @@ export class Cli {
 				);
 				return;
 			}
-			const config = mv.loadConfig();
-			delete config.channel;
-			delete config.pinned;
-			delete config.pinned_sha;
-			delete config.active_version;
-			mv.saveConfig(config);
+			mv.updateConfig((config) => {
+				delete config.channel;
+				delete config.pinned;
+				delete config.pinned_sha;
+				delete config.active_version;
+			});
 			rprint(
 				`Using the paired browser: ${releasePin.repoName} ${pinSpec(releasePin)} (${releasePin.tag})`,
 				"green",

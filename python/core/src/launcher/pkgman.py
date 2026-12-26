@@ -741,11 +741,12 @@ class Pkgman:
                 return active
 
         install_dir = self.install_dir
-        if not os.path.exists(install_dir) or not os.listdir(install_dir):
+        # config.json or an unfinished install can be there without any build.
+        if not (install_dir / 'version.json').exists() and not multiversion.list_installed():
             if not download_if_missing:
                 raise self.not_installed(self.not_installed_message())
 
-        elif os.path.exists(install_dir) and self.root_install_supported():
+        elif self.root_install_supported():
             return install_dir
 
         else:

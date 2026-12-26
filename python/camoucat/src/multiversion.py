@@ -28,6 +28,7 @@ remove_incompatible_data = MULTIVERSION.remove_incompatible_data
 load_config = MULTIVERSION.load_config
 get_default_channel = MULTIVERSION.get_default_channel
 save_config = MULTIVERSION.save_config
+update_config = MULTIVERSION.update_config
 load_repo_cache = MULTIVERSION.load_repo_cache
 save_repo_cache = MULTIVERSION.save_repo_cache
 get_repo_name = MULTIVERSION.get_repo_name

@@ -15,6 +15,7 @@ import { flattenSingleRoot, rprint, unzip, verifySha256 } from "../download.js";
 import type { Product } from "../product.js";
 import { comparePyStr } from "../pycompat.js";
 import { pinMatches } from "./browser-pin.js";
+import { readJson, withCacheLock, writeJson } from "./cache-files.js";
 // pkgman.ts constructs this module's Multiversion and this module reads
 // pkgman's helpers; every use below sits inside a function body, so the ESM
 // cycle resolves before any binding is read.
@@ -246,18 +247,18 @@ export class Multiversion {
 	};
 
 	/**
+	 * Write the compat flag. Without it the next launch deletes a directory that
+	 * holds anything, so it goes in before anything else.
+	 */
+	private markCompatible(): void {
+		fs.mkdirSync(this.installDir, { recursive: true });
+		if (!fs.existsSync(this.compatFlag)) fs.writeFileSync(this.compatFlag, "");
+	}
+
+	/**
 	 * Load user config from disk, or return an empty object.
 	 */
-	loadConfig = (): LauncherConfig => {
-		if (fs.existsSync(this.configFile)) {
-			try {
-				return JSON.parse(fs.readFileSync(this.configFile, "utf-8"));
-			} catch {
-				// Corrupt config: treat as absent, exactly as the Python twin does.
-			}
-		}
-		return {};
-	};
+	loadConfig = (): LauncherConfig => readJson(this.configFile);
 
 	/**
 	 * Get the default repo's stable channel string (like official/stable).
@@ -266,33 +267,37 @@ export class Multiversion {
 		`${this.pkgman.hooks.RepoConfig.getDefaultName().toLowerCase()}/stable`;
 
 	/**
-	 * Save user config to disk.
+	 * Save user config to disk, whatever it holds now (updateConfig changes it).
 	 */
 	saveConfig = (config: LauncherConfig): void => {
-		fs.mkdirSync(this.installDir, { recursive: true });
-		fs.writeFileSync(this.configFile, JSON.stringify(config, null, 2));
+		this.markCompatible();
+		withCacheLock(this.installDir, () => writeJson(this.configFile, config));
+	};
+
+	/**
+	 * Load the user config, change it with `edit` and save it, with no other
+	 * launch in between. Nothing is saved when `edit` returns false. It runs
+	 * under the lock: no download, no prompt, no other save.
+	 */
+	updateConfig = (edit: (config: LauncherConfig) => unknown): void => {
+		this.markCompatible();
+		withCacheLock(this.installDir, () => {
+			const config = this.loadConfig();
+			if (edit(config) !== false) writeJson(this.configFile, config);
+		});
 	};
 
 	/**
 	 * Load cached repo data from disk.
 	 */
-	loadRepoCache = (): RepoCache => {
-		if (fs.existsSync(this.repoCacheFile)) {
-			try {
-				return JSON.parse(fs.readFileSync(this.repoCacheFile, "utf-8"));
-			} catch {
-				// Corrupt cache: treat as absent.
-			}
-		}
-		return {};
-	};
+	loadRepoCache = (): RepoCache => readJson(this.repoCacheFile);
 
 	/**
 	 * Save repo cache to disk.
 	 */
 	saveRepoCache = (cache: RepoCache): void => {
-		fs.mkdirSync(this.installDir, { recursive: true });
-		fs.writeFileSync(this.repoCacheFile, JSON.stringify(cache, null, 2));
+		this.markCompatible();
+		withCacheLock(this.installDir, () => writeJson(this.repoCacheFile, cache));
 	};
 
 	/**
@@ -382,7 +387,20 @@ export class Multiversion {
 	 * Get the path to the active version, or null if no version is active.
 	 */
 	getActivePath = (): string | null => {
-		const config = this.loadConfig();
+		let [found, changed] = this.chooseActive(this.loadConfig());
+		if (changed) {
+			// Decided again on the config that is saved: the user may have chosen
+			// another build since.
+			this.updateConfig((config) => {
+				[found, changed] = this.chooseActive(config);
+				return changed;
+			});
+		}
+		return found;
+	};
+
+	/** The build a launch runs, and whether config.active_version was changed to it. */
+	private chooseActive(config: LauncherConfig): [string | null, boolean] {
 		const active = config.active_version;
 
 		// A released library launches the build it was released with, whatever
@@ -398,14 +416,11 @@ export class Multiversion {
 						inst.version.build,
 					)
 				) {
-					if (active !== inst.relativePath) {
-						config.active_version = inst.relativePath;
-						this.saveConfig(config);
-					}
-					return inst.path;
+					config.active_version = inst.relativePath;
+					return [inst.path, active !== inst.relativePath];
 				}
 			}
-			return null;
+			return [null, false];
 		}
 
 		if (active) {
@@ -414,7 +429,7 @@ export class Multiversion {
 				fs.existsSync(activePath) &&
 				fs.existsSync(path.join(activePath, "version.json"))
 			) {
-				return activePath;
+				return [activePath, false];
 			}
 		}
 
@@ -423,21 +438,20 @@ export class Multiversion {
 			const installed = this.listInstalled();
 			if (installed.length) {
 				config.active_version = installed[0].relativePath;
-				this.saveConfig(config);
-				return installed[0].path;
+				return [installed[0].path, true];
 			}
 		}
 
-		return null;
-	};
+		return [null, false];
+	}
 
 	/**
 	 * Set the active version by its relative path.
 	 */
 	setActive = (relativePath: string): void => {
-		const config = this.loadConfig();
-		config.active_version = relativePath;
-		this.saveConfig(config);
+		this.updateConfig((config) => {
+			config.active_version = relativePath;
+		});
 	};
 
 	/**
@@ -525,6 +539,7 @@ export class Multiversion {
 		const tempFilePath = path.join(tempDir, `${name}.zip`);
 
 		try {
+			this.markCompatible();
 			fs.mkdirSync(installPath, { recursive: true });
 
 			const tempFileStream = fs.createWriteStream(tempFilePath);
@@ -575,9 +590,6 @@ export class Multiversion {
 
 			this.setActive(`browsers/${repoName}/${versionFolder}`);
 
-			// Mark the install dir as compatible with this version
-			fs.writeFileSync(this.compatFlag, "");
-
 			rprint(`\n${title} v${fetcher.verstr} installed.`, "green");
 			rprint(`Path: ${installPath}`, "green");
 			return true;
@@ -617,15 +629,19 @@ export class Multiversion {
 			fs.rmdirSync(browsersDir);
 		}
 
-		const config = this.loadConfig();
-		const relPath = path.relative(this.installDir, versionPath);
-		if (!relPath.startsWith("..") && config.active_version === relPath) {
+		const relPath = path
+			.relative(this.installDir, versionPath)
+			.split(path.sep)
+			.join("/");
+		if (relPath.startsWith("..")) return true;
+		this.updateConfig((config) => {
+			if (config.active_version !== relPath) return false;
 			const remaining = this.listInstalled();
 			config.active_version = remaining.length
 				? remaining[0].relativePath
 				: null;
-			this.saveConfig(config);
-		}
+			return true;
+		});
 
 		return true;
 	};
