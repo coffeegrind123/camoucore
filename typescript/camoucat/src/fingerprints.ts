@@ -2161,6 +2161,12 @@ export function generateContextFingerprint({
 		const osName = targetOsFromPlatform(
 			pyStr(get(config, "navigator.platform", "")),
 		);
+		coherence.claimDisplayScale(
+			config,
+			fp,
+			OS_TO_KEY[osName],
+			screen_bound && [screen_bound.minWidth ?? 0, screen_bound.minHeight ?? 0],
+		);
 
 		if (!("fonts" in config)) {
 			try {

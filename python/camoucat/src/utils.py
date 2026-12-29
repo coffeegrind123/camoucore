@@ -613,7 +613,11 @@ def apply_launch_rules(
     `envPaths` to a file relative to the build's directory, which must exist,
     `envPathsOptional` likewise but only when the file exists, and
     `envFromConfig` to the value of a config key when the identity has one.
-    `config` sets config keys. `ldPreload` appends each build-relative
+    `config` sets config keys. `fontAliases` adds, for each family the font
+    list has, the names a page can also ask that OS for ({"Arial": ["Arial
+    Black"]}): the list blocks a name it lacks. It is a list of {`add`, `with`},
+    where `with`, if given, names families of which the list must have one.
+    `ldPreload` appends each build-relative
     library that exists to LD_PRELOAD (appended, never replacing one the
     caller has), and `envCacheDirs` points each variable at a per-user cache
     directory of that name, created on demand. A pref or config key the
@@ -628,7 +632,7 @@ def apply_launch_rules(
     if not os.path.exists(launch_file):
         return
     with open(launch_file, "rb") as f:
-        rules = json.loads(f.read())['rules']
+        rules = json.loads(f.read()).get('rules', [])
 
     host_os = _host_os_key()
 
@@ -674,6 +678,13 @@ def apply_launch_rules(
                 env[key] = resolved
         for key, value in rule.get('config', {}).items():
             config.setdefault(key, value)
+        for aliases in rule.get('fontAliases', []):
+            families = config.get('fonts') or []
+            if 'with' in aliases and not set(aliases['with']) & set(families):
+                continue
+            added = [name for family, names in aliases['add'].items() if family in families for name in names]
+            if added:
+                config['fonts'] = list(dict.fromkeys([*families, *added]))
         # `env` is the caller's environment (a copy of os.environ by default)
         # and is spread last into the launch environment, so appending here is
         # what keeps an LD_PRELOAD someone already has.
@@ -1199,6 +1210,20 @@ def warn_kept_incoherent(violations: List[coherence.Violation]) -> None:
                 WARNINGS_DATA['caller_value_incoherent'].format(keys=', '.join(violation.kept), detail=violation.detail),
                 LeakWarning,
             )
+
+
+def warn_other_firefox(user_agent: str, major: str) -> None:
+    """Warn that a caller's user agent names another Firefox than the one that
+    runs, whose features any page can test for (daijro/camoucat#1170)."""
+    claimed = re.search(r'Firefox/(\d+)', user_agent)
+    if claimed and claimed[1] != major:
+        _warn_from_caller(
+            WARNINGS_DATA['caller_value_incoherent'].format(
+                keys='navigator.userAgent',
+                detail=f'the user agent claims Firefox {claimed[1]}, and the browser behaves as Firefox {major}',
+            ),
+            LeakWarning,
+        )
 
 
 def warn_manual_config(config: Dict[str, Any]) -> None:
@@ -1951,6 +1976,38 @@ def place_at_exit(
     )
 
 
+def launch_scale(from_options: Dict[str, Any]) -> Optional[float]:
+    """The display scale a headless launch renders at, 0 where only the host
+    knows it. None for a launch with a window: a context at another scale
+    resizes that window past the monitor it is on, which nothing bounds here."""
+    if from_options.get('headless') is not True:
+        return None
+    try:
+        return max(float((from_options.get('firefox_user_prefs') or {}).get('layout.css.devPixelsPerPx') or 0), 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def claim_context_scale(browser: Any, fingerprint: Dict[str, Any]) -> None:
+    """Render a NewContext() identity at the display scale it was drawn with.
+
+    A MacBook's 1512x982 is only recorded at 2, and a context without a scale
+    of its own renders at the launch's. Playwright takes one only with a
+    viewport, so the context gets the size its pages have in the browser's
+    window, which every context shares.
+    """
+    scale = vars(browser).get('_camoucat_launch_scale')
+    config, options = fingerprint['config'], fingerprint['context_options']
+    drawn = config.get('window.devicePixelRatio')
+    window = (_geometry_of(getattr(browser, '_impl_obj', browser)) or {}).get('window')
+    if scale is None or not drawn or drawn == scale or not window or 'device_scale_factor' in options:
+        return
+    chrome = RECORDED_WINDOW_CHROME[OS_KEYS[platform_to_os(config.get('navigator.platform') or '')]]
+    options.pop('no_viewport', None)
+    options['viewport'] = {'width': window['width'] - chrome[0], 'height': window['height'] - chrome[1]}
+    options['device_scale_factor'] = drawn
+
+
 def new_context_options(
     fingerprint: Dict[str, Any],
     context_kwargs: Dict[str, Any],
@@ -2515,6 +2572,11 @@ def launch_options(
     # options itself (Playwright's launch()) gets the same GPU.
     if headless is True and _host_os_key() == 'lin':
         _draw_headless_on_gpu(env, browser_binary)
+    # Juggler focuses the window before each action, and on macOS Gecko takes the
+    # focus from the user's app for it, at every page and click (daijro/camoucat#739).
+    # The page stays focused without it (tribal rule driven-pages-stay-focused).
+    if not headless and _host_os_key() == 'mac':
+        firefox_user_prefs.setdefault('mozilla.widget.raise-on-setfocus', False)
 
     # Handle virtual display
     if virtual_display:
@@ -2550,9 +2612,17 @@ def launch_options(
             cpu, os, reported_core_count(config, _user_set_navigator, bool(pin_cpu_cores)),
             core_count_note(_user_set_navigator, bool(pin_cpu_cores), 'an Intel Mac', 'pass another os'),
         )
+    elif not os and not webgl_config and config.get('navigator.userAgent'):
+        # The rest of the identity is drawn for the OS the caller's user agent names.
+        os = OS_NAMES[determine_ua_os(config['navigator.userAgent'])]
     _caller_keys = frozenset(config)
     _user_set_arch = is_domain_set(config, 'navigator.platform', 'navigator.oscpu')
     _user_set_screen_window = is_domain_set(config, 'screen.', 'window.')
+    # `window` sizes the drawn window, so its sizes are the caller's as well.
+    _caller_window_sizes = {
+        key for key in (f'window.{box}{axis}' for box in ('outer', 'inner') for axis in ('Width', 'Height'))
+        if window or key in config
+    }
     _user_window_position = {key for key in ('window.screenX', 'window.screenY') if key in config}
     _user_set_media_devices = is_domain_set(config, 'mediaDevices:')
     _user_set_fonts = bool(fonts) or is_domain_set(config, 'fonts')
@@ -2719,12 +2789,7 @@ def launch_options(
                     target_os, {'width': launch_viewport[0], 'height': launch_viewport[1]},
                     window and {'width': window[0], 'height': window[1]},
                 )
-                holding = [
-                    step for step in coherence.PLAUSIBLE_DPR[target_os]
-                    if all(round(config[f'screen.{axis}'] * drawn_dpr / coherence.layout_ratio(step)) >= least
-                           for axis, least in zip(('width', 'height'), floor))
-                ]
-                scale = min(holding, key=lambda step: abs(step - drawn_dpr), default=None)
+                scale = coherence.scale_that_holds(config, target_os, floor)
             coherence.repair_device_pixel_ratio(config, target_os, scale)
 
     # After the ratio moved, which rescales every CSS size: the viewport is in
@@ -2778,7 +2843,15 @@ def launch_options(
         # (fit_context_screen).
         # Stock's maximized window hangs its borders off the screen at -8,-8
         # (present_window_frame); that position is the screen's, not fpgen's.
+        # The page reads the available screen and touch points baseline
+        # protection reports for the claimed OS, whatever the config says, so a
+        # caller's screen claims them too (daijro/camoucat#1131). Drawn window
+        # sizes are fitted inside it; the caller's own are kept.
+        follow_baseline_protection(config, target_os)
         if not in_maximized_form(config, target_os):
+            sizes = {key: config[key] for key in _caller_window_sizes if key in config}
+            clamp_window_dimensions(config)
+            config.update(sizes)
             clamp_window_position(config, {'window.screenX', 'window.screenY'} - _user_window_position)
 
     # Deliberately NOT setting window.history.length. It used to be pinned to a
@@ -2907,6 +2980,10 @@ def launch_options(
     # Stock doubles a wheel's lines on Windows and Linux and never on macOS, and
     # a page reads the result in deltaY (docs/input-dispatch.md).
     firefox_user_prefs.setdefault('mousewheel.system_scroll_override.enabled', target_os != 'mac')
+
+    # Only macOS Firefox has -moz-osx-font-smoothing (and its -webkit- alias);
+    # the host build decides, and a page that lists a style's properties sees it.
+    firefox_user_prefs.setdefault('layout.css.osx-font-smoothing.enabled', target_os == 'mac')
 
     # A Windows identity on another host: answers that come from the host
     # build's platform code are set to what stock Windows Firefox gives. A
@@ -3388,6 +3465,8 @@ def launch_options(
     # that are each fine on their own. See coherence.py.
     _incoherent = coherence.apply(config, target_os, _caller_keys)
     warn_kept_incoherent(_incoherent)
+    if 'navigator.userAgent' in _caller_keys:
+        warn_other_firefox(config['navigator.userAgent'], ff_version_str)
     if _incoherent and debug:
         for _violation in _incoherent:
             print(f'Incoherent identity ({_violation.rule}): {_violation.detail}')

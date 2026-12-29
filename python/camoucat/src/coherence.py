@@ -355,6 +355,31 @@ def repair_device_pixel_ratio(config: Dict[str, Any], target_os: str,
             config[key] = int(round(value * scale))
 
 
+def scale_that_holds(config: Dict[str, Any], target_os: str, least: Tuple[int, int]) -> Optional[float]:
+    """The display mode nearest the config's zoomed ratio at which its screen,
+    the same display, is still `least` or larger in CSS pixels; None without one."""
+    drawn = config['window.devicePixelRatio']
+    holding = [
+        step for step in PLAUSIBLE_DPR[target_os]
+        if all(round(config[f'screen.{axis}'] * drawn / layout_ratio(step)) >= size
+               for axis, size in zip(('width', 'height'), least))
+    ]
+    return min(holding, key=lambda step: abs(step - drawn), default=None)
+
+
+def claim_display_scale(config: Dict[str, Any], fingerprint: Dict[str, Any], target_os: str,
+                        least: Optional[Tuple[int, int]] = None) -> None:
+    """Claim the scale of the display the fingerprint was recorded on, with a
+    browser zoom folded into it undone. `least` is the smallest screen, in CSS
+    pixels, the identity's pages fit on."""
+    drawn = (fingerprint.get('window') or {}).get('devicePixelRatio')
+    if is_display_ratio(drawn, target_os):
+        config['window.devicePixelRatio'] = drawn
+    elif is_zoomed_ratio(drawn, target_os):
+        config['window.devicePixelRatio'] = drawn
+        repair_device_pixel_ratio(config, target_os, scale_that_holds(config, target_os, least) if least else None)
+
+
 def _check_window_chrome(config: Dict[str, Any], target_os: str) -> Optional[str]:
     inner = config.get('window.innerHeight')
     outer = config.get('window.outerHeight')

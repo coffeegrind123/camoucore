@@ -1795,6 +1795,10 @@ def generate_context_fingerprint(
         _salt = identity_salt()
 
         os_name = platform_to_os(config.get('navigator.platform', ''))
+        coherence.claim_display_scale(
+            config, fp, OS_KEYS[os_name],
+            screen_bound and (screen_bound.min_width or 0, screen_bound.min_height or 0),
+        )
 
         # fpgen.yml maps neither fonts nor voices
         if 'fonts' not in config:

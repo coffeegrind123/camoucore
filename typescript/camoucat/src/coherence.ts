@@ -393,6 +393,56 @@ export function repairDevicePixelRatio(
 	}
 }
 
+/**
+ * The display mode nearest the config's zoomed ratio at which its screen, the
+ * same display, is still `least` or larger in CSS pixels; undefined without one.
+ */
+export function scaleThatHolds(
+	config: Config,
+	targetOs: string,
+	least: readonly [number, number],
+): number | undefined {
+	const drawn = config["window.devicePixelRatio"];
+	let best: number | undefined;
+	for (const step of PLAUSIBLE_DPR[targetOs]) {
+		const holds = (["width", "height"] as const).every(
+			(axis, at) =>
+				roundHalfEven((config[`screen.${axis}`] * drawn) / layoutRatio(step)) >=
+				least[at],
+		);
+		if (
+			holds &&
+			(best === undefined || Math.abs(step - drawn) < Math.abs(best - drawn))
+		)
+			best = step;
+	}
+	return best;
+}
+
+/**
+ * Claim the scale of the display the fingerprint was recorded on, with a
+ * browser zoom folded into it undone. `least` is the smallest screen, in CSS
+ * pixels, the identity's pages fit on.
+ */
+export function claimDisplayScale(
+	config: Config,
+	fingerprint: Record<string, any>,
+	targetOs: string,
+	least?: readonly [number, number] | null,
+): void {
+	const drawn = fingerprint.window?.devicePixelRatio;
+	if (isDisplayRatio(drawn, targetOs)) {
+		config["window.devicePixelRatio"] = drawn;
+	} else if (isZoomedRatio(drawn, targetOs)) {
+		config["window.devicePixelRatio"] = drawn;
+		repairDevicePixelRatio(
+			config,
+			targetOs,
+			least ? scaleThatHolds(config, targetOs, least) : undefined,
+		);
+	}
+}
+
 function checkWindowChrome(config: Config, _targetOs: string): string | null {
 	const inner = config["window.innerHeight"];
 	const outer = config["window.outerHeight"];

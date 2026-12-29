@@ -391,3 +391,45 @@ def test_a_drawn_mac_context_keeps_a_screen_macs_report():
     ]
     assert all(width != MODERN_SCREEN_FLOOR[0] for width, _ in sizes), sizes
     assert any(size in MAC_SMALL for size in sizes), sizes
+
+
+CALLER_SCREEN = {
+    "screen.width": 1920,
+    "screen.height": 1080,
+    "screen.availWidth": 1900,
+    "screen.availHeight": 1000,
+}
+
+
+@pytest.mark.parametrize("target,taskbar", [("windows", 48), ("macos", 76), ("linux", 0)])
+def test_a_caller_set_screen_claims_the_avail_the_browser_reports(target, taskbar):
+    # The page reads baseline protection's rect whatever the config says, so
+    # the config claims it too. A window the caller set stays as passed.
+    window = {
+        "window.outerWidth": 1900,
+        "window.outerHeight": 1070,
+        "window.innerWidth": 1900,
+        "window.innerHeight": 980,
+    }
+    with host(None):
+        config = launch(headless=True, os=target, config={**CALLER_SCREEN, **window})
+    assert (config["screen.availWidth"], config["screen.availHeight"]) == (1920, 1080 - taskbar)
+    assert {key: config[key] for key in window} == window
+
+
+def test_the_window_option_is_kept_on_a_caller_s_screen():
+    # It reaches the config through the drawn fingerprint, not as a caller's key.
+    screen = {"screen.width": 1920, "screen.height": 1080}
+    with host(None):
+        config = launch(headless=True, os="windows", window=(1900, 1070), config=dict(screen))
+    assert config["screen.availHeight"] == 1080 - 48
+    assert (config["window.outerWidth"], config["window.outerHeight"]) == (1900, 1070)
+
+
+def test_a_drawn_window_fits_the_caller_s_screen():
+    screen = {"screen.width": 1280, "screen.height": 720}
+    with host(None):
+        config = launch(headless=True, os="windows", config=dict(screen))
+    assert config["screen.availHeight"] == 720 - 48
+    assert config["window.outerWidth"] <= 1280
+    assert config["window.outerHeight"] <= 720 - 48
