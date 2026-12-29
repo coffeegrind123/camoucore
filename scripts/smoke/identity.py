@@ -41,6 +41,10 @@ NOT_AS_DRAWN = {
     'screen.availHeight': 'Firefox derives it from the screen and the OS',
     'screen.availLeft': 'Firefox derives it from the screen and the OS',
     'screen.availTop': 'Firefox derives it from the screen and the OS',
+    'window.pageXOffset': 'how far the recorded visitor had scrolled',
+    'window.pageYOffset': 'how far the recorded visitor had scrolled',
+    'window.scrollX': 'how far the recorded visitor had scrolled',
+    'window.scrollY': 'how far the recorded visitor had scrolled',
     'window.innerWidth': 'follows the real window (#666)',
     'window.innerHeight': 'follows the real window (#666)',
 }
