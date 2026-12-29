@@ -66,9 +66,9 @@ EXECUTABLES: dict = {"camoucat": "{name}-bin"}
 # build as, already staged with everything its own test jobs launch it with;
 # the archive inside, a release zip or a .tar.zst of the build's directory)
 BUILDS = {'camoucat': ('camoucat-dist', 'camoucat-dist.tar.zst')}
-# v159.0.1-beta.35, or a camoucat-pro-free release v159.0.1-beta.35-cg.19,
+# v159.0.1-beta.35, v159.0.1-1 for a stable build, or a camoucat-pro-free release v159.0.1-beta.35-cg.19,
 # whose -cg.N numbers the release and is not part of its assets' build.
-TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)(?:-cg\.\d+)?$')
+TAG_RE = re.compile(r'^v(?P<version>[^-]+)-(?P<build>(?:[a-z]+\.)?\d+)(?:-cg\.\d+)?$')
 # launcher: (its copy, under the package; the file in the browser repository)
 SCHEMA: dict = {}
 
@@ -111,7 +111,7 @@ def newest_release(launcher: str) -> dict:
         match = TAG_RE.match(release['tag_name'])
         if release.get('draft') or not match:
             continue
-        version, build = match['version'], f"{match['prefix']}.{match['n']}"
+        version, build = match['version'], match['build']
         urls = {a['name']: a['browser_download_url'] for a in release.get('assets', [])}
         for name in (launcher, *ALIASES.get(launcher, ())):
             asset = f'{name}-{version}-{build}-lin.x86_64.zip'
@@ -149,7 +149,7 @@ def stamp(launcher: str, repo: str, tag: str) -> Path:
     if not match:
         sys.exit(f'{tag!r} is not a browser release tag like v159.0.1-beta.35')
     pin = {'tag': tag, 'repo': repo, 'repo_name': source_name(launcher), 'version': match['version'],
-           'build': f"{match['prefix']}.{match['n']}"}
+           'build': match['build']}
     path = package_dir(launcher) / 'browser-pin.json'
     path.write_text(json.dumps(pin, indent=2) + '\n')
     return path

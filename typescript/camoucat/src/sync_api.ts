@@ -29,7 +29,7 @@ import { attachDriverDefaults } from "./driver_defaults.js";
 import { ValueError } from "./exceptions.js";
 import { generateContextFingerprint } from "./fingerprints.js";
 import { normalize } from "./humanize.js";
-import { validatedProxy } from "./ip.js";
+import { launchProxyAuth, proxyAuthInitScript, validatedProxy } from "./ip.js";
 import {
 	applyNoViewport,
 	attachDesktopOnlyWarning,
@@ -40,6 +40,7 @@ import {
 	attachStockMediaDefaults,
 	attachViewportFit,
 	attachVirtualDisplay,
+	claimContextScale,
 	contextIdentity,
 	contextScreenBound,
 	driverPid,
@@ -54,6 +55,7 @@ import {
 	launchHostWebgl,
 	launchOptions,
 	launchOs,
+	launchScale,
 	pinnedCoreCount,
 	STOCK_MEDIA_DEFAULTS,
 	spoofsWindowDimensions,
@@ -253,6 +255,8 @@ async function launchWith(
 			userDataDir ?? "",
 			options,
 		);
+		const auth = launchProxyAuth(fromOptions);
+		if (auth) await context.addInitScript(proxyAuthInitScript(auth));
 		attachDriverDefaults(context);
 		attachPersistentGeometry(context, fromOptions);
 		return attachVirtualDisplay(context, virtualDisplay);
@@ -273,6 +277,7 @@ async function launchWith(
 	(browser as any)._camoucatHostIdentity = identity;
 	(browser as any)._camoucatPassthrough = passthrough;
 	(browser as any)._camoucatLaunchCores = launchCores(fromOptions);
+	(browser as any)._camoucatLaunchScale = launchScale(fromOptions);
 	(browser as any)._camoucatCpuArch = launchCpuArch(fromOptions);
 	(browser as any)._camoucatHostWebgl = launchHostWebgl(fromOptions);
 	return attachVirtualDisplay(browser, virtualDisplay);
@@ -396,6 +401,8 @@ export async function NewContext(
 			? await (browser as any)._camoucatHostWebgl?.()
 			: null,
 	});
+
+	claimContextScale(browser, fp);
 
 	// Merge the generated context options with user overrides (user wins). They
 	// are already Playwright's JS names (userAgent, deviceScaleFactor,

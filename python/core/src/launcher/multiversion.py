@@ -21,6 +21,8 @@ import rich_click as click
 
 from camoucore.compact_json import dumps
 from ..download import flatten_single_root, rprint, unzip, verify_sha256
+from ..product import INSTALL_FLAG
+from .browser_pin import matches
 from .cache_files import cache_lock, read_json, write_json
 
 if TYPE_CHECKING:
@@ -176,7 +178,7 @@ class Multiversion:
     @property
     def compat_flag(self) -> Path:
         """Marks an install directory written in the versioned layout."""
-        return self.install_dir / ".0.5_FLAG"
+        return self.install_dir / INSTALL_FLAG
 
     def remove_incompatible_data(self) -> None:
         """Delete a cache directory written before the versioned layout (no compat flag)."""
@@ -265,7 +267,8 @@ class Multiversion:
         """
         installed: List[InstalledVersion] = []
         config = self.load_config()
-        active = config.get('active_version')
+        pin = self.pkgman.pins.effective_pin(config)
+        active = None if pin else config.get('active_version')
 
         browsers_dir = self.browsers_dir
         if not browsers_dir.exists():
@@ -306,13 +309,25 @@ class Multiversion:
                     continue
 
         installed.sort(key=lambda x: (x.repo_name, x.version), reverse=True)
+        if pin:
+            for inst in installed:
+                if matches(pin, inst.repo_name, inst.version.version or '', inst.version.build):
+                    inst.is_active = True
+                    break
         return installed
 
     def get_active_path(self) -> Optional[Path]:
         """
         Get path to active version, or None if no version is active
         """
-        path, changed = self._choose_active(self.load_config())
+        config = self.load_config()
+
+        # A released library launches the build it was released with, whatever
+        # active_version names, unless the user explicitly chose otherwise.
+        if self.pkgman.pins.effective_pin(config):
+            return next((inst.path for inst in self.list_installed() if inst.is_active), None)
+
+        path, changed = self._choose_active(config)
         if changed:
             # Decided again on the config that is saved: the user may have
             # chosen another build since.
@@ -326,22 +341,10 @@ class Multiversion:
 
     def _choose_active(self, config: Dict) -> Tuple[Optional[Path], bool]:
         """
-        The build a launch runs, and whether config['active_version'] was changed to it
+        The build a launch runs when nothing pins one, and whether
+        config['active_version'] was changed to it
         """
-        from .browser_pin import matches
-
         active = config.get('active_version')
-
-        # A released library launches the build it was released with, whatever
-        # happens to be marked active, unless the user explicitly chose otherwise.
-        pin = self.pkgman.pins.effective_pin(config)
-        if pin:
-            for inst in self.list_installed():
-                if matches(pin, inst.repo_name, inst.version.version or '', inst.version.build):
-                    config['active_version'] = inst.relative_path
-                    return inst.path, active != inst.relative_path
-            return None, False
-
         if active:
             path = self.install_dir / active
             if path.exists() and (path / 'version.json').exists():
@@ -358,9 +361,19 @@ class Multiversion:
 
     def set_active(self, relative_path: str) -> None:
         """
-        Set the active version by its relative path
+        Launch this install, by its relative path, when nothing pins another.
+
+        Under a pin nothing reads active_version here, so it is left alone: an
+        older launcher sharing this folder may launch the build it names.
         """
-        self.update_config(lambda config: config.update(active_version=relative_path))
+
+        def edit(config: Dict) -> bool:
+            if self.pkgman.pins.effective_pin(config):
+                return False
+            config['active_version'] = relative_path
+            return True
+
+        self.update_config(edit)
 
     def find_installed_version(self, specifier: str) -> Optional[Path]:
         """

@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { finished } from "node:stream/promises";
 import { flattenSingleRoot, rprint, unzip, verifySha256 } from "../download.js";
-import type { Product } from "../product.js";
+import { INSTALL_FLAG, type Product } from "../product.js";
 import { comparePyStr } from "../pycompat.js";
 import { pinMatches } from "./browser-pin.js";
 import { readJson, withCacheLock, writeJson } from "./cache-files.js";
@@ -230,7 +230,7 @@ export class Multiversion {
 
 	/** Marks an install directory written in the versioned layout. */
 	get compatFlag(): string {
-		return path.join(this.installDir, ".0.5_FLAG");
+		return path.join(this.installDir, INSTALL_FLAG);
 	}
 
 	/** Delete a cache directory written before the versioned layout (no compat flag). */
@@ -332,7 +332,9 @@ export class Multiversion {
 	 */
 	listInstalled = (): InstalledVersion[] => {
 		const installed: InstalledVersion[] = [];
-		const active = this.loadConfig().active_version;
+		const config = this.loadConfig();
+		const pin = this.pkgman.pins.effectivePin(config);
+		const active = pin ? null : config.active_version;
 		const browsersDir = this.browsersDir;
 
 		if (!fs.existsSync(browsersDir)) return installed;
@@ -380,6 +382,12 @@ export class Multiversion {
 			if (byRepo !== 0) return byRepo;
 			return b.version.compare(a.version);
 		});
+		const paired =
+			pin &&
+			installed.find((v) =>
+				pinMatches(pin, v.repoName, v.version.version ?? "", v.version.build),
+			);
+		if (paired) paired.isActive = true;
 		return installed;
 	};
 
@@ -387,7 +395,15 @@ export class Multiversion {
 	 * Get the path to the active version, or null if no version is active.
 	 */
 	getActivePath = (): string | null => {
-		let [found, changed] = this.chooseActive(this.loadConfig());
+		const config = this.loadConfig();
+
+		// A released library launches the build it was released with, whatever
+		// active_version names, unless the user explicitly chose otherwise.
+		if (this.pkgman.pins.effectivePin(config)) {
+			return this.listInstalled().find((v) => v.isActive)?.path ?? null;
+		}
+
+		let [found, changed] = this.chooseActive(config);
 		if (changed) {
 			// Decided again on the config that is saved: the user may have chosen
 			// another build since.
@@ -399,30 +415,12 @@ export class Multiversion {
 		return found;
 	};
 
-	/** The build a launch runs, and whether config.active_version was changed to it. */
+	/**
+	 * The build a launch runs when nothing pins one, and whether
+	 * config.active_version was changed to it.
+	 */
 	private chooseActive(config: LauncherConfig): [string | null, boolean] {
 		const active = config.active_version;
-
-		// A released library launches the build it was released with, whatever
-		// happens to be marked active, unless the user explicitly chose otherwise.
-		const pin = this.pkgman.pins.effectivePin(config);
-		if (pin) {
-			for (const inst of this.listInstalled()) {
-				if (
-					pinMatches(
-						pin,
-						inst.repoName,
-						inst.version.version ?? "",
-						inst.version.build,
-					)
-				) {
-					config.active_version = inst.relativePath;
-					return [inst.path, active !== inst.relativePath];
-				}
-			}
-			return [null, false];
-		}
-
 		if (active) {
 			const activePath = path.join(this.installDir, active);
 			if (
@@ -446,11 +444,16 @@ export class Multiversion {
 	}
 
 	/**
-	 * Set the active version by its relative path.
+	 * Launch this install, by its relative path, when nothing pins another.
+	 *
+	 * Under a pin nothing reads active_version here, so it is left alone: an
+	 * older launcher sharing this folder may launch the build it names.
 	 */
 	setActive = (relativePath: string): void => {
 		this.updateConfig((config) => {
+			if (this.pkgman.pins.effectivePin(config)) return false;
 			config.active_version = relativePath;
+			return true;
 		});
 	};
 

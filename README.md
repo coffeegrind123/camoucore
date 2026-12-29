@@ -74,7 +74,8 @@ with its commits; anything not listed is upstream's.
   rendering as the claimed OS on a Linux host (font prefs, colour scheme,
   legacy aliases, codec answers), launch rules, viewport fit, the resumable
   browser download and `proxy_optimistic_data`. This fork keeps the rendering,
-  viewport fit, launch rules and `proxy_optimistic_data`,
+  viewport fit and `proxy_optimistic_data` (upstream's 0.10.0 brought the
+  launch rules back),
   and the two cut keys camoucat-pro-free's `properties.json` declares,
   `fonts:metrics` and `media:hwCodecs`. (The resumable download was dropped
   at the 2026-12-12 sync: nothing ever set the partial file it resumed from.)
@@ -133,6 +134,14 @@ with its commits; anything not listed is upstream's.
   limits written over the driver's (written nothing, it would report limits
   no stock llvmpipe has), and `gpu_passthrough` hands WebGPU the host's
   adapter.
+
+- **An identity on another OS needs no flag.** Upstream's 0.10.0 makes a
+  standard launch claim the host's OS, and raises `UnsupportedOSSpoof` for any
+  other, whether `os`, `cpu`, a fingerprint, a preset, a user agent or a context
+  asks for it, unless `i_know_what_im_doing=True` or a Camoucat Pro build
+  ([7526766](https://github.com/CamouBrowser/camoucore/commit/75267665e2ca336adbb23bc10810616e3b2739e1)). Here `os` left out still draws from fpgen's
+  real-world mix and every OS launches, because this fork's browser renders as
+  the claimed OS.
 
 ### Ported from camoucat-pro-free's launcher
 
@@ -391,6 +400,12 @@ with its commits; anything not listed is upstream's.
   found the same in
   [71d1a99](https://github.com/lang315/camoufox/commit/71d1a99c40cc6b855b089d350804c0a9ba011239).
   ([263cb6e](https://github.com/coffeegrind123/camoucore/commit/263cb6e2a39af45e021be38bc62fe76af061b150), [7acbef8](https://github.com/coffeegrind123/camoucore/commit/7acbef8d384fb6197e9455f54ebd56c924c67f97))
+- **A context's own display scale keeps the browser's window.** Upstream's
+  0.10.0 renders a `NewContext()` identity at its drawn `devicePixelRatio`, with
+  a viewport the size of its screen. Here the context keeps the page size of the
+  window all contexts share, and only a headless launch does it: nothing bounds
+  a headed window at another scale to its monitor.
+  (guard [test_context_scale.py](python/camoucat/tests/test_context_scale.py))
 - **The drawn display scale gives way when it cannot be shown.** Upstream claims
   the drawn `devicePixelRatio` always. Here a caller's
   `layout.css.devPixelsPerPx` outranks it, since the page renders at that; a

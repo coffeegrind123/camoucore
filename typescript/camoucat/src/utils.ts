@@ -927,6 +927,7 @@ interface LaunchRule {
 	envPathsOptional?: Record<string, string>;
 	envFromConfig?: Record<string, string>;
 	config?: Record<string, any>;
+	fontAliases?: { add: Record<string, string[]>; with?: string[] }[];
 	ldPreload?: string[];
 	envCacheDirs?: Record<string, string>;
 	exclusive?: boolean;
@@ -944,7 +945,11 @@ interface LaunchRule {
  * `envPaths` to a file relative to the build's directory, which must exist,
  * `envPathsOptional` likewise but only when the file exists, and
  * `envFromConfig` to the value of a config key when the identity has one.
- * `config` sets config keys. `ldPreload` appends each build-relative
+ * `config` sets config keys. `fontAliases` adds, for each family the font list
+ * has, the names a page can also ask that OS for ({"Arial": ["Arial Black"]}):
+ * the list blocks a name it lacks. It is a list of {`add`, `with`}, where
+ * `with`, if given, names families of which the list must have one.
+ * `ldPreload` appends each build-relative
  * library that exists to LD_PRELOAD (appended, never replacing one the
  * caller has), and `envCacheDirs` points each variable at a per-user cache
  * directory of that name, created on demand. A pref or config key the caller
@@ -967,9 +972,8 @@ export function applyLaunchRules(
 		? buildFile(executablePath, "launch.json")
 		: utilsDeps.getPath("launch.json");
 	if (!fs.existsSync(launchFile)) return;
-	const rules: LaunchRule[] = JSON.parse(
-		fs.readFileSync(launchFile, "utf-8"),
-	).rules;
+	const rules: LaunchRule[] =
+		JSON.parse(fs.readFileSync(launchFile, "utf-8")).rules ?? [];
 
 	const hostOs = utilsDeps.hostOsKey();
 	const applies = (rule: LaunchRule): boolean =>
@@ -1016,6 +1020,14 @@ export function applyLaunchRules(
 		}
 		for (const [key, value] of Object.entries(rule.config ?? {})) {
 			if (!(key in config)) config[key] = value;
+		}
+		for (const { add, with: needs } of rule.fontAliases ?? []) {
+			const families: string[] = config.fonts ?? [];
+			if (needs && !needs.some((family) => families.includes(family))) continue;
+			const added = Object.entries(add).flatMap(([family, names]) =>
+				families.includes(family) ? names : [],
+			);
+			if (added.length) config.fonts = [...new Set([...families, ...added])];
 		}
 		// `env` is the caller's environment (a copy of process.env by default)
 		// and is spread last into the launch environment, so appending here is
@@ -1740,6 +1752,24 @@ function warnKeptIncoherent(violations: coherence.Violation[]): void {
 }
 
 /**
+ * Warn that a caller's user agent names another Firefox than the one that runs,
+ * whose features any page can test for (daijro/camoucat#1170).
+ */
+function warnOtherFirefox(userAgent: string, major: string): void {
+	const claimed = /Firefox\/(\d+)/.exec(userAgent);
+	if (!claimed || claimed[1] === major) return;
+	warn(
+		loadWarnings()
+			.caller_value_incoherent.replaceAll("{keys}", "navigator.userAgent")
+			.replace(
+				"{detail}",
+				`the user agent claims Firefox ${claimed[1]}, and the browser behaves as Firefox ${major}`,
+			),
+		"LeakWarning",
+	);
+}
+
+/**
  * Warns the user if they are manually setting properties that Camoucat already
  * sets internally.
  */
@@ -2389,6 +2419,61 @@ export function contextScreenBound(
 			minHeight: Math.max(...held.map((f) => f[1])),
 		}),
 	];
+}
+
+/**
+ * The display scale a headless launch renders at, 0 where only the host knows
+ * it. Undefined for a launch with a window: a context at another scale resizes
+ * that window past the monitor it is on, which nothing bounds here.
+ */
+export function launchScale(
+	fromOptions: Record<string, any>,
+): number | undefined {
+	if (fromOptions.headless !== true) return undefined;
+	const pref = Number(
+		fromOptions.firefoxUserPrefs?.["layout.css.devPixelsPerPx"],
+	);
+	return pref > 0 ? pref : 0;
+}
+
+/**
+ * Render a NewContext() identity at the display scale it was drawn with.
+ *
+ * A MacBook's 1512x982 is only recorded at 2, and a context without a scale of
+ * its own renders at the launch's. Playwright takes one only with a viewport,
+ * so the context gets the size its pages have in the browser's window, which
+ * every context shares.
+ */
+export function claimContextScale(
+	browser: any,
+	fingerprint: {
+		config: Record<string, any>;
+		context_options: Record<string, any>;
+	},
+): void {
+	const scale: number | undefined = browser._camoucatLaunchScale;
+	const { config, context_options: options } = fingerprint;
+	const drawn = config["window.devicePixelRatio"];
+	const window = (browser[CAMOUFOX_GEOMETRY] as Geometry | undefined)?.window;
+	if (
+		scale === undefined ||
+		!drawn ||
+		drawn === scale ||
+		!window ||
+		"deviceScaleFactor" in options
+	)
+		return;
+	const [chromeW, chromeH] =
+		RECORDED_WINDOW_CHROME[
+			OS_CODE[
+				targetOsFromPlatform(String(config["navigator.platform"] ?? ""))
+			] as TargetOS
+		];
+	options.viewport = {
+		width: window.width - chromeW,
+		height: window.height - chromeH,
+	};
+	options.deviceScaleFactor = drawn;
 }
 
 /**
@@ -3348,6 +3433,12 @@ async function buildLaunchOptions({
 	if (headless === true && utilsDeps.hostOsKey() === "lin") {
 		drawHeadlessOnGpu(env, resolvedExecutable);
 	}
+	// Juggler focuses the window before each action, and on macOS Gecko takes the
+	// focus from the user's app for it, at every page and click (daijro/camoucat#739).
+	// The page stays focused without it (tribal rule driven-pages-stay-focused).
+	if (!headless && utilsDeps.hostOsKey() === "mac") {
+		setInto(firefox_user_prefs, "mozilla.widget.raise-on-setfocus", false);
+	}
 
 	// Handle virtual display
 	if (virtual_display) {
@@ -3413,6 +3504,13 @@ async function buildLaunchOptions({
 				"pass another os",
 			),
 		);
+	} else if (
+		!pyTruthy(targetOsOption) &&
+		!pyTruthy(webgl_config) &&
+		config["navigator.userAgent"]
+	) {
+		// The rest of the identity is drawn for the OS the caller's user agent names.
+		targetOsOption = OS_NAMES[determineUaOs(config["navigator.userAgent"])];
 	}
 	const callerKeys: ReadonlySet<string> = new Set(Object.keys(config));
 	const userSetArch = isDomainSet(
@@ -3421,6 +3519,13 @@ async function buildLaunchOptions({
 		"navigator.oscpu",
 	);
 	const userSetScreenWindow = isDomainSet(config, "screen.", "window.");
+	// `window` sizes the drawn window, so its sizes are the caller's as well.
+	const callerWindowSizes = [
+		"window.outerWidth",
+		"window.outerHeight",
+		"window.innerWidth",
+		"window.innerHeight",
+	].filter((key) => window || key in config);
 	const drawnWindowPosition = new Set(
 		["window.screenX", "window.screenY"].filter((key) => !(key in config)),
 	);
@@ -3642,21 +3747,7 @@ async function buildLaunchOptions({
 					{ width: launchViewport[0], height: launchViewport[1] },
 					window ? { width: window[0], height: window[1] } : null,
 				);
-				for (const step of coherence.PLAUSIBLE_DPR[targetOs]) {
-					const holds = (["width", "height"] as const).every(
-						(axis, at) =>
-							coherence.roundHalfEven(
-								(config[`screen.${axis}`] * drawnDpr) /
-									coherence.layoutRatio(step),
-							) >= floor[at],
-					);
-					if (
-						holds &&
-						(scale === undefined ||
-							Math.abs(step - drawnDpr) < Math.abs(scale - drawnDpr))
-					)
-						scale = step;
-				}
+				scale = coherence.scaleThatHolds(config, targetOs, floor);
 			}
 			coherence.repairDevicePixelRatio(config, targetOs, scale);
 		}
@@ -3721,7 +3812,19 @@ async function buildLaunchOptions({
 		// (fitContextScreen).
 		// Stock's maximized window hangs its borders off the screen at -8,-8
 		// (presentWindowFrame); that position is the screen's, not fpgen's.
+		// The page reads the available screen and touch points baseline
+		// protection reports for the claimed OS, whatever the config says, so a
+		// caller's screen claims them too (daijro/camoucat#1131). Drawn window
+		// sizes are fitted inside it; the caller's own are kept.
+		utilsDeps.followBaselineProtection(config, targetOs);
 		if (!inMaximizedForm(config, targetOs)) {
+			const sizes = Object.fromEntries(
+				callerWindowSizes
+					.filter((key) => key in config)
+					.map((key) => [key, config[key]]),
+			);
+			utilsDeps.clampWindowDimensions(config);
+			Object.assign(config, sizes);
 			utilsDeps.clampWindowPosition(config, drawnWindowPosition);
 		}
 	}
@@ -3872,6 +3975,14 @@ async function buildLaunchOptions({
 		firefox_user_prefs,
 		"mousewheel.system_scroll_override.enabled",
 		targetOs !== "mac",
+	);
+
+	// Only macOS Firefox has -moz-osx-font-smoothing (and its -webkit- alias);
+	// the host build decides, and a page that lists a style's properties sees it.
+	setInto(
+		firefox_user_prefs,
+		"layout.css.osx-font-smoothing.enabled",
+		targetOs === "mac",
 	);
 
 	// A Windows identity on another host: answers that come from the host
@@ -4419,6 +4530,8 @@ async function buildLaunchOptions({
 	// assembled from parts that are each fine on their own. See coherence.ts.
 	const incoherent = coherence.apply(config, targetOs, callerKeys);
 	warnKeptIncoherent(incoherent);
+	if (callerKeys.has("navigator.userAgent"))
+		warnOtherFirefox(config["navigator.userAgent"], ffVersionStr);
 	if (incoherent.length && debug) {
 		for (const violation of incoherent) {
 			console.log(

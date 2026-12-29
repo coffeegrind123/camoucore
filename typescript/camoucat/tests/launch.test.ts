@@ -395,6 +395,7 @@ describe("test_launch_environment: prefs", () => {
 			opts: Record<string, any>,
 		) {
 			let sent: Record<string, any> = {};
+			deps.hostOsKey = () => "win"; // the user agent's own
 			deps.getGeolocation = async (ip: string) => {
 				if (!(ip in PLACES)) {
 					throw new UnknownIPLocation(ip);
@@ -1832,6 +1833,57 @@ describe.skipIf(!MODEL.ok)(
 			expect(config["screen.width"]).toBe(Math.round(1760 * drawn));
 		});
 
+		it.each([
+			["windows", 48],
+			["macos", 76],
+			["linux", 0],
+		])("a caller-set screen claims the avail the browser reports (%s)", async (target, taskbar) => {
+			const window = {
+				"window.outerWidth": 1900,
+				"window.outerHeight": 1070,
+				"window.innerWidth": 1900,
+				"window.innerHeight": 980,
+			};
+			const config = await launchConfig({
+				headless: true,
+				os: target,
+				config: {
+					"screen.width": 1920,
+					"screen.height": 1080,
+					"screen.availWidth": 1900,
+					"screen.availHeight": 1000,
+					...window,
+				},
+			});
+			expect(config["screen.availWidth"]).toBe(1920);
+			expect(config["screen.availHeight"]).toBe(1080 - taskbar);
+			expect(config).toMatchObject(window);
+		});
+
+		it("the window option is kept on a caller's screen", async () => {
+			// It reaches the config through the drawn fingerprint, not as a caller's key.
+			const config = await launchConfig({
+				headless: true,
+				os: "windows",
+				window: [1900, 1070],
+				config: { "screen.width": 1920, "screen.height": 1080 },
+			});
+			expect(config["screen.availHeight"]).toBe(1080 - 48);
+			expect(config["window.outerWidth"]).toBe(1900);
+			expect(config["window.outerHeight"]).toBe(1070);
+		});
+
+		it("a drawn window fits the caller's screen", async () => {
+			const config = await launchConfig({
+				headless: true,
+				os: "windows",
+				config: { "screen.width": 1280, "screen.height": 720 },
+			});
+			expect(config["screen.availHeight"]).toBe(720 - 48);
+			expect(config["window.outerWidth"]).toBeLessThanOrEqual(1280);
+			expect(config["window.outerHeight"]).toBeLessThanOrEqual(720 - 48);
+		});
+
 		it("a real display scale is the identity's", async () => {
 			// 1.25 is a scale Windows offers: the page reports it and renders at
 			// it, whatever this host's scale is (test_launch_geometry.py).
@@ -2348,7 +2400,7 @@ describe.skipIf(!MODEL.ok)(
 		it("instantAnimations warns that it is detectable", async () => {
 			const { warned } = await launchWarning(
 				{
-					os: "windows",
+					os: "linux",
 					executable_path: BUNDLE_EXE,
 					config: { instantAnimations: true },
 					i_know_what_im_doing: false,
@@ -2368,7 +2420,7 @@ describe.skipIf(!MODEL.ok)(
 			it(`a ${server} proxy ${warns ? "warns" : "does not warn"} that it carries no UDP`, async () => {
 				const { warned } = await launchWarning(
 					{
-						os: "windows",
+						os: "linux",
 						executable_path: BUNDLE_EXE,
 						geoip: false,
 						proxy: { server },
@@ -2384,7 +2436,7 @@ describe.skipIf(!MODEL.ok)(
 		it("is_mobile warns that Camoucat is desktop-only", async () => {
 			const { warned } = await launchWarning(
 				{
-					os: "windows",
+					os: "linux",
 					executable_path: BUNDLE_EXE,
 					is_mobile: true,
 					i_know_what_im_doing: false,
@@ -2554,6 +2606,18 @@ describe("test_caller_config_kept", () => {
 		);
 		expect(gpu.config["webGl:renderer"]).toBe(intel);
 		expect(gpu.warned).toBe(true);
+	});
+
+	it("keeps a user agent of another Firefox and warns", async () => {
+		// The user agent says one Firefox, and every feature a page tests for
+		// says the one that runs (daijro/camoucat#1170).
+		const ua = MAC_UA.replaceAll("152", "161");
+		const kept = await launchMac(
+			{ ...MAC, "navigator.userAgent": ua, "screen.colorDepth": 30 },
+			"navigator.userAgent",
+		);
+		expect(kept.config["navigator.userAgent"]).toBe(ua);
+		expect(kept.warned).toBe(true);
 	});
 
 	it("is silent when the caller's values are coherent", async () => {

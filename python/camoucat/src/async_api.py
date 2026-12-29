@@ -17,7 +17,7 @@ from camoucore.virtdisplay import VirtualDisplay
 from . import _humanize_playwright, driver_defaults
 from .defaults import with_defaults
 from .fingerprints import generate_context_fingerprint
-from .ip import validated_proxy
+from .ip import launch_proxy_auth, proxy_auth_init_script, validated_proxy
 from .utils import (
     DEFAULT_CANVAS_NOISE,
     async_attach_vd,
@@ -26,6 +26,7 @@ from .utils import (
     attach_socks5_auth,
     attach_viewport_fit,
     context_screen_bound,
+    claim_context_scale,
     context_identity,
     hand_over_context_geometry,
     host_identity,
@@ -33,6 +34,7 @@ from .utils import (
     launch_cpu_arch,
     launch_host_webgl,
     launch_geometry,
+    launch_scale,
     launch_options,
     launch_os,
     needs_exit_geo,
@@ -212,6 +214,9 @@ async def _launch(
         context = await playwright.firefox.launch_persistent_context(
             **persistent_context_options(from_options, no_viewport_default)
         )
+        auth = launch_proxy_auth(from_options)
+        if auth:
+            await context.add_init_script(script=proxy_auth_init_script(auth))
         driver_defaults.mark(context)
         attach_persistent_geometry(context, from_options)
         return await async_attach_vd(context, virtual_display)
@@ -225,6 +230,7 @@ async def _launch(
     )
     browser._camoucat_host_identity = identity
     browser._camoucat_launch_cores = launch_cores(from_options)
+    browser._camoucat_launch_scale = launch_scale(from_options)
     browser._camoucat_cpu_arch = launch_cpu_arch(from_options)
     browser._camoucat_host_webgl = launch_host_webgl(from_options)
     browser._camoucat_passthrough = passthrough
@@ -311,6 +317,7 @@ async def AsyncNewContext(
     # the new_context() call below before it first awaits.
     attach_socks5_auth(browser)
     attach_viewport_fit(browser)
+    claim_context_scale(browser, fp)
     hand_over_context_geometry(browser, fp)
     try:
         context = await browser.new_context(**new_context_options(fp, context_kwargs, proxy, geolocation))
