@@ -5,9 +5,11 @@ itself, in either archive layout."""
 import hashlib
 import io
 import json
+import os
 import threading
+import time
 import zipfile
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
@@ -79,6 +81,28 @@ def _zip(files):
     return buffer.getvalue()
 
 
+def _fetcher(launcher, archive, meanwhile=lambda: None):
+    """A fetcher of `archive` as 152.0.4-beta.30, and the folder it installs to.
+    `meanwhile` runs while it downloads: what another process does."""
+    sha256 = hashlib.sha256(archive).hexdigest()
+
+    class Fetcher(launcher.Fetcher):
+        @staticmethod
+        def download_file(file, url):
+            meanwhile()
+            file.write(archive)
+            file.flush()
+            return file
+
+    fetcher = Fetcher(selected_version=AvailableVersion(
+        version=launcher.Version(build="beta.30", version="152.0.4"),
+        url="https://example.invalid/browser.zip",
+        is_prerelease=False,
+        sha256=sha256,
+    ))
+    return fetcher, launcher.root / "browsers" / "official" / f"152.0.4-beta.30-{sha256[:8]}"
+
+
 @pytest.mark.parametrize("layout,files,expected", [
     # camoufox's zips hold the build's files at the root.
     ("flat", {"browser-bin": "x", "application.ini": "y"}, ["application.ini", "browser-bin"]),
@@ -88,28 +112,10 @@ def _zip(files):
     ("app bundle", {"Browser.app/Contents/Info.plist": "x"}, ["Browser.app"]),
 ])
 def test_install_puts_the_build_directly_in_its_folder(launcher, monkeypatch, capsys, layout, files, expected):
-    archive = _zip(files)
-    sha256 = hashlib.sha256(archive).hexdigest()
-    selected = AvailableVersion(
-        version=launcher.Version(build="beta.30", version="152.0.4"),
-        url="https://example.invalid/browser.zip",
-        is_prerelease=False,
-        sha256=sha256,
-    )
-
-    class Fetcher(launcher.Fetcher):
-        @staticmethod
-        def download_file(file, url):
-            file.write(archive)
-            file.flush()
-            return file
-
-    fetcher = Fetcher(selected_version=selected)
+    fetcher, folder = _fetcher(launcher, _zip(files))
     assert fetcher.install() is None
-
-    folder = launcher.root / "browsers" / "official" / f"152.0.4-beta.30-{sha256[:8]}"
     assert sorted(p.name for p in folder.iterdir()) == sorted(expected + ["version.json"])
-    assert json.loads((folder / "version.json").read_text())["sha256"] == sha256
+    assert json.loads((folder / "version.json").read_text())["sha256"][:8] == folder.name[-8:]
     assert (launcher.root / ".0.5_FLAG").exists()
     if launcher.pkgman.os_name == "lin":
         profile = launcher.product.engine.linux_profile_dir.format(name=launcher.name)
@@ -165,38 +171,125 @@ def test_a_killed_holders_lock_is_taken_over(launcher, monkeypatch):
     assert mv.load_config() == {"active_version": "browsers/official/1.0-beta.1"}
 
 
+def test_the_first_config_is_written_without_waiting_for_itself(launcher, monkeypatch):
+    from camoucore.launcher import cache_files
+
+    # On Windows a missing file beside a lock may be one being replaced, but not
+    # by another launch when this one holds the lock.
+    monkeypatch.setattr(cache_files, "OS_NAME", "win")
+    _add(launcher, "official", "152.0.4-beta.30", {"version": "152.0.4", "build": "beta.30"})
+    started = time.monotonic()
+    assert launcher.multiversion.get_active_path()
+    assert time.monotonic() - started < cache_files.REFUSED_WAIT_S / 2
+
+
 def test_a_choice_made_before_the_first_install_is_kept(launcher):
     mv = launcher.multiversion
     mv.save_config({"channel": "official/stable"})
-    mv.remove_incompatible_data()  # what every launch does first
     assert mv.load_config() == {"channel": "official/stable"}
     # No build is there yet: that is not an outdated one.
     with pytest.raises(BrowserNotInstalled):
         launcher.pkgman.browser_path(download_if_missing=False)
 
 
-def test_a_second_launch_during_the_first_install_keeps_it(launcher):
-    mv = launcher.multiversion
-    seen = []
-
-    def interrupted(_file, _url):
-        [folder] = (mv.browsers_dir / "official").iterdir()
-        mv.remove_incompatible_data()
-        seen.append(folder.is_dir())
-        raise RuntimeError("enough")
-
-    fetcher = SimpleNamespace(
-        github_repo="owner/browser", version="1.0", build="beta.1", verstr="1.0-beta.1",
-        url="https://example.invalid/x.zip", _selected_version=None, download_file=interrupted,
-    )
-    with pytest.raises(RuntimeError, match="enough"):
-        mv.install_versioned(fetcher)
-    assert seen == [True]
+ARCHIVE = _zip({"top/browser-bin": "x", "top/lib.so": "y"})
 
 
-def test_a_cache_from_before_the_versioned_layout_is_deleted(launcher):
-    mv = launcher.multiversion
-    mv.install_dir.mkdir(parents=True)
-    (mv.install_dir / "version.json").write_text("{}")
-    mv.remove_incompatible_data()
-    assert not mv.install_dir.exists()
+def _connection_lost():
+    raise ConnectionError("connection lost")
+
+
+def _files(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+def test_a_launch_during_the_first_download_leaves_both_with_one_good_build(launcher, monkeypatch):
+    theirs, folder = _fetcher(launcher, ARCHIVE)
+    monkeypatch.setattr(launcher.pkgman, "new_fetcher", lambda: theirs)
+
+    def launch():
+        assert launcher.pkgman.browser_path() == folder
+        (folder / "in-use").write_text("")
+
+    ours, _ = _fetcher(launcher, ARCHIVE, meanwhile=launch)
+    ours.install()
+
+    # The build that was finished first is the one that stays.
+    assert _files(folder) == ["browser-bin", "in-use", "lib.so", "version.json"]
+    assert _files(folder.parent) == [folder.name]
+    assert launcher.pkgman.browser_path(download_if_missing=False) == folder
+
+
+def test_a_failed_install_leaves_anothers_finished_build_alone(launcher):
+    theirs, folder = _fetcher(launcher, ARCHIVE)
+
+    def finish_theirs_and_fail():
+        theirs.install()
+        _connection_lost()
+
+    ours, _ = _fetcher(launcher, ARCHIVE, meanwhile=finish_theirs_and_fail)
+    with pytest.raises(ConnectionError):
+        ours.install()
+
+    assert _files(folder) == ["browser-bin", "lib.so", "version.json"]
+    assert _files(folder.parent) == [folder.name]
+
+
+def test_replace_swaps_the_build_once_the_new_one_is_ready(launcher):
+    fetcher, folder = _fetcher(launcher, ARCHIVE)
+    fetcher.install()
+    (folder / "old").write_text("")
+
+    failing, _ = _fetcher(launcher, ARCHIVE, meanwhile=_connection_lost)
+    with pytest.raises(ConnectionError):
+        failing.install(replace=True)
+    assert _files(folder) == ["browser-bin", "lib.so", "old", "version.json"]
+
+    fetcher.install(replace=True)
+    assert _files(folder) == ["browser-bin", "lib.so", "version.json"]
+    assert _files(folder.parent) == [folder.name]
+
+
+@pytest.mark.parametrize("failures,error,left", [
+    # A virus scanner on Windows holds a file, of the new build and then of the old one.
+    (2, PermissionError, ".old"),
+    (1, KeyboardInterrupt, ""),
+])
+def test_a_replace_that_fails_at_the_swap_keeps_the_old_build(launcher, monkeypatch, failures, error, left):
+    fetcher, folder = _fetcher(launcher, ARCHIVE)
+    fetcher.install()
+    (folder / "old").write_text("")
+    rename, failed = Path.rename, []
+
+    def failing(self, target):
+        if Path(target) == folder and len(failed) < failures:
+            failed.append(self)
+            raise error
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", failing)
+    with pytest.raises(error):
+        fetcher.install(replace=True)
+
+    # Back in its place, or beside it when even that fails.
+    [kept] = folder.parent.iterdir()
+    assert kept.name.endswith(left or folder.name)
+    assert _files(kept) == ["browser-bin", "lib.so", "old", "version.json"]
+
+
+def test_a_killed_install_is_not_an_install_and_is_removed_a_day_later(launcher):
+    fetcher, folder = _fetcher(launcher, ARCHIVE)
+    # Unpacked in place, as launchers did before, and beside it, as they do now.
+    folder.mkdir(parents=True)
+    (folder / "half").write_text("")
+    data = {"version": "152.0.4", "build": "beta.30"}
+    abandoned = _add(launcher, "official", ".abandoned", data)
+    os.utime(abandoned, (time.time() - 25 * 3600,) * 2)
+    running = _add(launcher, "official", ".running", data)
+    assert launcher.multiversion.list_installed() == []
+
+    fetcher.install()
+
+    assert _files(folder) == ["browser-bin", "lib.so", "version.json"]
+    assert _files(folder.parent) == [running.name, folder.name]
+    assert [v.path for v in launcher.multiversion.list_installed()] == [folder]

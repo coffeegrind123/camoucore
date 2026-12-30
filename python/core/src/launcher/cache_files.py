@@ -9,6 +9,7 @@ flock and both languages' launchers must keep each other out
 
 import json
 import os
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -27,6 +28,9 @@ LOCK_WAIT_S = 30.0
 # Windows refuses to replace, or for a moment to open, a file that another
 # process has open.
 REFUSED_WAIT_S = 2.0
+
+# The locks this thread holds: nobody else replaces the files under them.
+_held = threading.local()
 
 T = TypeVar('T')
 
@@ -84,9 +88,12 @@ def cache_lock(directory: Path) -> Iterator[None]:
         if now - started >= LOCK_WAIT_S:
             raise TimeoutError(f'{lock}: another process holds this lock')
         time.sleep(POLL_S)
+    held = _held.__dict__.setdefault('locks', set())
+    held.add(lock)
     try:
         yield
     finally:
+        held.discard(lock)
         # A holder stopped for longer than STALE_S has lost the lock to another.
         if _holder(lock) == token:
             while_refused(lambda: lock.unlink(missing_ok=True))
@@ -101,7 +108,8 @@ def read_json(path: Path) -> Dict[str, Any]:
             return data if isinstance(data, dict) else {}
         except FileNotFoundError:
             # Windows shows no file for a moment while another launch replaces it.
-            replacing = OS_NAME == 'win' and (path.parent / LOCK_NAME).exists()
+            lock = path.parent / LOCK_NAME
+            replacing = OS_NAME == 'win' and lock not in _held.__dict__.get('locks', ()) and lock.exists()
             if not replacing or time.monotonic() >= deadline:
                 return {}
         except ValueError:

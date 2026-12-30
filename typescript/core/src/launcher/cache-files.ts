@@ -25,6 +25,8 @@ const LOCK_WAIT_MS = 30_000;
  * process has open.
  */
 const REFUSED_WAIT_MS = 2_000;
+/** The locks this process holds: nobody else replaces the files under them. */
+const held = new Set<string>();
 
 function sleepSync(ms: number): void {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -90,9 +92,11 @@ export function withCacheLock<T>(directory: string, op: () => T): T {
 		}
 		sleepSync(POLL_MS);
 	}
+	held.add(lock);
 	try {
 		return op();
 	} finally {
+		held.delete(lock);
 		// A holder stopped for longer than STALE_MS has lost the lock to another.
 		if (holderOf(lock) === token) remove();
 	}
@@ -113,9 +117,9 @@ export function readJson(file: string): Record<string, unknown> {
 			if (error instanceof SyntaxError) return {};
 			if (codeOf(error) !== "ENOENT") throw error;
 			// Windows shows no file for a moment while another launch replaces it.
+			const lock = path.join(path.dirname(file), LOCK_NAME);
 			const replacing =
-				OS_NAME === "win" &&
-				fs.existsSync(path.join(path.dirname(file), LOCK_NAME));
+				OS_NAME === "win" && !held.has(lock) && fs.existsSync(lock);
 			if (!replacing || performance.now() >= deadline) return {};
 		}
 		sleepSync(POLL_MS);

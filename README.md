@@ -309,11 +309,13 @@ with its commits; anything not listed is upstream's.
   `config.json` in place and read a half-written one as empty, so a launch
   beside another lost the user's channel or pinned build. The file is now
   replaced in one step and changed under a lock file that Python and Node
-  launchers share. A second launch during the first install no longer deletes
-  it, and a channel chosen before the first install is kept. Based on lang315's
+  launchers share. Based on lang315's
   [d410713f1](https://github.com/lang315/camoufox/commit/d410713f1bf0d6bd5e9ed5d85479efa4a2b2f798) and
   [e7eee85d0](https://github.com/lang315/camoufox/commit/e7eee85d0a88c2c94ede227c8a9fd1080758527c).
-  ([7fda4d7](https://github.com/coffeegrind123/camoucore/commit/7fda4d7828c175daa5f2dd6f71064f4d3632b338), `test_multiversion.py`, `launcher-multiversion.test.ts`)
+  On Windows the lock's holder no longer waits for itself, which cost the first
+  launch 2 to 4 s.
+  ([7fda4d7](https://github.com/coffeegrind123/camoucore/commit/7fda4d7828c175daa5f2dd6f71064f4d3632b338),
+  [ffe6d4f](https://github.com/coffeegrind123/camoucore/commit/ffe6d4fa7b588f3892c5b05fb7a10e0fa53d6d77), `test_multiversion.py`, `launcher-multiversion.test.ts`)
 - **Threads refresh a database safely.** Two threads writing the same file shared
   one temporary name, which raised `FileNotFoundError` or installed half a
   file. Found by lang315's
