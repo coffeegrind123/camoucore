@@ -62,7 +62,7 @@
   },
   "proxy_dns": {
     "default": null,
-    "about": "Who resolves names behind a socks5:// proxy: \"doh\", the browser by DNS over HTTPS through the proxy (what null does behind one), or \"exit\", the proxy. An HTTP proxy is always given names.",
+    "about": "Who resolves names behind a socks5:// proxy: \"exit\", the proxy (what null does), or \"doh\", the browser by DNS over HTTPS through the proxy, which has to reach the DoH host. An HTTP proxy is always given names.",
     "examples": ["doh", "exit"]
   },
   "proxy_optimistic_data": {

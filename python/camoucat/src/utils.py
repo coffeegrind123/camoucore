@@ -1134,11 +1134,11 @@ def apply_proxy_dns(
     """
     Who resolves the names a proxied browser visits (docs/proxy-dns.md).
 
-    'doh', the default behind a SOCKS5 proxy: the browser, by DoH through the
-    proxy, as a Firefox at the exit resolves its own. It gets HTTPS records, so
-    it sends ECH and starts HTTP/3 where that Firefox does, and the proxy is
-    given addresses. 'exit': the proxy is given names. An HTTP proxy is always
-    given names.
+    'exit', the default: the proxy is given names. 'doh', behind a SOCKS5 proxy
+    only: the browser, by DoH through the proxy, as a Firefox at the exit
+    resolves its own. It gets HTTPS records, so it sends ECH and starts HTTP/3
+    where that Firefox does, and the proxy is given addresses. Not the default:
+    a proxy that cannot reach the DoH host then fails every page.
     """
     if proxy_dns not in (None, 'doh', 'exit'):
         raise ValueError(f"proxy_dns must be 'doh' or 'exit', not {proxy_dns!r}.")
@@ -1147,7 +1147,7 @@ def apply_proxy_dns(
         if proxy_dns == 'doh':
             raise ValueError("proxy_dns='doh' needs a socks5:// proxy.")
         return
-    if proxy_dns == 'exit':
+    if proxy_dns != 'doh':
         return
     merge_into(firefox_user_prefs, PROXY_DOH_PREFS)
     # The proxy's own name cannot be asked through the proxy.
@@ -2410,8 +2410,8 @@ def launch_options(
             SOCKS5 server needs an explicit port.
             Note: If geoip is True, a request will be sent through this proxy to find the target IP.
         proxy_dns (Optional[Literal["doh", "exit"]]):
-            Who resolves names behind a SOCKS5 proxy: 'doh' (default), the browser, by DoH
-            through the proxy; 'exit', the proxy. See docs/proxy-dns.md.
+            Who resolves names behind a SOCKS5 proxy: 'exit' (default), the proxy; 'doh', the
+            browser, by DoH through the proxy. See docs/proxy-dns.md.
         proxy_optimistic_data (Optional[bool]):
             Send the TLS ClientHello behind the SOCKS5 CONNECT request, before the proxy's
             reply. Only for a proxy that forwards those bytes; behind one that discards
