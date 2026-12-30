@@ -266,7 +266,7 @@ def test_a_socks5h_launch_proxy_resolves_by_doh_and_asks_its_exit_with_credentia
     monkeypatch.setattr(utils, "get_geolocation", lambda *args, **kwargs: Location())
 
     options = utils.launch_options(
-        block_webgl=True, geoip=True, headless=True, i_know_what_im_doing=True, env={},
+        block_webgl=True, geoip=True, proxy_dns='doh', headless=True, i_know_what_im_doing=True, env={},
         proxy={"server": "socks5h://us%40er:pass@Proxy.Example.com:1080"},
     )
 

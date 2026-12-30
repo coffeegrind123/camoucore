@@ -1635,11 +1635,11 @@ export function socks5Host(
 /**
  * Who resolves the names a proxied browser visits (docs/proxy-dns.md).
  *
- * "doh", the default behind a SOCKS5 proxy: the browser, by DoH through the
- * proxy, as a Firefox at the exit resolves its own. It gets HTTPS records, so
- * it sends ECH and starts HTTP/3 where that Firefox does, and the proxy is
- * given addresses. "exit": the proxy is given names. An HTTP proxy is always
- * given names.
+ * "exit", the default: the proxy is given names. "doh", behind a SOCKS5 proxy
+ * only: the browser, by DoH through the proxy, as a Firefox at the exit
+ * resolves its own. It gets HTTPS records, so it sends ECH and starts HTTP/3
+ * where that Firefox does, and the proxy is given addresses. Not the default:
+ * a proxy that cannot reach the DoH host then fails every page.
  */
 export async function applyProxyDns(
 	proxyDns: string | undefined | null,
@@ -1660,7 +1660,7 @@ export async function applyProxyDns(
 		}
 		return;
 	}
-	if (proxyDns === "exit") {
+	if (proxyDns !== "doh") {
 		return;
 	}
 	mergeInto(firefoxUserPrefs, PROXY_DOH_PREFS);
@@ -3031,8 +3031,8 @@ export interface LaunchOptions {
 	 * CAMOU_PROXY_AUTH, not Playwright; a SOCKS5 server needs an explicit port. */
 	proxy?: ProxyConfig;
 	/**
-	 * Who resolves names behind a SOCKS5 proxy: "doh" (default), the browser,
-	 * by DoH through the proxy; "exit", the proxy. See docs/proxy-dns.md.
+	 * Who resolves names behind a SOCKS5 proxy: "exit" (default), the proxy;
+	 * "doh", the browser, by DoH through the proxy. See docs/proxy-dns.md.
 	 */
 	proxy_dns?: "doh" | "exit";
 	/**

@@ -284,7 +284,7 @@ describe("launchOptions SOCKS5 credentials", () => {
 		const options = await launch(
 			{ server: "socks5h://us%40er:pass@Proxy.Example.com:1080" },
 			{ HOME: "/tmp/camoufox-proxy-socks5" },
-			{ geoip: true },
+			{ geoip: true, proxy_dns: "doh" },
 		);
 
 		expect(options.firefoxUserPrefs["network.trr.mode"]).toBe(3);

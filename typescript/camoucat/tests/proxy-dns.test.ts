@@ -35,12 +35,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it.each([
-	undefined,
-	"doh",
-])("a SOCKS5 proxy resolves by DoH (%s)", async (mode) => {
+it("doh behind a SOCKS5 proxy", async () => {
 	expect(PROXY_DOH_PREFS["network.trr.mode"]).toBe(3);
-	expect(await apply(mode, SOCKS)).toEqual([{}, DOH]);
+	expect(await apply("doh", SOCKS)).toEqual([{}, DOH]);
 });
 
 it("a proxy named by address needs no exclusion", async () => {
@@ -48,12 +45,15 @@ it("a proxy named by address needs no exclusion", async () => {
 		"socks5://127.0.0.1:1080",
 		"socks5://[2001:db8::1]:1080",
 	]) {
-		expect(await apply(undefined, { server })).toEqual([{}, PROXY_DOH_PREFS]);
+		expect(await apply("doh", { server })).toEqual([{}, PROXY_DOH_PREFS]);
 	}
 });
 
-it("exit mode leaves names to the proxy", async () => {
-	expect(await apply("exit", SOCKS)).toEqual([{}, {}]);
+it.each([
+	undefined,
+	"exit",
+])("names are left to the proxy by default (%s)", async (mode) => {
+	expect(await apply(mode, SOCKS)).toEqual([{}, {}]);
 });
 
 it.each([
@@ -76,7 +76,7 @@ it("the caller's prefs are kept", async () => {
 		"network.trr.uri": "https://dns.example/dns-query",
 		"network.trr.excluded-domains": "a.example",
 	};
-	const [, prefs] = await apply(undefined, SOCKS, false, {}, { ...mine });
+	const [, prefs] = await apply("doh", SOCKS, false, {}, { ...mine });
 	expect(prefs).toEqual({ ...mine, "network.trr.mode": 3 });
 });
 
@@ -85,20 +85,18 @@ it.each([
 	["2001:db8::7", {}],
 ])("an exit without IPv6 is an IPv4-only network (%s)", async (ipv6, expected) => {
 	const asked = vi.spyOn(utilsDeps, "publicIpv6").mockResolvedValue(ipv6);
-	expect((await apply(undefined, SOCKS, true))[0]).toEqual(expected);
+	expect((await apply("doh", SOCKS, true))[0]).toEqual(expected);
 	expect(asked.mock.calls).toEqual([["socks5://u:p@proxy.example:1080"]]);
 });
 
 it("the exit's IPv6 is not asked when already known", async () => {
 	const asked = vi.spyOn(utilsDeps, "publicIpv6");
-	expect((await apply(undefined, SOCKS, false))[0]).toEqual({});
+	expect((await apply("doh", SOCKS, false))[0]).toEqual({});
 	for (const known of [
 		{ "webrtc:ipv6": "2001:db8::7" },
 		{ "network:ipv4Only": false },
 	]) {
-		expect((await apply(undefined, SOCKS, true, { ...known }))[0]).toEqual(
-			known,
-		);
+		expect((await apply("doh", SOCKS, true, { ...known }))[0]).toEqual(known);
 	}
 	expect((await apply("exit", SOCKS, true))[0]).toEqual({});
 	expect(asked).not.toHaveBeenCalled();
