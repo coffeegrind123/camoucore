@@ -171,6 +171,18 @@ def test_a_killed_holders_lock_is_taken_over(launcher, monkeypatch):
     assert mv.load_config() == {"active_version": "browsers/official/1.0-beta.1"}
 
 
+def test_the_first_config_is_written_without_waiting_for_itself(launcher, monkeypatch):
+    from camoucore.launcher import cache_files
+
+    # On Windows a missing file beside a lock may be one being replaced, but not
+    # by another launch when this one holds the lock.
+    monkeypatch.setattr(cache_files, "OS_NAME", "win")
+    _add(launcher, "official", "152.0.4-beta.30", {"version": "152.0.4", "build": "beta.30"})
+    started = time.monotonic()
+    assert launcher.multiversion.get_active_path()
+    assert time.monotonic() - started < cache_files.REFUSED_WAIT_S / 2
+
+
 def test_a_choice_made_before_the_first_install_is_kept(launcher):
     mv = launcher.multiversion
     mv.save_config({"channel": "official/stable"})

@@ -106,7 +106,11 @@ describe.each(ENGINES)("%s", (name, engine) => {
 			version: "152.0.4",
 			build: "beta.30",
 		});
+		const started = performance.now();
 		expect(mv.getActivePath()).toBe(dir);
+		// On Windows it waited 4 s for itself, as if another launch were replacing
+		// the config it was about to write.
+		expect(performance.now() - started).toBeLessThan(1000);
 		expect(mv.loadConfig().active_version).toBe(
 			"browsers/official/152.0.4-beta.30",
 		);
@@ -150,9 +154,13 @@ describe.each(ENGINES)("%s", (name, engine) => {
 		const mv = l.multiversion;
 		mv.saveConfig({ channel: "official/stable" });
 		const reader = fs.openSync(mv.configFile, "r");
-		mv.saveConfig({ channel: "x" });
+		const save = () => mv.saveConfig({ channel: "x" });
+		// Windows refuses to replace a file someone keeps open: the old one stays.
+		if (process.platform === "win32") expect(save).toThrow("EPERM");
+		else save();
 		expect(fs.readFileSync(reader, "utf-8")).toContain("official/stable");
 		fs.closeSync(reader);
+		save();
 		expect(mv.loadConfig()).toEqual({ channel: "x" });
 	});
 
