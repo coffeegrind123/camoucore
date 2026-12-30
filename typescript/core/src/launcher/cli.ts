@@ -697,9 +697,6 @@ export class Cli {
 
 	/** What `fetch` does: the browser, then the GeoIP database, the fpgen model and any default addons. */
 	fetch = async (version?: string): Promise<void> => {
-		// Clean up an incompatible old data directory
-		this.multiversion.removeIncompatibleData();
-
 		await this.fetchPublic(this.multiversion.loadConfig(), version);
 		if (allowGeoip()) {
 			await downloadMmdb();

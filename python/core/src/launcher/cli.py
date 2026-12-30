@@ -284,7 +284,6 @@ class Cli:
         What `fetch` does: the browser, then the GeoIP database, the fpgen
         model and any default addons
         """
-        self.multiversion.remove_incompatible_data()
         self.fetch_public(self.multiversion.load_config(), version)
         if ALLOW_GEOIP:
             download_mmdb()
