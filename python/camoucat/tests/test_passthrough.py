@@ -62,7 +62,7 @@ def test_every_identity_option_camoufox_takes_is_checked():
     checked = {'config', 'os', 'fingerprint', 'fingerprint_preset', 'webgl_config', 'cpu', 'screen', 'window',
                'fonts', 'custom_fonts_only', 'locale', 'geoip', 'canvas_noise', 'gpu_passthrough', 'pin_cpu_cores',
                'ff_version'}
-    assert checked == set(IDENTITY_OPTIONS) - {'allow_os_mismatch', 'chrome_version'}
+    assert checked == set(IDENTITY_OPTIONS) - {'chrome_version'}
 
 
 def test_its_virtual_display_is_a_common_screen(monkeypatch):
