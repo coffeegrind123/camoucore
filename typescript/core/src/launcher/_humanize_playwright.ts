@@ -135,6 +135,33 @@ export const VIEWPORT = "() => [innerWidth, innerHeight]";
 // viewport is the page's.
 export const FRAME_ORIGIN =
 	"e => { if (window === window.top) return null; const r = e.getBoundingClientRect(); return [r.x, r.y]; }";
+// Whether myuri's page functions can judge a frame element. They take a frame as
+// covered inside a closed shadow root, which its hit test cannot enter, and as
+// cut off where its size on the page is not its layout size (a transform, zoom),
+// or where a box around it has an overflow that does not clip it: an inline box,
+// display: contents, an SVG element, a clip margin, or a box the frame is
+// positioned out of.
+export const FRAME_JUDGED = `e => {
+  for (let root = e.getRootNode(); root.host; root = root.host.getRootNode())
+    if (root.mode === 'closed') return false;
+  const drawnAsLaidOut = n => {
+    const r = n.getBoundingClientRect();
+    return Math.abs(r.width - n.offsetWidth) <= 1 && Math.abs(r.height - n.offsetHeight) <= 1;
+  };
+  if (!drawnAsLaidOut(e)) return false;
+  const { body, documentElement, defaultView } = e.ownerDocument;
+  let out = '';
+  for (let n = e; n && n !== body && n !== documentElement; n = n.assignedSlot || n.parentElement || n.getRootNode().host) {
+    const s = defaultView.getComputedStyle(n);
+    if (n !== e && (s.overflowX !== 'visible' || s.overflowY !== 'visible' || /paint|strict|content/.test(s.contain))) {
+      if (/^(inline|contents)$/.test(s.display) || !drawnAsLaidOut(n) || parseFloat(s.overflowClipMargin)) return false;
+      if (out === 'fixed' || (out && s.position === 'static')) return false;
+    }
+    if (n.matches(':modal, :popover-open, :fullscreen')) out = 'fixed';
+    else if (out !== 'fixed' && s.position !== 'static') out = /absolute|fixed/.test(s.position) ? s.position : '';
+  }
+  return true;
+}`;
 
 type Original = (...args: any[]) => Promise<any>;
 type Options = Record<string, any>;
@@ -210,6 +237,10 @@ function host(page: any): Host<any> & { frames(target: any): Promise<any[]> } {
 				// handle serves every read. An ElementHandle's evaluate takes no
 				// timeout, and ignores the one the host passes.
 				frame[FRAME_ELEMENT] ??= await frame.frameElement();
+				// None when myuri cannot judge one of them: it then goes by the
+				// element's own window, where a click that works is not refused.
+				if (!(await frame[FRAME_ELEMENT].evaluate(pageFunction(FRAME_JUDGED))))
+					return [];
 				frames.push(frame[FRAME_ELEMENT]);
 			}
 			return frames;

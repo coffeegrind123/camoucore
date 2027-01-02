@@ -242,7 +242,7 @@ describe("myuri", () => {
 			"element of child",
 		]);
 		// The locator's own handle is let go of; a frame's element is asked for once.
-		expect(page.handles).toEqual([
+		expect(page.handles.filter((h: unknown[]) => h[0] !== "evaluate")).toEqual([
 			["dispose", "handle of #framed"],
 			["frameElement", "grandchild"],
 			["frameElement", "child"],
@@ -264,6 +264,18 @@ describe("myuri", () => {
 			HIT_TEST_JS,
 			at,
 		]);
+	});
+
+	it.each([
+		"element of grandchild",
+		"element of child",
+	])("names no frame when myuri cannot judge %s", async (unjudged) => {
+		const { page } = await attachedPage({ mouse: myuri() });
+		const host = page[Symbol.for("camoucore.humanize-actions")].host;
+		const child = page.frameOf["#framed"];
+		page.frameOf["#framed"] = new page.FakeFrame(page, child, "grandchild");
+		page.unjudged = [unjudged];
+		expect(await host.frames(page.locator("#framed"))).toEqual([]);
 	});
 
 	it("names no frame around a locator in the page's own window", async () => {

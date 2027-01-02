@@ -336,3 +336,11 @@ def test_a_macos_window_is_never_moved():
     # macOS has no borders off the screen, so nothing moves when it zooms.
     assert "window.frameBorderTop" not in config and "window.maximized" not in config
     assert (config["window.outerWidth"], config["window.screenX"]) == (1440, 0)
+
+
+def test_every_windows_colour_has_its_dark_value():
+    """A page in a dark scheme read the light one for each colour that had no .dark of its own."""
+    colours = utils.WINDOWS_UI_COLORS
+    # AccentColor is Firefox's own blue in both schemes.
+    light = {name for name in colours if not name.endswith('.dark')} - {'ui.accentcolor'}
+    assert not {name for name in light if f'{name}.dark' not in colours}

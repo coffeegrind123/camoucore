@@ -9,6 +9,7 @@ import { HIT_TEST_JS, SCROLL_PLAN_JS } from "@jwriter20/myuri";
 import { expect } from "vitest";
 import {
 	adaptPageFn,
+	FRAME_JUDGED,
 	FRAME_ORIGIN,
 	VIEWPORT,
 } from "../src/launcher/_humanize_playwright.js";
@@ -209,6 +210,8 @@ export function fakeBrowser() {
 		async evaluate(fn: any, arg?: any) {
 			this.owner.handles.push(["evaluate", this.name, fn, arg]);
 			if (fn === HIT_TEST_JS) return null;
+			if (String(fn) === FRAME_JUDGED)
+				return !this.owner.unjudged.includes(this.name);
 			// Anything else asks a frame element where its window is and what
 			// shows of it: all of it, at FRAME.
 			const view = {
@@ -263,6 +266,8 @@ export function fakeBrowser() {
 			"#framed": new FakeFrame(this, this.frame, "child"),
 		};
 		readonly handles: unknown[][] = [];
+		// Names of the frame elements myuri cannot judge.
+		unjudged: string[] = [];
 		readonly FakeFrame = FakeFrame;
 		readonly mouse = {
 			move: async (x: number, y: number) => log("mouse.move", x, y),

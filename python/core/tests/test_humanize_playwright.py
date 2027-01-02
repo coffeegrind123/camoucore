@@ -284,6 +284,8 @@ class FakeHandle:
         self.page.handles.append(["evaluate", self.name, expression, arg])
         if expression == HIT_TEST_JS:
             return self.page.rec.ret(None)
+        if expression == hp._FRAME_JUDGED:
+            return self.page.rec.ret(self.name not in getattr(self.page, "unjudged", ()))
         # Anything else asks a frame element where its window is and what
         # shows of it: all of it, at FRAME.
         view = {"x": FRAME[0], "y": FRAME[1], "width": VIEWPORT[0] - FRAME[0], "height": VIEWPORT[1] - FRAME[1]}
@@ -567,7 +569,8 @@ def test_the_host_names_the_frame_elements_around_a_locator_innermost_first(is_a
     frames = run(browser.rec, host.frames(page.locator("#framed")))
     assert [frame.handle.name for frame in frames] == ["element of grandchild", "element of child"]
     # The locator's own handle is let go of; a frame's element is asked for once.
-    assert page.handles == [["dispose", "handle of #framed"], ["frame_element", "grandchild"], ["frame_element", "child"]]
+    assert [h for h in page.handles if h[0] != "evaluate"] == [
+        ["dispose", "handle of #framed"], ["frame_element", "grandchild"], ["frame_element", "child"]]
     again = run(browser.rec, host.frames(page.locator("#framed")))
     assert all(a is b for a, b in zip(again, frames, strict=True))
     assert [h[0] for h in page.handles].count("frame_element") == 2
@@ -578,6 +581,15 @@ def test_the_host_names_the_frame_elements_around_a_locator_innermost_first(is_a
     finally:
         hp._TIMEOUT.reset(token)
     assert page.handles[-1] == ["evaluate", "element of grandchild", HIT_TEST_JS, {"x": 1, "y": 2, "pressing": False}]
+
+
+@pytest.mark.parametrize("unjudged", ["element of grandchild", "element of child"])
+def test_the_host_names_no_frame_when_myuri_cannot_judge_one(unjudged):
+    """One in a closed shadow root, say, which myuri took for covered: the click timed out."""
+    browser, page = attached_page({"mouse": myuri()})
+    page.frame_of["#framed"] = FakeFrame(page, page.frame_of["#framed"], "grandchild")
+    page.unjudged = {unjudged}
+    assert getattr(page, hp._ACTIONS).host.frames(page.locator("#framed")) == []
 
 
 def test_the_host_names_no_frame_around_a_locator_in_the_pages_own_window():

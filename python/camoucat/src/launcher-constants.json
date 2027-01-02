@@ -123,7 +123,15 @@
     "ui.highlight.dark": "#00ddff4e",
     "ui.highlighttext.dark": "#000000",
     "ui.selecteditem.dark": "#00ddff",
-    "ui.selecteditemtext.dark": "#2b2a33"
+    "ui.selecteditemtext.dark": "#2b2a33",
+    "ui.-moz-dialog.dark": "#23222b",
+    "ui.-moz-dialogtext.dark": "#fbfbfe",
+    "ui.-moz-cellhighlight.dark": "#00ddff",
+    "ui.-moz_cellhighlighttext.dark": "#2b2a33",
+    "ui.-moz_menuhover.dark": "#ffffff1e",
+    "ui.-moz_menuhovertext.dark": "#fbfbfe",
+    "ui.-moz_menubarhovertext.dark": "#fbfbfe",
+    "ui.-moz_oddtreerow.dark": "#23222b"
   },
   "lowBandwidthPrefs": {
     "stock": {

@@ -75,6 +75,33 @@ _VIEWPORT = '() => [innerWidth, innerHeight]'
 # The element's client origin in its frame, or null in the top window, whose
 # viewport is the page's.
 _FRAME_ORIGIN = 'e => { if (window === window.top) return null; const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
+# Whether myuri's page functions can judge a frame element. They take a frame as
+# covered inside a closed shadow root, which its hit test cannot enter, and as
+# cut off where its size on the page is not its layout size (a transform, zoom),
+# or where a box around it has an overflow that does not clip it: an inline box,
+# display: contents, an SVG element, a clip margin, or a box the frame is
+# positioned out of.
+_FRAME_JUDGED = """e => {
+  for (let root = e.getRootNode(); root.host; root = root.host.getRootNode())
+    if (root.mode === 'closed') return false;
+  const drawnAsLaidOut = n => {
+    const r = n.getBoundingClientRect();
+    return Math.abs(r.width - n.offsetWidth) <= 1 && Math.abs(r.height - n.offsetHeight) <= 1;
+  };
+  if (!drawnAsLaidOut(e)) return false;
+  const { body, documentElement, defaultView } = e.ownerDocument;
+  let out = '';
+  for (let n = e; n && n !== body && n !== documentElement; n = n.assignedSlot || n.parentElement || n.getRootNode().host) {
+    const s = defaultView.getComputedStyle(n);
+    if (n !== e && (s.overflowX !== 'visible' || s.overflowY !== 'visible' || /paint|strict|content/.test(s.contain))) {
+      if (/^(inline|contents)$/.test(s.display) || !drawnAsLaidOut(n) || parseFloat(s.overflowClipMargin)) return false;
+      if (out === 'fixed' || (out && s.position === 'static')) return false;
+    }
+    if (n.matches(':modal, :popover-open, :fullscreen')) out = 'fixed';
+    else if (out !== 'fixed' && s.position !== 'static') out = /absolute|fixed/.test(s.position) ? s.position : '';
+  }
+  return true;
+}"""
 
 
 def _adapt_page_fn(fn: Any) -> Any:
@@ -169,7 +196,8 @@ class _Host:
         these what it shows of the frame inside it: a target that a frame
         around it cuts off is scrolled to there, and a press on a point one
         cuts off or the page covers misses, where it would land on the page
-        behind."""
+        behind. None at all when myuri cannot judge one of them: it then goes
+        by the element's own window, where a click that works is not refused."""
         timeout = _TIMEOUT.get()
         if (yield target.evaluate(_FRAME_ORIGIN, timeout=timeout)) is None:
             return []
@@ -184,6 +212,8 @@ class _Host:
             if element is None:
                 element = _FrameElement((yield frame.frame_element()))
                 setattr(frame, _FRAME_ELEMENT, element)
+            if not (yield element.evaluate(_FRAME_JUDGED)):
+                return []
             frames.append(element)
             frame = frame.parent_frame
         return frames
