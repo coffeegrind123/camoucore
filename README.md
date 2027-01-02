@@ -577,6 +577,13 @@ with its commits; anything not listed is upstream's.
   GNOME's system colours there as it does headless, and a Windows identity
   starts a drag after three pixels and fades its scrollbars as Windows does.
   ([32d402a](https://github.com/coffeegrind123/camoucore/commit/32d402a6737c0eb7a8fe391c26be29b115f5d597))
+- **A myuri click lands in a frame myuri cannot judge.** A frame inside a closed
+  shadow root counted as covered, so a click in it timed out. Such a frame is
+  now left out of myuri's check. Ported from lang315's
+  [f53a3bbee](https://github.com/lang315/camoufox/commit/f53a3bbee8aee7ca56ec63197cd3b255ef114c15).
+- **A Windows identity in dark mode has Windows' dark colours.** Nine CSS system
+  colours had only their light value set, so a page in a dark scheme read those.
+  All 61 checked now equal stock 162.0.2 on a Windows 11 in dark mode.
 - **No releases from this fork's workflow.** The release workflow is disabled
   here and no `v*` tag is pushed; the camoucat-pro-free wrapper pins this fork by
   commit. CI (`tests.yml`) runs on every push to `main`.

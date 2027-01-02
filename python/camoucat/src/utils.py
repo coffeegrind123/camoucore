@@ -196,7 +196,8 @@ PROXY_DOH_PREFS: Dict[str, Any] = LAUNCHER_CONSTANTS['proxyDohPrefs']
 # identical on every OS. The -moz_menuhover* pair is Windows 11's non-native
 # menu colours (NS_RGBA(0, 0, 0, 30) and kNonNativeMenuText). AccentColor is
 # Firefox's own default (Photon blue 60), not the Windows accent, unless the
-# user opts into system accent colours.
+# user opts into system accent colours. The .dark ones are stock 162.0.2's on a
+# Windows 11 in dark mode (2027-01-02).
 WINDOWS_UI_COLORS: Dict[str, str] = LAUNCHER_CONSTANTS['windowsUiColors']
 # The codecs stock Firefox on Windows reports as decoded on the GPU
 # (decodingInfo() powerEfficient), for media:hwCodecs.
