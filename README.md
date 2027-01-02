@@ -563,6 +563,20 @@ with its commits; anything not listed is upstream's.
 
 ### Build, releases and defaults
 
+- **A Linux identity has Ubuntu's font.** Every Linux identity is an Ubuntu:
+  its user agent, voices and desktop look say so, and its system fonts compute
+  to "Ubuntu". 47 of the 61 recorded font lists, 83% of draws, came from other
+  distributions and lack that family. Only lists with it are drawn. A pinned
+  Linux identity gets another font list than before.
+  ([32d402a](https://github.com/coffeegrind123/camoucore/commit/32d402a6737c0eb7a8fe391c26be29b115f5d597))
+- **A font cache per claimed OS.** The three bundled fontconfig files named one
+  cache, which fontconfig keys by font directory, so a macOS identity launched
+  after a Linux one missed four families it claims.
+  ([32d402a](https://github.com/coffeegrind123/camoucore/commit/32d402a6737c0eb7a8fe391c26be29b115f5d597))
+- **The desktop's look on a virtual display.** A Linux identity reads Ubuntu
+  GNOME's system colours there as it does headless, and a Windows identity
+  starts a drag after three pixels and fades its scrollbars as Windows does.
+  ([32d402a](https://github.com/coffeegrind123/camoucore/commit/32d402a6737c0eb7a8fe391c26be29b115f5d597))
 - **No releases from this fork's workflow.** The release workflow is disabled
   here and no `v*` tag is pushed; the camoucat-pro-free wrapper pins this fork by
   commit. CI (`tests.yml`) runs on every push to `main`.

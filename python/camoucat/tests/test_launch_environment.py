@@ -532,7 +532,20 @@ class TestHeadlessLinuxReadsTheDesktop:
             # so the check is that none gets GNOME's, not that none has an accent at all.
             gnome = utils.HEADLESS_DESKTOP["lin"]["prefs"]
             assert prefs.get("ui.accentcolor") != gnome["ui.accentcolor"], (headless, ua, host)
-            assert "ui.dragThresholdX" not in prefs, (headless, ua, host)
+            assert prefs.get("ui.dragThresholdX") != gnome["ui.dragThresholdX"], (headless, ua, host)
+
+    def test_a_virtual_display_has_no_desktop_either(self, monkeypatch, isolated_launch_dependencies):
+        gnome = utils.HEADLESS_DESKTOP["lin"]["prefs"]
+        prefs = self._prefs(monkeypatch, False, virtual_display=":99")
+        assert {pref: prefs[pref] for pref in gnome} == gnome
+        windows = self._prefs(monkeypatch, False, ua=self.WIN_UA, virtual_display=":99")
+        assert windows.get("ui.accentcolor") != gnome["ui.accentcolor"]
+
+    def test_a_windows_identity_starts_a_drag_as_windows_does(self, monkeypatch, isolated_launch_dependencies):
+        """nsLookAndFeel on Windows: SM_CXDRAG - 1, so a drag starts at the fourth pixel."""
+        prefs = self._prefs(monkeypatch, True, ua=self.WIN_UA)
+        assert (prefs["ui.dragThresholdX"], prefs["ui.dragThresholdY"]) == (3, 3)
+        assert "ui.dragThresholdX" not in self._prefs(monkeypatch, True, ua=self.WIN_UA, host="win")
 
 
 class TestNativeWindowsVariantFonts:

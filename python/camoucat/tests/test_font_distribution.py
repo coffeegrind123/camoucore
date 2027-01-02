@@ -99,6 +99,12 @@ def test_every_recorded_list_has_a_text_font(os_name):
         assert set(entry['fonts']) - {'Twemoji Mozilla'}
 
 
+def test_every_linux_list_has_ubuntus_font():
+    """Every Linux identity is an Ubuntu (user agent, voices, desktop), whose system fonts compute to "Ubuntu"."""
+    for entry in LISTS['lin']:
+        assert 'Ubuntu' in entry['fonts']
+
+
 @pytest.mark.parametrize('os_name', ['windows', 'macos'])
 def test_essential_fonts_are_in_every_base(os_name):
     """A native identity claims the essential floor, so a name only some OS versions

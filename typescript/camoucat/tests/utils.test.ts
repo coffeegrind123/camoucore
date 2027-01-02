@@ -199,6 +199,27 @@ describe("the runtime fontconfig's font directories", () => {
 		);
 	});
 
+	it("gives each OS a font cache of its own", () => {
+		const exe = bundle(null);
+		const conf = path.join(
+			path.dirname(exe),
+			"fontconfig",
+			"windows",
+			"fonts.conf",
+		);
+		fs.writeFileSync(
+			conf,
+			'<fontconfig><dir prefix="cwd">fonts</dir><cachedir prefix="xdg">fontconfig</cachedir></fontconfig>',
+		);
+		const made = fs.readFileSync(
+			getEnvVars({}, "win", exe).FONTCONFIG_FILE as string,
+			"utf-8",
+		);
+		expect(made.match(/<cachedir.*<\/cachedir>/g)).toEqual([
+			'<cachedir prefix="xdg">fontconfig/windows</cachedir>',
+		]);
+	});
+
 	it("a groups.json whose directories are missing fails instead of naming the parent", () => {
 		const readBy = { win: ["MW", "LMW"] };
 		expect(() =>
