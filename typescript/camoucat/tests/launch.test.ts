@@ -887,8 +887,16 @@ describe("test_launch_environment: prefs", () => {
 				expect(prefs["ui.accentcolor"]).not.toBe(
 					paths.HEADLESS_DESKTOP.lin.prefs["ui.accentcolor"],
 				);
-				expect(prefs["ui.dragThresholdX"]).toBeUndefined();
+				expect(prefs["ui.dragThresholdX"]).not.toBe(8);
 			}
+		});
+		it("gets them on a virtual display, which has no desktop either", async () => {
+			const prefs = await onHost("lin", {
+				...ua(LINUX_UA),
+				headless: false,
+				virtual_display: ":99",
+			});
+			expect(prefs).toMatchObject(paths.HEADLESS_DESKTOP.lin.prefs);
 		});
 	});
 

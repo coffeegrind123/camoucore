@@ -685,6 +685,13 @@ function generateFontconfig(
 		'<dir prefix="cwd">fonts</dir>',
 		scanDirs.map((d) => `<dir>${d}</dir>`).join("\n\t"),
 	);
+	// fontconfig keys its cache by font directory and keeps what the conf's scan
+	// rules made of the faces, so OSes that read the same directory must not
+	// share one: a macOS identity missed families once a Linux one had scanned.
+	confContent = confContent.replace(
+		'<cachedir prefix="xdg">fontconfig</cachedir>',
+		`<cachedir prefix="xdg">fontconfig/${osDir}</cachedir>`,
+	);
 
 	// INSTALL_DIR is Product.cacheDir; see paths.ts.
 	const cacheDir = path.join(utilsDeps.installDir(), "fontconfig");
@@ -3958,9 +3965,10 @@ async function buildLaunchOptions({
 	// Headless Firefox on Linux has no GTK: its look-and-feel is a table of
 	// stand-ins a page reads. A ui.* pref comes before that table, so headless
 	// reads what stock reads on the desktop a Linux identity claims
-	// (headless-desktop.json). Headed, GTK gives the desktop's own values.
+	// (headless-desktop.json). A virtual display has no desktop behind it
+	// either. On a real one, GTK gives the desktop's own values.
 	if (
-		headless === true &&
+		(headless === true || virtual_display) &&
 		targetOs === "lin" &&
 		utilsDeps.hostOsKey() === "lin"
 	) {

@@ -7,6 +7,7 @@ launch instead of widening the scan.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,14 @@ def test_a_groups_json_whose_directories_are_missing_fails_instead_of_naming_the
     (fonts / "groups.json").write_text(json.dumps({"readBy": {"win": ["MW", "LMW"]}}))
     with pytest.raises(FileNotFoundError):
         utils._generate_fontconfig(str(conf), binary, "windows")
+
+
+@pytest.mark.parametrize("os_dir", ["linux", "macos", "windows"])
+def test_each_os_has_a_font_cache_of_its_own(bundle, os_dir):
+    """fontconfig keys its cache by font directory and keeps what one conf's scan rules made of it."""
+    conf, binary, fonts = bundle
+    (fonts / os_dir).mkdir()
+    (conf / "fonts.conf").write_text(
+        '<fontconfig><dir prefix="cwd">fonts</dir><cachedir prefix="xdg">fontconfig</cachedir></fontconfig>')
+    made = Path(utils._generate_fontconfig(str(conf), binary, os_dir)).read_text()
+    assert re.findall("<cachedir.*</cachedir>", made) == [f'<cachedir prefix="xdg">fontconfig/{os_dir}</cachedir>']

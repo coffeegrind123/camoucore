@@ -212,6 +212,8 @@ WINDOWS_HW_CODECS: List[str] = LAUNCHER_CONSTANTS['windowsHwCodecs']
 #     click pages rather than jumps (GTK otherwise reads the desktop setting),
 #     a thumb dragged far off snaps back, and holding on the track stops at
 #     the pointer.
+#   - ui.dragThreshold*, ui.scrollbarFade*: what widget/windows/nsLookAndFeel.cpp
+#     answers (SM_CXDRAG - 1). Headless starts a drag a pixel later, GTK four.
 #   - media.eme.enabled: Linux builds default EME off, so Widevine said "EME has
 #     been preffed off" where stock Windows grants it (the Widevine CDM a Linux
 #     build downloads answers the same configuration). PlayReady, which Windows
@@ -386,6 +388,13 @@ def _generate_fontconfig(
     conf_content = conf_content.replace(
         '<dir prefix="cwd">fonts</dir>',
         "\n\t".join(f'<dir>{d}</dir>' for d in scan_dirs),
+    )
+    # fontconfig keys its cache by font directory and keeps what the conf's scan
+    # rules made of the faces, so OSes that read the same directory must not
+    # share one: a macOS identity missed families once a Linux one had scanned.
+    conf_content = conf_content.replace(
+        '<cachedir prefix="xdg">fontconfig</cachedir>',
+        f'<cachedir prefix="xdg">fontconfig/{os_dir}</cachedir>',
     )
 
     # INSTALL_DIR is Product.cache_dir; see pkgman.
@@ -2972,8 +2981,9 @@ def launch_options(
     # stand-ins (system colors, system fonts, drag threshold, scrollbar
     # behaviour) a page reads. A ui.* pref comes before that table, so headless
     # reads what stock reads on the desktop a Linux identity claims
-    # (headless-desktop.json). Headed, GTK gives the desktop's own values.
-    if headless is True and target_os == 'lin' and _host_os_key() == 'lin':
+    # (headless-desktop.json). A virtual display has no desktop behind it
+    # either. On a real one, GTK gives the desktop's own values.
+    if (headless is True or virtual_display) and target_os == 'lin' and _host_os_key() == 'lin':
         for pref, value in HEADLESS_DESKTOP['lin']['prefs'].items():
             firefox_user_prefs.setdefault(pref, value)
 
